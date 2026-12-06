@@ -3,6 +3,7 @@ import { Duration } from 'luxon';
 import { Writable } from 'node:stream';
 import { CookieResponse } from 'src/dtos/auth.dto';
 import { ImmichCookie } from 'src/enum';
+import { VIEW_AS_TTL_MINUTES, viewAsReturnCookieOptions } from 'src/utils/view-as';
 
 export class ClientDisconnectedError extends Error {}
 
@@ -54,6 +55,10 @@ export const respondWithCookie = <T>(res: Response, body: T, { isSecure, values 
     [ImmichCookie.MaintenanceToken]: { ...defaults, maxAge: Duration.fromObject({ days: 1 }).toMillis() },
     [ImmichCookie.OAuthState]: defaults,
     [ImmichCookie.OAuthCodeVerifier]: defaults,
+    [ImmichCookie.ViewAsReturn]: {
+      ...viewAsReturnCookieOptions(isSecure),
+      maxAge: Duration.fromObject({ minutes: VIEW_AS_TTL_MINUTES }).toMillis(),
+    },
     // no httpOnly so that the client can know the auth state
     [ImmichCookie.IsAuthenticated]: { ...defaults, httpOnly: false },
     [ImmichCookie.SharedLinkToken]: { ...defaults, maxAge: Duration.fromObject({ days: 1 }).toMillis() },

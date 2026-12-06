@@ -2157,6 +2157,65 @@
         "x-immich-state": "Stable"
       }
     },
+    "/admin/users/{id}/view-as": {
+      "post": {
+        "description": "Start a read-only session as another user. The admin session is kept so it can be restored.",
+        "operationId": "startViewAs",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewAsStartResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Start viewing as a user",
+        "tags": [
+          "ViewAs",
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "adminUser.read",
+        "x-immich-state": "Beta"
+      }
+    },
     "/albums": {
       "get": {
         "description": "Retrieve a list of albums available to the authenticated user.",
@@ -17343,6 +17402,88 @@
         ],
         "x-immich-permission": "userProfileImage.read",
         "x-immich-state": "Stable"
+      }
+    },
+    "/view-as/exit": {
+      "post": {
+        "description": "End the view-as session and restore the admin session when possible.",
+        "operationId": "exitViewAs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewAsExitResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Stop viewing as a user",
+        "tags": [
+          "ViewAs",
+          "Users"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
+    "/view-as/status": {
+      "get": {
+        "description": "Report whether the current session is viewing as another user.",
+        "operationId": "getViewAsStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewAsStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get view-as status",
+        "tags": [
+          "ViewAs",
+          "Users"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "user.read",
+        "x-immich-state": "Beta"
       }
     },
     "/view/folder": {
@@ -32958,6 +33099,81 @@
           "webm"
         ],
         "type": "string"
+      },
+      "ViewAsExitResponseDto": {
+        "properties": {
+          "restored": {
+            "description": "Whether the admin session was restored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restored"
+        ],
+        "type": "object"
+      },
+      "ViewAsStartResponseDto": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/ViewAsUserDto",
+            "description": "The user being viewed"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "type": "object"
+      },
+      "ViewAsStatusResponseDto": {
+        "properties": {
+          "active": {
+            "description": "Whether the current session is a view-as session",
+            "type": "boolean"
+          },
+          "by": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ViewAsUserDto"
+              }
+            ],
+            "description": "The admin viewing as the user",
+            "nullable": true
+          },
+          "user": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ViewAsUserDto"
+              }
+            ],
+            "description": "The user being viewed",
+            "nullable": true
+          }
+        },
+        "required": [
+          "active",
+          "by",
+          "user"
+        ],
+        "type": "object"
+      },
+      "ViewAsUserDto": {
+        "properties": {
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "User name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
       },
       "WorkflowCreateDto": {
         "properties": {
