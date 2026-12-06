@@ -5,6 +5,7 @@
   import DownloadPanel from './DownloadPanel.svelte';
   import ErrorLayout from './ErrorLayout.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import ViewAsBanner from '$lib/components/view-as/ViewAsBanner.svelte';
   import NavigationLoadingBar from './NavigationLoadingBar.svelte';
   import UploadPanel from './UploadPanel.svelte';
   import VersionAnnouncement from './VersionAnnouncement.svelte';
@@ -257,6 +258,10 @@
 </svelte:head>
 
 <TooltipProvider>
+  {#if authManager.authenticated && !authManager.isSharedLink}
+    <ViewAsBanner />
+  {/if}
+
   {#if page.data.error}
     <ErrorLayout error={page.data.error}></ErrorLayout>
   {:else}

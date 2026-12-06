@@ -1,4 +1,4 @@
-import { getStorage } from '@immich/sdk';
+import { exitViewAs, getStorage } from '@immich/sdk';
 import { redirect } from '@sveltejs/kit';
 import { DateTime } from 'luxon';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -19,6 +19,13 @@ export const authenticate = async (url: URL, options?: AuthOptions) => {
   }
 
   if (!authManager.authenticated) {
+    const restored = await exitViewAs()
+      .then((response) => response.restored)
+      .catch(() => false);
+    if (restored) {
+      location.assign(Route.users());
+      return;
+    }
     redirect(307, Route.login({ continue: url.pathname + url.search }));
   }
 
