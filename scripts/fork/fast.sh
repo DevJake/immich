@@ -33,7 +33,7 @@ if [ "$run_server" -eq 1 ]; then
       if [ "${#present[@]}" -gt 0 ]; then
         pnpm exec prettier --check "${present[@]}"
         mapfile -t ts < <(printf '%s\n' "${present[@]}" | grep -E '\.ts$' || true)
-        [ "${#ts[@]}" -gt 0 ] && pnpm exec eslint --max-warnings 0 "${ts[@]}"
+        if [ "${#ts[@]}" -gt 0 ]; then pnpm exec eslint --max-warnings 0 "${ts[@]}"; fi
       fi
     else
       pnpm exec prettier --cache --check .
@@ -42,7 +42,7 @@ if [ "$run_server" -eq 1 ]; then
     pnpm exec tsc --noEmit
     if [ "${#server_files[@]}" -gt 0 ]; then
       mapfile -t present < <(existing "${server_files[@]}")
-      [ "${#present[@]}" -gt 0 ] && pnpm exec vitest --config test/vitest.config.mjs related --run --passWithNoTests "${present[@]}"
+      if [ "${#present[@]}" -gt 0 ]; then pnpm exec vitest --config test/vitest.config.mjs related --run --passWithNoTests "${present[@]}"; fi
     elif [ "${#medium_files[@]}" -eq 0 ]; then
       pnpm exec vitest --config test/vitest.config.mjs run
     fi
@@ -69,7 +69,7 @@ if [ "$run_web" -eq 1 ]; then
     pnpm exec tsc --noEmit
     if [ "${#web_files[@]}" -gt 0 ]; then
       mapfile -t present < <(existing "${web_files[@]}")
-      [ "${#present[@]}" -gt 0 ] && pnpm exec vitest related --run --passWithNoTests "${present[@]}"
+      if [ "${#present[@]}" -gt 0 ]; then pnpm exec vitest related --run --passWithNoTests "${present[@]}"; fi
     else
       pnpm exec vitest run
     fi
