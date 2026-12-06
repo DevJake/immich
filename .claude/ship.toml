@@ -1,0 +1,13 @@
+ceiling = "live"
+
+[artefact]
+type = "service"
+revision = ["just", "deployed-revision"]
+
+[verify]
+smoke = ["just", "verify-live"]
+timeout_seconds = 120
+
+[rollback]
+cmd = ["just", "rollback"]
+verify = ["just", "verify-upstream"]
