@@ -444,7 +444,7 @@ it('view-as exit: logs the end with its reason', async () => {
   );
 });
 
-it('view-as logout: logging out in view-as exits instead of ending the admin session', async () => {
+it('view-as logout: logging out a view-as session ends it without an OAuth logout', async () => {
   const { sut, mocks } = newTestService(AuthService);
   const adminId = newUuid();
   const adminSessionId = newUuid();
