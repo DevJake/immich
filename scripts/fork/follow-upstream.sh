@@ -20,6 +20,7 @@ sensitive_paths=(
 )
 
 notify() { notify-jake "$1" "Immich fork update" "${2:-default}" || true; }
+trap 'notify "The weekly Immich fork update failed unexpectedly at line $LINENO; Loui'"'"'s server was not changed. Check: journalctl --user -u immich-fork-follow" high' ERR
 
 cd "$repo"
 git fetch -q upstream --tags
