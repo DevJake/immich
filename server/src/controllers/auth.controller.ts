@@ -97,10 +97,11 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) res: Response,
     @Auth() auth: AuthDto,
+    @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<LogoutResponseDto> {
     const authType = (request.cookies || {})[ImmichCookie.AuthType];
 
-    const body = await this.service.logout(auth, authType);
+    const body = await this.service.logout(auth, authType, loginDetails.clientIp);
     return respondWithoutCookie(res, body, [
       ImmichCookie.AccessToken,
       ImmichCookie.AuthType,
