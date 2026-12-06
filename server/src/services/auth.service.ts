@@ -28,6 +28,7 @@ import { isGranted } from 'src/utils/access';
 import { HumanReadableSize } from 'src/utils/bytes';
 import { generateProfileImage } from 'src/utils/profile-image';
 import { getUserAgentDetails } from 'src/utils/request';
+import { VIEW_AS_READ_ONLY, formatViewAsEnd, isViewAsAllowedRequest, isViewAsLogout } from 'src/utils/view-as';
 export interface LoginDetails {
   isSecure: boolean;
   clientIp: string;
@@ -51,6 +52,7 @@ export type ValidateRequest = {
     /** `false` explicitly means no permission is required, which otherwise defaults to `all` */
     permission?: Permission | false;
     uri: string;
+    method?: string;
   };
 };
 
@@ -75,7 +77,11 @@ export class AuthService extends BaseService {
     return this.createLoginResponse(user, details);
   }
 
-  async logout(auth: AuthDto, authType: AuthType): Promise<LogoutResponseDto> {
+  async logout(auth: AuthDto, authType: AuthType, clientIp = ''): Promise<LogoutResponseDto> {
+    if (auth.session?.viewAsBy) {
+      return this.logoutViewAs(auth, auth.session.viewAsBy, clientIp);
+    }
+
     let oauthBearerToken: string | undefined;
     if (auth.session) {
       const session = await this.sessionRepository.get(auth.session.id);
@@ -88,6 +94,14 @@ export class AuthService extends BaseService {
       successful: true,
       redirectUri: await this.getLogoutEndpoint(authType, oauthBearerToken),
     };
+  }
+
+  private async logoutViewAs(auth: AuthDto, adminId: string, clientIp: string): Promise<LogoutResponseDto> {
+    const sessionId = auth.session!.id;
+    await this.sessionRepository.delete(sessionId);
+    await this.eventRepository.emit('SessionDelete', { sessionId });
+    this.logger.log(formatViewAsEnd({ adminId, targetId: auth.user.id, sessionId, reason: 'logout', ip: clientIp }));
+    return { successful: true, redirectUri: LOGIN_URL };
   }
 
   async backchannelLogout(dto: OAuthBackchannelLogoutDto): Promise<void> {
@@ -215,6 +229,13 @@ export class AuthService extends BaseService {
     const authDto = await this.validate({ headers, queryParams });
     const { adminRoute, sharedLinkRoute, uri } = metadata;
     const requestedPermission = metadata.permission ?? Permission.All;
+
+    if (authDto.session?.viewAsBy) {
+      const method = metadata.method ?? 'GET';
+      if (!isViewAsAllowedRequest(method, uri) && !isViewAsLogout(method, uri)) {
+        throw new ForbiddenException(VIEW_AS_READ_ONLY);
+      }
+    }
 
     if (!authDto.user.isAdmin && adminRoute) {
       this.logger.warn(`Denied access to admin only route: ${uri}`);
@@ -547,6 +568,13 @@ export class AuthService extends BaseService {
   private async validateSession(token: string, headers: IncomingHttpHeaders): Promise<AuthDto> {
     const hashed = this.cryptoRepository.hashSha256(token);
     const session = await this.sessionRepository.getByToken(hashed);
+    if (session?.user && session.viewAsBy) {
+      return {
+        user: session.user,
+        session: { id: session.id, hasElevatedPermission: true, viewAsBy: session.viewAsBy },
+      };
+    }
+
     if (session?.user) {
       const { appVersion, deviceOS, deviceType } = getUserAgentDetails(headers);
       const now = DateTime.now();

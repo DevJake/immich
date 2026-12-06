@@ -48,7 +48,7 @@ export class SessionService extends BaseService {
 
   async getAll(auth: AuthDto): Promise<SessionResponseDto[]> {
     const sessions = await this.sessionRepository.getByUserId(auth.user.id);
-    return sessions.map((session) => mapSession(session, auth.session?.id));
+    return sessions.filter(({ viewAsBy }) => !viewAsBy).map((session) => mapSession(session, auth.session?.id));
   }
 
   async update(auth: AuthDto, id: string, dto: SessionUpdateDto): Promise<SessionResponseDto> {
@@ -67,6 +67,11 @@ export class SessionService extends BaseService {
 
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AuthDeviceDelete, ids: [id] });
+    const session = await this.sessionRepository.get(id);
+    if (session?.viewAsBy) {
+      throw new BadRequestException(`Not found or no ${Permission.AuthDeviceDelete} access`);
+    }
+
     await this.sessionRepository.delete(id);
   }
 

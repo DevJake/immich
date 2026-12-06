@@ -26,9 +26,9 @@ describe('SessionService', () => {
 
   describe('getAll', () => {
     it('should get the devices', async () => {
-      const currentSession = SessionFactory.create();
-      const otherSession = SessionFactory.create();
-      const auth = AuthFactory.from().session(currentSession).build();
+      const currentSession = { ...SessionFactory.create(), viewAsBy: null };
+      const otherSession = { ...SessionFactory.create(), viewAsBy: null };
+      const auth = AuthFactory.from().session({ id: currentSession.id }).build();
 
       mocks.session.getByUserId.mockResolvedValue([currentSession, otherSession]);
 
@@ -60,6 +60,7 @@ describe('SessionService', () => {
   describe('logoutDevice', () => {
     it('should logout the device', async () => {
       mocks.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set(['token-1']));
+      mocks.session.get.mockResolvedValue({ ...SessionFactory.create({ id: 'token-1' }), viewAsBy: null });
       mocks.session.delete.mockResolvedValue();
 
       await sut.delete(authStub.user1, 'token-1');

@@ -5,7 +5,16 @@ select
   "id",
   "expiresAt",
   "pinExpiresAt",
-  "oauthBearerToken"
+  "oauthBearerToken",
+  (
+    select
+      "parent"."userId"
+    from
+      "session" as "parent"
+    where
+      "parent"."id" = "session"."parentId"
+      and "parent"."userId" != "session"."userId"
+  ) as "viewAsBy"
 from
   "session"
 where
@@ -43,7 +52,16 @@ select
           "user"."id" = "session"."userId"
           and "user"."deletedAt" is null
       ) as obj
-  ) as "user"
+  ) as "user",
+  (
+    select
+      "parent"."userId"
+    from
+      "session" as "parent"
+    where
+      "parent"."id" = "session"."parentId"
+      and "parent"."userId" != "session"."userId"
+  ) as "viewAsBy"
 from
   "session"
 where
@@ -53,9 +71,37 @@ where
     or "session"."expiresAt" > $2
   )
 
+-- SessionRepository.getViewAs
+select
+  "session"."id",
+  "session"."userId",
+  "session"."expiresAt",
+  (
+    select
+      "parent"."userId"
+    from
+      "session" as "parent"
+    where
+      "parent"."id" = "session"."parentId"
+      and "parent"."userId" != "session"."userId"
+  ) as "viewAsBy"
+from
+  "session"
+where
+  "session"."token" = $1
+
 -- SessionRepository.getByUserId
 select
-  "session".*
+  "session".*,
+  (
+    select
+      "parent"."userId"
+    from
+      "session" as "parent"
+    where
+      "parent"."id" = "session"."parentId"
+      and "parent"."userId" != "session"."userId"
+  ) as "viewAsBy"
 from
   "session"
   inner join "user" on "user"."id" = "session"."userId"
@@ -79,6 +125,15 @@ where
 delete from "session"
 where
   "userId" = $1
+  and not exists (
+    select
+      "parent"."userId"
+    from
+      "session" as "parent"
+    where
+      "parent"."id" = "session"."parentId"
+      and "parent"."userId" != "session"."userId"
+  )
   and "id" != $2
 
 -- SessionRepository.lockAll

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Updateable } from 'kysely';
+import { ExpressionBuilder, Insertable, Kysely, Updateable } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
@@ -8,6 +8,13 @@ import { DummyValue, GenerateSql } from 'src/decorators';
 import { DB } from 'src/schema';
 import { SessionTable } from 'src/schema/tables/session.table';
 import { asUuid } from 'src/utils/database';
+
+const viewAsParent = (eb: ExpressionBuilder<DB, 'session'>) =>
+  eb
+    .selectFrom('session as parent')
+    .select('parent.userId')
+    .whereRef('parent.id', '=', 'session.parentId')
+    .whereRef('parent.userId', '!=', 'session.userId');
 
 @Injectable()
 export class SessionRepository {
@@ -31,6 +38,7 @@ export class SessionRepository {
     return this.db
       .selectFrom('session')
       .select(['id', 'expiresAt', 'pinExpiresAt', 'oauthBearerToken'])
+      .select((eb) => viewAsParent(eb).as('viewAsBy'))
       .where('id', '=', id)
       .executeTakeFirst();
   }
@@ -58,6 +66,7 @@ export class SessionRepository {
             .whereRef('user.id', '=', 'session.userId')
             .where('user.deletedAt', 'is', null),
         ).as('user'),
+        viewAsParent(eb).as('viewAsBy'),
       ])
       .where('session.token', '=', token)
       .where((eb) =>
@@ -66,12 +75,28 @@ export class SessionRepository {
       .executeTakeFirst();
   }
 
+  @GenerateSql({ params: [DummyValue.STRING] })
+  async getViewAs(token: Buffer) {
+    const session = await this.db
+      .selectFrom('session')
+      .select((eb) => ['session.id', 'session.userId', 'session.expiresAt', viewAsParent(eb).as('viewAsBy')])
+      .where('session.token', '=', token)
+      .executeTakeFirst();
+
+    if (!session?.viewAsBy) {
+      return;
+    }
+
+    return { ...session, viewAsBy: session.viewAsBy };
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getByUserId(userId: string) {
     return this.db
       .selectFrom('session')
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'session.userId').on('user.deletedAt', 'is', null))
       .selectAll('session')
+      .select((eb) => viewAsParent(eb).as('viewAsBy'))
       .where('session.userId', '=', userId)
       .where((eb) =>
         eb.or([eb('session.expiresAt', 'is', null), eb('session.expiresAt', '>', DateTime.now().toJSDate())]),
@@ -104,6 +129,7 @@ export class SessionRepository {
     await this.db
       .deleteFrom('session')
       .where('userId', '=', userId)
+      .where((eb) => eb.not(eb.exists(viewAsParent(eb))))
       .$if(!!excludeId, (qb) => qb.where('id', '!=', excludeId!))
       .execute();
   }
