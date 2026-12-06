@@ -21,6 +21,7 @@ export enum ImmichCookie {
   SharedLinkToken = 'immich_shared_link_token',
   OAuthState = 'immich_oauth_state',
   OAuthCodeVerifier = 'immich_oauth_code_verifier',
+  ViewAsReturn = 'immich_view_as_return',
 }
 
 export enum ImmichHeader {

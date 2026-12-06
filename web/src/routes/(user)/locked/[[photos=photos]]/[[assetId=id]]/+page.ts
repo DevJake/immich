@@ -1,15 +1,16 @@
 import { Route } from '#lib/route.ts';
 import { authenticate } from '#lib/utils/auth.ts';
 import { getFormatter } from '#lib/utils/i18n.ts';
-import { getAuthStatus } from '@immich/sdk';
+import { getAuthStatus, getViewAsStatus } from '@immich/sdk';
 import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
 export const load = (async ({ url }) => {
   await authenticate(url);
 
-  const { isElevated, pinCode } = await getAuthStatus();
-  if (!isElevated || !pinCode) {
+  const [{ isElevated, pinCode }, { active: isViewAs }] = await Promise.all([getAuthStatus(), getViewAsStatus()]);
+  const needsPin = isViewAs ? !isElevated : !isElevated || !pinCode;
+  if (needsPin) {
     redirect(307, Route.pinPrompt({ continue: url.pathname + url.search }));
   }
 

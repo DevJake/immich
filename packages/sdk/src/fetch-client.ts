@@ -863,6 +863,16 @@ export type AssetStatsResponseDto = {
     /** Number of videos */
     videos: number;
 };
+export type ViewAsUserDto = {
+    /** User ID */
+    id: string;
+    /** User name */
+    name: string;
+};
+export type ViewAsStartResponseDto = {
+    /** The user being viewed */
+    user: ViewAsUserDto;
+};
 export type AlbumUserResponseDto = {
     role: AlbumUserRole;
     user: UserResponseDto;
@@ -3301,6 +3311,18 @@ export type CreateProfileImageResponseDto = {
     /** User ID */
     userId: string;
 };
+export type ViewAsExitResponseDto = {
+    /** Whether the admin session was restored */
+    restored: boolean;
+};
+export type ViewAsStatusResponseDto = {
+    /** Whether the current session is a view-as session */
+    active: boolean;
+    /** The admin viewing as the user */
+    by: (ViewAsUserDto) | null;
+    /** The user being viewed */
+    user: (ViewAsUserDto) | null;
+};
 export type WorkflowStepDto = {
     /** Step configuration */
     config: {
@@ -4452,6 +4474,20 @@ export function getUserStatisticsAdmin({ id, isFavorite, isTrashed, visibility }
         visibility
     }))}`, {
         ...opts
+    }));
+}
+/**
+ * Start viewing as a user
+ */
+export function startViewAs({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ViewAsStartResponseDto;
+    }>(`/admin/users/${encodeURIComponent(id)}/view-as`, {
+        ...opts,
+        method: "POST"
     }));
 }
 /**
@@ -7997,6 +8033,29 @@ export function getProfileImage({ id }: {
         status: 200;
         data: Blob;
     }>(`/users/${encodeURIComponent(id)}/profile-image`, {
+        ...opts
+    }));
+}
+/**
+ * Stop viewing as a user
+ */
+export function exitViewAs(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ViewAsExitResponseDto;
+    }>("/view-as/exit", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Get view-as status
+ */
+export function getViewAsStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ViewAsStatusResponseDto;
+    }>("/view-as/status", {
         ...opts
     }));
 }

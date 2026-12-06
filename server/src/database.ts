@@ -210,6 +210,7 @@ export type Album = Selectable<AlbumTable> & {
 export type AuthSession = {
   id: string;
   hasElevatedPermission: boolean;
+  viewAsBy?: string;
 };
 
 export type Partner = {

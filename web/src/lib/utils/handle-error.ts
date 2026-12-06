@@ -1,3 +1,5 @@
+import { VIEW_AS_READ_ONLY } from '#lib/components/view-as/view-as-constants.ts';
+import { viewAsManager } from '#lib/components/view-as/view-as-manager.svelte.ts';
 import { isHttpError } from '@immich/sdk';
 import { toastManager } from '@immich/ui';
 
@@ -31,6 +33,9 @@ export function getServerErrorMessage(error: unknown) {
   return data?.message || error.message;
 }
 
+const isViewAsReadOnlyRefusal = (error: unknown) =>
+  isHttpError(error) && error.status === 403 && getServerErrorMessage(error) === VIEW_AS_READ_ONLY;
+
 export function standardizeError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -39,6 +44,16 @@ export function handleError(error: unknown, localizedMessage: string, options?: 
   const { notify = true } = options ?? {};
   const standardizedError = standardizeError(error);
   if (standardizedError.name === 'AbortError') {
+    return;
+  }
+
+  if (isHttpError(error) && error.status === 401 && viewAsManager.active) {
+    void viewAsManager.exit();
+    return;
+  }
+
+  if (isViewAsReadOnlyRefusal(error)) {
+    viewAsManager.showReadOnlyNotice();
     return;
   }
 

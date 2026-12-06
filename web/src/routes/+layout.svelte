@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getPagesProvider, getSettingsProvider } from '#lib/commands.ts';
   import OnEvents from '#lib/components/OnEvents.svelte';
+  import ViewAsBanner from '#lib/components/view-as/ViewAsBanner.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { eventManager } from '#lib/managers/event-manager.svelte.ts';
   import ServerRestartingModal from '#lib/modals/ServerRestartingModal.svelte';
@@ -220,6 +221,10 @@
 
 <QueryClientProvider client={queryClient}>
   <TooltipProvider>
+    {#if authManager.authenticated && !authManager.isSharedLink}
+      <ViewAsBanner />
+    {/if}
+
     {#if page.data.error}
       <ErrorLayout error={page.data.error} />
     {:else}

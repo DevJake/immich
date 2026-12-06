@@ -50,6 +50,7 @@ import { TrashService } from 'src/services/trash.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserService } from 'src/services/user.service.js';
 import { VersionService } from 'src/services/version.service.js';
+import { ViewAsService } from 'src/services/view-as.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -91,6 +92,7 @@ export const services = [
   SearchService,
   ServerService,
   SessionService,
+  ViewAsService,
   SharedLinkService,
   SmartInfoService,
   StackService,

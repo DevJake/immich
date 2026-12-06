@@ -1,0 +1,54 @@
+set positional-arguments
+set shell := ["bash", "-euo", "pipefail", "-c"]
+export LANG := "en_US.UTF-8"
+export LC_ALL := "en_US.UTF-8"
+export TZ := "UTC"
+
+default: fast
+
+install:
+    pnpm install --frozen-lockfile
+    pnpm --filter @immich/sdk --filter @immich/plugin-sdk build
+
+open-api:
+    pnpm --filter immich build
+    cd server && node dist/bin/sync-open-api.js
+    pnpm dlx oazapfts@7.5.0 --optimistic --argumentStyle=object --useEnumType --allSchemas open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
+    pnpm --filter @immich/sdk build
+
+fast *paths:
+    bash scripts/fork/fast.sh "$@"
+
+check: check-server check-web
+
+check-server:
+    just open-api
+    git diff --exit-code -- open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
+    pnpm --filter immich check:code
+    pnpm --filter immich exec vitest --config test/vitest.config.mjs run
+    pnpm --filter immich exec vitest --config test/vitest.config.medium.mjs run test/medium/specs/services/auth.service.spec.ts test/medium/specs/services/session.service.spec.ts test/medium/specs/services/view-as.service.spec.ts
+
+check-web:
+    pnpm --filter immich-web check:code
+    pnpm --filter immich-web exec vitest run
+
+friend_image_repo := "registry.home.arpa/immich/immich-server"
+
+ship-friend tag:
+    docker image inspect {{friend_image_repo}}:{{tag}} >/dev/null
+    docker save {{friend_image_repo}}:{{tag}} | gzip -1 | ssh immich-friend 'gunzip | sudo -n docker load'
+    scp -q scripts/fork/deploy-friend.sh immich-friend:/tmp/deploy-friend.sh
+    ssh immich-friend "sudo -n bash /tmp/deploy-friend.sh deploy {{friend_image_repo}}:{{tag}} $(printf '%s' '{{tag}}' | sed 's/-viewas.*//')"
+
+rollback-friend:
+    scp -q scripts/fork/deploy-friend.sh immich-friend:/tmp/deploy-friend.sh
+    ssh immich-friend 'sudo -n bash /tmp/deploy-friend.sh rollback'
+
+friend-revision:
+    ssh immich-friend 'sudo -n docker inspect immich_server --format "{{{{range .Config.Env}}{{{{println .}}{{{{end}}"' | sed -n 's/^IMMICH_SOURCE_COMMIT=//p'
+
+verify-friend:
+    ssh immich-friend 'test "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:2283/api/view-as/exit)" = 200'
+
+install-follow:
+    install -m 755 scripts/fork/follow-upstream.sh $HOME/.local/bin/immich-fork-follow
