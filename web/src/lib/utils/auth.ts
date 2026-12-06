@@ -1,3 +1,5 @@
+import { viewAsManager } from '#lib/components/view-as/view-as-manager.svelte.ts';
+import { loadPage } from '#lib/components/view-as/view-as-navigation.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { Route } from '#lib/route.ts';
 import { redirect } from '@sveltejs/kit';
@@ -17,6 +19,10 @@ export const authenticate = async (url: URL, options?: AuthOptions) => {
   }
 
   if (!authManager.authenticated) {
+    if (await viewAsManager.restore()) {
+      loadPage(Route.users());
+      return;
+    }
     redirect(307, Route.login({ continue: url.pathname + url.search }));
   }
 

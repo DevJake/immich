@@ -232,6 +232,7 @@ export type AuthSession = {
   id: string;
   hasElevatedPermission: boolean;
   explicit: boolean;
+  viewAsBy?: string;
 };
 
 export type Partner = {

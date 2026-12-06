@@ -44,6 +44,7 @@ import { TrashController } from 'src/controllers/trash.controller.js';
 import { UserAdminController } from 'src/controllers/user-admin.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
+import { ViewAsController } from 'src/controllers/view-as.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
 import { WorkflowController } from 'src/controllers/workflow.controller.js';
 
@@ -83,6 +84,7 @@ export const controllers = [
   SearchController,
   ServerController,
   SessionController,
+  ViewAsController,
   SharedLinkController,
   StackController,
   SyncController,

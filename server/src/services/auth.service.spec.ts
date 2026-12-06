@@ -199,6 +199,8 @@ describe(AuthService.name, () => {
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.enabled);
       mocks.session.get.mockResolvedValue({
         id: auth.session!.id,
+        parentId: null,
+        viewAsBy: null,
         expiresAt: null,
         oauthBearerToken: 'id-token',
         pinExpiresAt: null,
@@ -250,6 +252,8 @@ describe(AuthService.name, () => {
       const auth = { user: { id: '123' }, session: { id: 'token123' } } as AuthDto;
       mocks.session.get.mockResolvedValue({
         id: auth.session!.id,
+        parentId: null,
+        viewAsBy: null,
         expiresAt: null,
         oauthBearerToken: null,
         pinExpiresAt: null,
@@ -379,6 +383,7 @@ describe(AuthService.name, () => {
         pinExpiresAt: null,
         appVersion: null,
         oauthSid: null,
+        viewAsBy: null,
       };
 
       mocks.session.getByToken.mockResolvedValue(sessionWithToken);
@@ -547,6 +552,7 @@ describe(AuthService.name, () => {
         pinExpiresAt: null,
         appVersion: null,
         oauthSid: null,
+        viewAsBy: null,
       };
 
       mocks.session.getByToken.mockResolvedValue(sessionWithToken);
@@ -650,6 +656,7 @@ describe(AuthService.name, () => {
         pinExpiresAt: null,
         appVersion: null,
         oauthSid: null,
+        viewAsBy: null,
       };
 
       mocks.session.getByToken.mockResolvedValue(sessionWithToken);
@@ -673,6 +680,7 @@ describe(AuthService.name, () => {
         pinExpiresAt: null,
         appVersion: null,
         oauthSid: null,
+        viewAsBy: null,
       };
 
       mocks.session.getByToken.mockResolvedValue(sessionWithToken);

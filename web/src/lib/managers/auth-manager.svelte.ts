@@ -1,3 +1,4 @@
+import { viewAsManager } from '#lib/components/view-as/view-as-manager.svelte.ts';
 import { eventManager } from '#lib/managers/event-manager.svelte.ts';
 import { logoutMutation } from '#lib/queries/auth.query.ts';
 import { executeMutation, queryClient } from '#lib/queries/client.ts';
@@ -107,6 +108,10 @@ class AuthManager {
   }
 
   async logout() {
+    if (viewAsManager.active) {
+      return viewAsManager.exit();
+    }
+
     const response = await executeMutation(logoutMutation, []);
     const redirectUri = response?.redirectUri || Route.login();
 
