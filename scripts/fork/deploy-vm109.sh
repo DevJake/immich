@@ -17,8 +17,10 @@ case "$1" in
   deploy)
     [ "$#" -eq 2 ] || usage
     image="$2"
-    echo "pulling $image"
-    docker pull "$image"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      echo "pulling $image"
+      docker pull "$image"
+    fi
     if [ -e "$override" ]; then
       mv "$override" "$override.$stamp.bak"
       echo "moved existing $override aside to $override.$stamp.bak"
