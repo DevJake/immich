@@ -31,3 +31,29 @@ check-server:
 check-web:
     pnpm --filter immich-web check:code
     pnpm --filter immich-web exec vitest run
+
+image_repo := "registry.home.arpa/immich/immich-server"
+
+image tag:
+    docker build -f server/Dockerfile -t {{image_repo}}:{{tag}} --build-arg BUILD_SOURCE_COMMIT=$(git rev-parse HEAD) --build-arg BUILD_SOURCE_REF=$(git rev-parse --abbrev-ref HEAD) .
+    docker push {{image_repo}}:{{tag}}
+
+ship tag:
+    just image {{tag}}
+    docker save {{image_repo}}:{{tag}} | gzip -1 | ssh immich-vm109 'gunzip | sudo -n docker load'
+    scp -q scripts/fork/deploy-vm109.sh immich-vm109:/tmp/deploy-vm109.sh
+    ssh immich-vm109 'sudo -n bash /tmp/deploy-vm109.sh deploy {{image_repo}}:{{tag}}'
+
+deployed-revision:
+    ssh immich-vm109 'sudo -n docker inspect immich_server --format "{{{{range .Config.Env}}{{{{println .}}{{{{end}}"' | sed -n 's/^IMMICH_SOURCE_COMMIT=//p'
+
+verify-live:
+    test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://photos.home.arpa/api/view-as/exit)" = 200
+    test "$(curl -sk -o /dev/null -w '%{http_code}' https://photos.home.arpa/)" = 200
+
+rollback:
+    scp -q scripts/fork/deploy-vm109.sh immich-vm109:/tmp/deploy-vm109.sh
+    ssh immich-vm109 'sudo -n bash /tmp/deploy-vm109.sh rollback'
+
+verify-upstream:
+    test "$(curl -sk -o /dev/null -w '%{http_code}' https://photos.home.arpa/)" = 200
