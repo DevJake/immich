@@ -1,6 +1,7 @@
 <script lang="ts">
   import AdminPageLayout from '$lib/components/layouts/AdminPageLayout.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import ViewAsButton from '$lib/components/view-as/ViewAsButton.svelte';
   import { Route } from '$lib/route';
   import { getUserAdminActions, getUserAdminsActions } from '$lib/services/user-admin.service';
   import { locale } from '$lib/stores/preferences.store';
@@ -98,6 +99,7 @@
               </div>
             </TableCell>
             <TableCell class={classes.column4}>
+              <ViewAsButton {user} />
               <ContextMenuButton color="primary" aria-label={$t('open')} items={getActionsForUser(user)} />
             </TableCell>
           </TableRow>
