@@ -2,9 +2,12 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { DateTime } from 'luxon';
 import { AuthDto } from 'src/dtos/auth.dto';
 import { ViewAsStatusResponseDto } from 'src/dtos/view-as.dto';
+import { SessionRepository } from 'src/repositories/session.repository';
 import { LoginDetails } from 'src/services/auth.service';
 import { BaseService } from 'src/services/base.service';
 import { VIEW_AS_TTL_MINUTES, formatViewAsEnd, formatViewAsStart } from 'src/utils/view-as';
+
+type ViewAsSession = NonNullable<Awaited<ReturnType<SessionRepository['getViewAs']>>>;
 
 @Injectable()
 export class ViewAsService extends BaseService {
@@ -73,20 +76,23 @@ export class ViewAsService extends BaseService {
 
   async exit(
     returnToken: string | undefined,
-    viewAsToken: string | undefined,
+    accessToken: string | undefined,
     loginDetails: LoginDetails,
-  ): Promise<{ restoredToken: string | null }> {
-    if (viewAsToken) {
-      await this.endViewAsSession(viewAsToken, loginDetails.clientIp);
+  ): Promise<{ restoredToken: string | null } | undefined> {
+    const viewAs = accessToken
+      ? await this.sessionRepository.getViewAs(this.cryptoRepository.hashSha256(accessToken))
+      : undefined;
+
+    if (!returnToken && !viewAs) {
+      return;
     }
 
-    if (!returnToken) {
-      return { restoredToken: null };
+    if (viewAs) {
+      await this.endViewAsSession(viewAs, loginDetails.clientIp);
     }
 
-    const admin = await this.sessionRepository.getByToken(this.cryptoRepository.hashSha256(returnToken));
-    const isLiveAdminSession = !!admin?.user?.isAdmin && !admin.viewAsBy;
-    return { restoredToken: isLiveAdminSession ? returnToken : null };
+    const isRestorable = !!returnToken && !!viewAs && (await this.isAdminParent(returnToken, viewAs.parentId));
+    return { restoredToken: isRestorable ? returnToken : null };
   }
 
   async status(auth: AuthDto): Promise<ViewAsStatusResponseDto> {
@@ -103,12 +109,12 @@ export class ViewAsService extends BaseService {
     };
   }
 
-  private async endViewAsSession(viewAsToken: string, ip: string) {
-    const session = await this.sessionRepository.getViewAs(this.cryptoRepository.hashSha256(viewAsToken));
-    if (!session) {
-      return;
-    }
+  private async isAdminParent(returnToken: string, parentId: string | null) {
+    const admin = await this.sessionRepository.getByToken(this.cryptoRepository.hashSha256(returnToken));
+    return !!admin && admin.id === parentId && !!admin.user?.isAdmin && !admin.viewAsBy;
+  }
 
+  private async endViewAsSession(session: ViewAsSession, ip: string) {
     await this.sessionRepository.delete(session.id);
     await this.eventRepository.emit('SessionDelete', { sessionId: session.id });
     const isExpired = !!session.expiresAt && session.expiresAt <= new Date();

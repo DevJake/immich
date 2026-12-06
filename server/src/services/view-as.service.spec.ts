@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { LOGIN_URL } from 'src/constants';
+import { AuthController } from 'src/controllers/auth.controller';
 import { ViewAsController } from 'src/controllers/view-as.controller';
 import { AuthDto } from 'src/dtos/auth.dto';
 import { AuthType, ImmichCookie } from 'src/enum';
@@ -13,7 +14,7 @@ import { AuthFactory } from 'test/factories/auth.factory';
 import { SessionFactory } from 'test/factories/session.factory';
 import { UserFactory } from 'test/factories/user.factory';
 import { newUuid } from 'test/small.factory';
-import { ControllerContext, controllerSetup, newTestService } from 'test/utils';
+import { ControllerContext, controllerSetup, mockBaseService, newTestService } from 'test/utils';
 
 const loginDetails: LoginDetails = {
   isSecure: false,
@@ -68,7 +69,7 @@ const authenticate = (sut: AuthService, method: string, uri: string) =>
   });
 
 const exitService = (
-  viewAs: { expiresAt: Date } | undefined,
+  viewAs: { expiresAt: Date; parentId?: string } | undefined,
   admin: { isAdmin: boolean; viewAsBy?: string } | null,
 ) => {
   const { sut, mocks } = newTestService(ViewAsService);
@@ -77,7 +78,13 @@ const exitService = (
   const viewAsSessionId = newUuid();
   const targetId = newUuid();
   mocks.session.getViewAs.mockResolvedValue(
-    viewAs && { id: viewAsSessionId, userId: targetId, expiresAt: viewAs.expiresAt, viewAsBy: adminId },
+    viewAs && {
+      id: viewAsSessionId,
+      userId: targetId,
+      expiresAt: viewAs.expiresAt,
+      parentId: viewAs.parentId ?? adminSessionId,
+      viewAsBy: adminId,
+    },
   );
   mocks.session.getByToken.mockResolvedValue(
     admin
@@ -440,7 +447,12 @@ it('view-as exit: logs the end with its reason', async () => {
 it('view-as logout: logging out in view-as exits instead of ending the admin session', async () => {
   const { sut, mocks } = newTestService(AuthService);
   const adminId = newUuid();
+  const adminSessionId = newUuid();
   const auth = viewAsAuth(adminId);
+  mocks.session.get.mockResolvedValue({
+    ...SessionFactory.create({ id: auth.session!.id, parentId: adminSessionId }),
+    viewAsBy: adminId,
+  });
   mocks.session.delete.mockResolvedValue();
   mocks.event.emit.mockResolvedValue();
 
@@ -449,9 +461,7 @@ it('view-as logout: logging out in view-as exits instead of ending the admin ses
     redirectUri: LOGIN_URL,
   });
 
-  expect(mocks.session.delete).toHaveBeenCalledTimes(1);
   expect(mocks.session.delete).toHaveBeenCalledWith(auth.session!.id);
-  expect(mocks.session.get).not.toHaveBeenCalled();
   expect(mocks.systemMetadata.get).not.toHaveBeenCalled();
   expect(mocks.logger.log).toHaveBeenCalledWith(
     `view-as end admin=${adminId} target=${auth.user.id} session=${auth.session!.id} reason=logout ip=203.0.113.7`,
@@ -499,4 +509,126 @@ it('view-as sessions: the target cannot delete a view-as session', async () => {
 
   await expect(sut.delete(auth, viewAsId)).rejects.toBeInstanceOf(BadRequestException);
   expect(mocks.session.delete).not.toHaveBeenCalled();
+});
+
+it('view-as exit: does not restore the admin for an access token that is not its view-as session', async () => {
+  const unrelated = exitService(undefined, { isAdmin: true });
+  await expect(unrelated.sut.exit('admin-token', 'other-user-token', loginDetails)).resolves.toEqual({
+    restoredToken: null,
+  });
+  expect(unrelated.mocks.session.delete).not.toHaveBeenCalled();
+
+  const foreign = exitService(
+    { expiresAt: DateTime.now().plus({ minutes: 30 }).toJSDate(), parentId: newUuid() },
+    { isAdmin: true },
+  );
+  await expect(foreign.sut.exit('admin-token', 'view-as-token', loginDetails)).resolves.toEqual({
+    restoredToken: null,
+  });
+  expect(foreign.mocks.session.delete).toHaveBeenCalledWith(foreign.viewAsSessionId);
+});
+
+it('view-as exit: with neither a return cookie nor a view-as access token changes nothing', async () => {
+  const { sut, mocks } = exitService(undefined, null);
+
+  await expect(sut.exit(undefined, 'ordinary-token', loginDetails)).resolves.toBeUndefined();
+  await expect(sut.exit(undefined, undefined, loginDetails)).resolves.toBeUndefined();
+  expect(mocks.session.delete).not.toHaveBeenCalled();
+
+  await withController(sut, async (ctx) => {
+    for (const cookie of [[], [`${ImmichCookie.AccessToken}=ordinary-token`]]) {
+      const { status, headers, body } = await request(ctx.getHttpServer()).post('/view-as/exit').set('Cookie', cookie);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ restored: false });
+      expect(headers['set-cookie']).toBeUndefined();
+      expect(headers['clear-site-data']).toBeUndefined();
+    }
+  });
+});
+
+it('view-as logout: ends the admin parent session too', async () => {
+  const { sut, mocks } = newTestService(AuthService);
+  const adminId = newUuid();
+  const adminSessionId = newUuid();
+  const auth = viewAsAuth(adminId);
+  mocks.session.get.mockResolvedValue({
+    ...SessionFactory.create({ id: auth.session!.id, parentId: adminSessionId }),
+    viewAsBy: adminId,
+  });
+  mocks.session.delete.mockResolvedValue();
+  mocks.event.emit.mockResolvedValue();
+
+  await sut.logout(auth, AuthType.Password, '203.0.113.7');
+
+  expect(mocks.session.delete).toHaveBeenCalledWith(auth.session!.id);
+  expect(mocks.session.delete).toHaveBeenCalledWith(adminSessionId);
+  expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: auth.session!.id });
+  expect(mocks.event.emit).toHaveBeenCalledWith('SessionDelete', { sessionId: adminSessionId });
+});
+
+it('view-as logout: the logout response clears the return cookie', async () => {
+  const service = mockBaseService(AuthService);
+  const ctx = await controllerSetup(AuthController, [{ provide: AuthService, useValue: service }]);
+  try {
+    ctx.authenticate.mockResolvedValue(viewAsAuth(newUuid()));
+    service.logout.mockResolvedValue({ successful: true, redirectUri: LOGIN_URL });
+
+    const { status, headers } = await request(ctx.getHttpServer()).post('/auth/logout');
+
+    expect(status).toBe(200);
+    const returnCookie = cookieNamed(setCookies(headers), ImmichCookie.ViewAsReturn);
+    expect(returnCookie).toContain(`${ImmichCookie.ViewAsReturn}=;`);
+    expect(returnCookie).toContain('Path=/api/view-as/exit');
+  } finally {
+    await ctx.close();
+  }
+});
+
+it('view-as auth: a share key or slug with a view-as session is refused with view_as_read_only', async () => {
+  const { sut, mocks } = newTestService(AuthService);
+  mocks.session.getViewAs.mockResolvedValue({
+    id: newUuid(),
+    userId: newUuid(),
+    expiresAt: DateTime.now().plus({ minutes: 30 }).toJSDate(),
+    parentId: newUuid(),
+    viewAsBy: newUuid(),
+  });
+
+  for (const share of [{ 'x-immich-share-key': 'share-key' }, { 'x-immich-share-slug': 'share-slug' }]) {
+    await expect(
+      sut.authenticate({
+        headers: { ...share, cookie: `${ImmichCookie.AccessToken}=view-as-token` },
+        queryParams: {},
+        metadata: { adminRoute: false, sharedLinkRoute: true, uri: '/api/assets', method: 'POST' },
+      }),
+    ).rejects.toThrow(new ForbiddenException(VIEW_AS_READ_ONLY));
+  }
+
+  expect(mocks.session.getViewAs).toHaveBeenCalledWith(hashed('view-as-token'));
+  expect(mocks.sharedLink.getByKey).not.toHaveBeenCalled();
+  expect(mocks.sharedLink.getBySlug).not.toHaveBeenCalled();
+});
+
+it('view-as sessions: the target cannot update or lock a view-as session', async () => {
+  const { sut, mocks } = newTestService(SessionService);
+  const auth: AuthDto = AuthFactory.from().session().build();
+  const viewAsId = newUuid();
+  mocks.access.session.checkOwnerAccess.mockResolvedValue(new Set([viewAsId]));
+  mocks.session.get.mockResolvedValue({ ...SessionFactory.create({ id: viewAsId }), viewAsBy: newUuid() });
+
+  await expect(sut.update(auth, viewAsId, { isPendingSyncReset: true })).rejects.toBeInstanceOf(BadRequestException);
+  await expect(sut.lock(auth, viewAsId)).rejects.toBeInstanceOf(BadRequestException);
+  expect(mocks.session.update).not.toHaveBeenCalled();
+});
+
+it('view-as gate: refuses session lock, unlock and update', () => {
+  for (const [method, path] of [
+    ['POST', '/api/auth/session/lock'],
+    ['POST', '/api/auth/session/unlock'],
+    ['PUT', '/api/sessions/0d4b7e43-8f3a-4c43-9a2d-0f6a6c1a2b3c'],
+    ['POST', '/api/sessions/0d4b7e43-8f3a-4c43-9a2d-0f6a6c1a2b3c/lock'],
+  ]) {
+    expect(isViewAsAllowedRequest(method, path), `${method} ${path}`).toBe(false);
+  }
 });

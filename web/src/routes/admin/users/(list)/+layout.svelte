@@ -59,7 +59,7 @@
     column1: 'w-8/12 md:w-5/12 lg:w-4/12',
     column2: 'hidden md:block md:w-5/12 lg:w-4/12',
     column3: 'hidden lg:block lg:w-2/12',
-    column4: 'w-4/12 md:w-2/12 flex justify-end',
+    column4: 'w-4/12 md:w-2/12 flex items-center justify-end',
   };
 </script>
 

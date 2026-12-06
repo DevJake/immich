@@ -9,6 +9,7 @@ import {
 import { browser } from '$app/environment';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import { viewAsManager } from '$lib/components/view-as/view-as-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
 import { isSharedLinkRoute } from '$lib/utils/navigation';
@@ -90,6 +91,10 @@ class AuthManager {
   }
 
   async logout() {
+    if (viewAsManager.active) {
+      return viewAsManager.exit();
+    }
+
     let redirectUri = Route.login();
 
     try {

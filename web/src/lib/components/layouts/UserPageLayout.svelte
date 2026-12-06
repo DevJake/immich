@@ -54,7 +54,9 @@
 <div
   tabindex="-1"
   class="relative z-0 grid grid-cols-[--spacing(0)_auto] overflow-hidden sidebar:grid-cols-[--spacing(64)_auto]
-    {hideNavbar ? 'h-dvh' : 'h-[calc(100dvh-var(--navbar-height))] max-md:h-[calc(100dvh-var(--navbar-height-md))]'}
+    {hideNavbar
+    ? 'h-[calc(100dvh-var(--view-as-banner-height,0px))]'
+    : 'h-[calc(100dvh-var(--navbar-height)-var(--view-as-banner-height,0px))] max-md:h-[calc(100dvh-var(--navbar-height-md)-var(--view-as-banner-height,0px))]'}
     {hideNavbar ? 'pt-(--navbar-height)' : ''}
     {hideNavbar ? 'max-md:pt-(--navbar-height-md)' : ''}"
 >

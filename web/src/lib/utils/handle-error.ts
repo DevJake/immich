@@ -1,5 +1,6 @@
 import { isHttpError } from '@immich/sdk';
 import { toastManager } from '@immich/ui';
+import { VIEW_AS_READ_ONLY } from '$lib/components/view-as/view-as-constants';
 import { viewAsManager } from '$lib/components/view-as/view-as-manager.svelte';
 
 export function getServerErrorMessage(error: unknown) {
@@ -33,7 +34,7 @@ export function getServerErrorMessage(error: unknown) {
 }
 
 const isViewAsReadOnlyRefusal = (error: unknown) =>
-  isHttpError(error) && error.status === 403 && getServerErrorMessage(error) === 'view_as_read_only';
+  isHttpError(error) && error.status === 403 && getServerErrorMessage(error) === VIEW_AS_READ_ONLY;
 
 export function standardizeError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error));
@@ -52,6 +53,7 @@ export function handleError(error: unknown, localizedMessage: string, options?: 
   }
 
   if (isViewAsReadOnlyRefusal(error)) {
+    viewAsManager.showReadOnlyNotice();
     return;
   }
 

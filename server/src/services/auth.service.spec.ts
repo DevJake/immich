@@ -186,6 +186,7 @@ describe(AuthService.name, () => {
       mocks.systemMetadata.get.mockResolvedValue(systemConfigStub.enabled);
       mocks.session.get.mockResolvedValue({
         id: auth.session!.id,
+        parentId: null,
         viewAsBy: null,
         expiresAt: null,
         oauthBearerToken: 'id-token',
@@ -238,6 +239,7 @@ describe(AuthService.name, () => {
       const auth = { user: { id: '123' }, session: { id: 'token123' } } as AuthDto;
       mocks.session.get.mockResolvedValue({
         id: auth.session!.id,
+        parentId: null,
         viewAsBy: null,
         expiresAt: null,
         oauthBearerToken: null,

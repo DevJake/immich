@@ -53,6 +53,7 @@ export class SessionService extends BaseService {
 
   async update(auth: AuthDto, id: string, dto: SessionUpdateDto): Promise<SessionResponseDto> {
     await this.requireAccess({ auth, permission: Permission.SessionUpdate, ids: [id] });
+    await this.requireNotViewAs(id, Permission.SessionUpdate);
 
     if (Object.values(dto).filter((prop) => prop !== undefined).length === 0) {
       throw new BadRequestException('No fields to update');
@@ -67,10 +68,7 @@ export class SessionService extends BaseService {
 
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AuthDeviceDelete, ids: [id] });
-    const session = await this.sessionRepository.get(id);
-    if (session?.viewAsBy) {
-      throw new BadRequestException(`Not found or no ${Permission.AuthDeviceDelete} access`);
-    }
+    await this.requireNotViewAs(id, Permission.AuthDeviceDelete);
 
     await this.sessionRepository.delete(id);
   }
@@ -83,7 +81,15 @@ export class SessionService extends BaseService {
 
   async lock(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.SessionLock, ids: [id] });
+    await this.requireNotViewAs(id, Permission.SessionLock);
     await this.sessionRepository.update(id, { pinExpiresAt: null });
+  }
+
+  private async requireNotViewAs(id: string, permission: Permission) {
+    const session = await this.sessionRepository.get(id);
+    if (session?.viewAsBy) {
+      throw new BadRequestException(`Not found or no ${permission} access`);
+    }
   }
 
   @OnEvent({ name: 'AuthChangePassword' })

@@ -56,6 +56,45 @@ it('view-as medium: logging out the admin session deletes its view-as session', 
   await expect(sessions.getByToken(sha256(token))).resolves.toBeUndefined();
 });
 
+it("view-as medium: exit with another user's live token does not restore the admin", async () => {
+  const { ctx, adminToken, viewAs } = await startViewAs();
+  const { user: other } = await ctx.newUser();
+  const otherToken = `other-${other.id}`;
+  await ctx.newSession({ userId: other.id, token: sha256(otherToken) });
+  const { sut } = setupViewAs();
+
+  await expect(sut.exit(adminToken, otherToken, mediumFactory.loginDetails())).resolves.toEqual({
+    restoredToken: null,
+  });
+  await expect(ctx.get(SessionRepository).get(viewAs.id)).resolves.toBeDefined();
+});
+
+it('view-as medium: exit restores the admin from an expired view-as session', async () => {
+  const { sessions, adminToken, token, viewAs } = await startViewAs();
+  await sessions.update(viewAs.id, { expiresAt: DateTime.now().minus({ minutes: 1 }).toJSDate() });
+  const { sut, ctx } = setupViewAs();
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+
+  await expect(sut.exit(adminToken, token, mediumFactory.loginDetails())).resolves.toEqual({
+    restoredToken: adminToken,
+  });
+  await expect(sessions.get(viewAs.id)).resolves.toBeUndefined();
+});
+
+it('view-as medium: logging out a view-as session ends its admin session too', async () => {
+  const { sessions, target, adminSession, adminToken, token, viewAs } = await startViewAs();
+  const { sut, ctx } = setupAuth();
+  ctx.getMock(EventRepository).emit.mockResolvedValue();
+  const viewAsAuth = factory.auth({ user: { id: target.id }, session: { id: viewAs.id } });
+  viewAsAuth.session = { ...viewAsAuth.session!, viewAsBy: viewAs.viewAsBy };
+
+  await sut.logout(viewAsAuth, AuthType.Password);
+
+  await expect(sessions.getViewAs(sha256(token))).resolves.toBeUndefined();
+  await expect(sessions.get(adminSession.id)).resolves.toBeUndefined();
+  await expect(sessions.getByToken(sha256(adminToken))).resolves.toBeUndefined();
+});
+
 describe('view-as session repository', () => {
   it('marks a view-as session with the admin id and leaves an ordinary child session unmarked', async () => {
     const { ctx, sessions, admin, adminSession, token } = await startViewAs();

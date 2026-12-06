@@ -1,6 +1,7 @@
-import { exitViewAs, getStorage } from '@immich/sdk';
+import { getStorage } from '@immich/sdk';
 import { redirect } from '@sveltejs/kit';
 import { DateTime } from 'luxon';
+import { viewAsManager } from '$lib/components/view-as/view-as-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
 import { userInteraction } from '$lib/stores/user.svelte';
@@ -19,10 +20,7 @@ export const authenticate = async (url: URL, options?: AuthOptions) => {
   }
 
   if (!authManager.authenticated) {
-    const restored = await exitViewAs()
-      .then((response) => response.restored)
-      .catch(() => false);
-    if (restored) {
+    if (await viewAsManager.restore()) {
       location.assign(Route.users());
       return;
     }

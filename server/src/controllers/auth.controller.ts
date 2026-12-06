@@ -21,6 +21,7 @@ import { ApiTag, AuthType, ImmichCookie, Permission } from 'src/enum';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard';
 import { AuthService, LoginDetails } from 'src/services/auth.service';
 import { respondWithCookie, respondWithoutCookie } from 'src/utils/response';
+import { viewAsReturnCookieOptions } from 'src/utils/view-as';
 
 @ApiTags(ApiTag.Authentication)
 @Controller('auth')
@@ -102,6 +103,10 @@ export class AuthController {
     const authType = (request.cookies || {})[ImmichCookie.AuthType];
 
     const body = await this.service.logout(auth, authType, loginDetails.clientIp);
+    if (auth.session?.viewAsBy) {
+      res.clearCookie(ImmichCookie.ViewAsReturn, viewAsReturnCookieOptions(loginDetails.isSecure));
+    }
+
     return respondWithoutCookie(res, body, [
       ImmichCookie.AccessToken,
       ImmichCookie.AuthType,

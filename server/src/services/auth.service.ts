@@ -98,8 +98,12 @@ export class AuthService extends BaseService {
 
   private async logoutViewAs(auth: AuthDto, adminId: string, clientIp: string): Promise<LogoutResponseDto> {
     const sessionId = auth.session!.id;
-    await this.sessionRepository.delete(sessionId);
-    await this.eventRepository.emit('SessionDelete', { sessionId });
+    const session = await this.sessionRepository.get(sessionId);
+    const endedIds = session?.parentId ? [sessionId, session.parentId] : [sessionId];
+    for (const id of endedIds) {
+      await this.sessionRepository.delete(id);
+      await this.eventRepository.emit('SessionDelete', { sessionId: id });
+    }
     this.logger.log(formatViewAsEnd({ adminId, targetId: auth.user.id, sessionId, reason: 'logout', ip: clientIp }));
     return { successful: true, redirectUri: LOGIN_URL };
   }
@@ -268,6 +272,10 @@ export class AuthService extends BaseService {
       this.getCookieToken(headers)) as string;
     const apiKey = (headers[ImmichHeader.ApiKey] || queryParams[ImmichQuery.ApiKey]) as string;
 
+    if ((shareKey || shareSlug) && session && (await this.isViewAsToken(session))) {
+      throw new ForbiddenException(VIEW_AS_READ_ONLY);
+    }
+
     if (shareKey) {
       return this.validateSharedLinkKey(shareKey);
     }
@@ -285,6 +293,10 @@ export class AuthService extends BaseService {
     }
 
     throw new UnauthorizedException('Authentication required');
+  }
+
+  private async isViewAsToken(token: string) {
+    return !!(await this.sessionRepository.getViewAs(this.cryptoRepository.hashSha256(token)));
   }
 
   getMobileRedirect(url: string) {

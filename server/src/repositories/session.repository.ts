@@ -37,7 +37,7 @@ export class SessionRepository {
   get(id: string) {
     return this.db
       .selectFrom('session')
-      .select(['id', 'expiresAt', 'pinExpiresAt', 'oauthBearerToken'])
+      .select(['id', 'parentId', 'expiresAt', 'pinExpiresAt', 'oauthBearerToken'])
       .select((eb) => viewAsParent(eb).as('viewAsBy'))
       .where('id', '=', id)
       .executeTakeFirst();
@@ -79,7 +79,13 @@ export class SessionRepository {
   async getViewAs(token: Buffer) {
     const session = await this.db
       .selectFrom('session')
-      .select((eb) => ['session.id', 'session.userId', 'session.expiresAt', viewAsParent(eb).as('viewAsBy')])
+      .select((eb) => [
+        'session.id',
+        'session.userId',
+        'session.parentId',
+        'session.expiresAt',
+        viewAsParent(eb).as('viewAsBy'),
+      ])
       .where('session.token', '=', token)
       .executeTakeFirst();
 

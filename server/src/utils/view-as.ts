@@ -2,6 +2,13 @@ export const VIEW_AS_TTL_MINUTES = 60;
 export const VIEW_AS_READ_ONLY = 'view_as_read_only';
 export const VIEW_AS_EXIT_PATH = '/api/view-as/exit';
 
+export const viewAsReturnCookieOptions = (isSecure: boolean) => ({
+  path: VIEW_AS_EXIT_PATH,
+  sameSite: 'lax' as const,
+  httpOnly: true,
+  secure: isSecure,
+});
+
 export type ViewAsEndReason = 'exit' | 'logout' | 'expired';
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD']);

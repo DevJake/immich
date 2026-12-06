@@ -50,7 +50,7 @@ vi.mock('@immich/sdk', async (importOriginal) => ({
 
 vi.mock('@immich/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@immich/ui')>();
-  return { ...actual, toastManager: { ...actual.toastManager, danger: vi.fn() } };
+  return { ...actual, toastManager: { ...actual.toastManager, danger: vi.fn(), info: vi.fn() } };
 });
 
 const assign = vi.fn();
@@ -66,6 +66,7 @@ beforeAll(() => {
     view_as: 'View as',
     view_as_banner: 'Viewing as {name} (read-only)',
     view_as_exit: 'Exit',
+    view_as_read_only: 'Read-only notice',
   });
   void locale.set('en');
 });
@@ -140,10 +141,36 @@ describe('view-as', () => {
     expect(exitViewAs).toHaveBeenCalledOnce();
   });
 
-  it('view-as errors: a view_as_read_only refusal shows no toast', () => {
-    handleError(refusal(403, 'view_as_read_only'), 'Unable to save');
+  it('view-as errors: a view_as_read_only refusal shows one read-only notice, not an error', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-06T12:00:00Z') });
+    try {
+      handleError(refusal(403, 'view_as_read_only'), 'Unable to save');
+      vi.advanceTimersByTime(9000);
+      handleError(refusal(403, 'view_as_read_only'), 'Unable to favourite');
 
-    expect(toastManager.danger).not.toHaveBeenCalled();
+      expect(toastManager.info).toHaveBeenCalledOnce();
+      expect(toastManager.info).toHaveBeenCalledWith('Read-only notice');
+
+      vi.advanceTimersByTime(1000);
+      handleError(refusal(403, 'view_as_read_only'), 'Unable to save');
+
+      expect(toastManager.info).toHaveBeenCalledTimes(2);
+      expect(toastManager.danger).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('view-as banner: takes its height in the layout instead of covering the navbar', async () => {
+    vi.mocked(getViewAsStatus).mockResolvedValue(activeStatus);
+    const banner = render(ViewAsBanner);
+
+    const status = await screen.findByRole('status');
+    expect(status).not.toHaveClass('fixed');
+    expect(document.documentElement.style.getPropertyValue('--view-as-banner-height')).toBe('2rem');
+
+    banner.unmount();
+    expect(document.documentElement.style.getPropertyValue('--view-as-banner-height')).toBe('');
   });
 
   it('view-as errors: a 401 during view-as exits before going to login', async () => {

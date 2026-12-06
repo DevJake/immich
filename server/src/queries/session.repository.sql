@@ -3,6 +3,7 @@
 -- SessionRepository.get
 select
   "id",
+  "parentId",
   "expiresAt",
   "pinExpiresAt",
   "oauthBearerToken",
@@ -75,6 +76,7 @@ where
 select
   "session"."id",
   "session"."userId",
+  "session"."parentId",
   "session"."expiresAt",
   (
     select
