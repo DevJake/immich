@@ -30,10 +30,15 @@ export const toRoutePath = (path: string): string => {
   return withoutQuery === '/api' || withoutQuery.startsWith('/api/') ? withoutQuery.slice(4) : withoutQuery;
 };
 
+const SIDE_EFFECT_READ_PREFIXES = ['/uploads'];
+
+const hasSideEffectOnRead = (routePath: string) =>
+  SIDE_EFFECT_READ_PREFIXES.some((prefix) => routePath === prefix || routePath.startsWith(`${prefix}/`));
+
 export const isViewAsAllowedRequest = (method: string, path: string): boolean => {
   const verb = method.toUpperCase();
   if (READ_ONLY_METHODS.has(verb)) {
-    return true;
+    return !hasSideEffectOnRead(toRoutePath(path).toLowerCase().replace(/\/+$/, ''));
   }
 
   return verb === 'POST' && READ_ONLY_POSTS.has(toRoutePath(path));

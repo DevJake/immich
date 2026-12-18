@@ -245,6 +245,10 @@ it('view-as gate: allows GET and HEAD', () => {
   expect(isViewAsAllowedRequest('GET', '/api/assets/123')).toBe(true);
   expect(isViewAsAllowedRequest('HEAD', '/api/assets/123/original')).toBe(true);
   expect(isViewAsAllowedRequest('get', '/api/timeline/buckets')).toBe(true);
+  expect(isViewAsAllowedRequest('GET', '/api/uploads/0d4b7e43-8f3a-4c43-9a2d-0f6a6c1a2b3c')).toBe(false);
+  expect(isViewAsAllowedRequest('HEAD', '/api/Uploads/0d4b7e43-8f3a-4c43-9a2d-0f6a6c1a2b3c/')).toBe(false);
+  expect(isViewAsAllowedRequest('GET', '/api/uploads')).toBe(false);
+  expect(isViewAsAllowedRequest('GET', '/api/uploadsx')).toBe(true);
 });
 
 it('view-as gate: allows the read-only POST allowlist', () => {
