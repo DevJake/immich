@@ -317,6 +317,18 @@ describe(NotificationService.name, () => {
 
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_session_delete', 'id', 'id');
     });
+
+    it('should disconnect the deleted session sockets after telling them', () => {
+      vi.useFakeTimers();
+      mocks.websocket.disconnectRoom.mockReturnValue();
+      sut.onSessionDelete({ sessionId: 'id' });
+
+      vi.advanceTimersByTime(500);
+      expect(mocks.websocket.disconnectRoom).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(500);
+      expect(mocks.websocket.disconnectRoom).toHaveBeenCalledWith('id');
+    });
   });
 
   describe('onAssetTrash', () => {

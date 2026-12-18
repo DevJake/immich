@@ -15,6 +15,7 @@ import { SyncAssetEditV1, SyncAssetExifV1, SyncAssetV2 } from 'src/dtos/sync.dto
 import { EventRepository, type AppRestartEvent, type ArgsOf } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { handlePromiseError } from 'src/utils/misc.js';
+import { VIEW_AS_TTL_MINUTES } from 'src/utils/view-as.js';
 
 export const serverEvents = [
   'ConfigUpdate',
@@ -95,6 +96,10 @@ export class WebsocketRepository implements OnGatewayConnection, OnGatewayDiscon
       if (auth.session) {
         await client.join(auth.session.id);
       }
+      if (auth.session?.viewAsBy) {
+        const expiry = setTimeout(() => client.disconnect(true), VIEW_AS_TTL_MINUTES * 60_000);
+        client.once('disconnect', () => clearTimeout(expiry));
+      }
       await this.eventRepository.emit('WebsocketConnect', { userId: auth.user.id });
     } catch (error: Error | any) {
       this.logger.error(`Websocket connection error: ${error}`, error?.stack);
@@ -110,6 +115,10 @@ export class WebsocketRepository implements OnGatewayConnection, OnGatewayDiscon
 
   clientSend<T extends keyof ClientEventMap>(event: T, room: string | string[], ...data: ClientEventMap[T]) {
     this.server?.to(room).emit(event, ...data);
+  }
+
+  disconnectRoom(room: string) {
+    this.server?.in(room).disconnectSockets(true);
   }
 
   clientBroadcast<T extends keyof ClientEventMap>(event: T, ...data: ClientEventMap[T]) {
