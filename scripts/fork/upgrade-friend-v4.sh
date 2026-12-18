@@ -108,6 +108,12 @@ upgrade() {
     systemctl start immich-backup.service
   fi
 
+  if [ "$manage_units" = 1 ] && systemctl is-active -q immich-alert.timer; then
+    systemctl stop immich-alert.timer
+    trap 'systemctl start immich-alert.timer' EXIT
+    log "alerts paused for the cutover; they resume when this script exits"
+  fi
+
   log "installing the v4-aware vault script"
   if [ "$manage_units" = 1 ]; then
     cp -p /usr/local/sbin/immich-vault "/usr/local/sbin/immich-vault.bak-$stamp"

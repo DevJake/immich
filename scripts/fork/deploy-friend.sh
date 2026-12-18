@@ -53,8 +53,13 @@ YAML
     [ "$code" = 200 ]
     ;;
   rollback)
-    [ -e "$override" ] && mv "$override" "$override.$stamp.rolledback"
     latest_env="$(ls -t .env.*.bak 2>/dev/null | head -1 || true)"
+    current_major="$(sed -n 's/^IMMICH_VERSION=v\([0-9]*\).*/\1/p' .env)"
+    if [ -n "$latest_env" ] && [ "$(sed -n 's/^IMMICH_VERSION=v\([0-9]*\).*/\1/p' "$latest_env")" != "$current_major" ]; then
+      echo "refusing: $latest_env is for another major version; a cross-major rollback needs upgrade-friend-v4.sh rollback, which restores the matching database" >&2
+      exit 1
+    fi
+    [ -e "$override" ] && mv "$override" "$override.$stamp.rolledback"
     if [ -n "$latest_env" ]; then cp -p "$latest_env" .env; fi
     docker compose up -d immich-server immich-machine-learning
     wait_for_server
