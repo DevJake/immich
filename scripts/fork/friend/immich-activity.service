@@ -1,0 +1,11 @@
+[Unit]
+Description=Send Immich account and upload activity on immich-friend to ntfy
+After=docker.service
+Requires=docker.service
+RequiresMountsFor=/srv/immich-library
+OnFailure=immich-alert-unit-failed@%n.service
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/sbin/immich-activity
