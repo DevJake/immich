@@ -60,6 +60,7 @@ export const createHandlers = (data: MockData): Handlers => {
     getMyPreferences: () => ({ json: data.getPreferences() }),
     updateMyPreferences: ({ body }) => ({ json: data.updatePreferences(body) }),
     getAuthStatus: () => ({ json: data.getAuthStatus() }),
+    getViewAsStatus: () => ({ json: { active: false, user: null, by: null } }),
     login: () => ({ status: 201, json: data.loginResponse() }),
     logout: () => ({ json: { successful: true, redirectUri: '/auth/login' } }),
     signUpAdmin: ({ body }) => ({ status: 201, json: data.signUpAdmin(body) }),
