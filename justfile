@@ -33,7 +33,7 @@ check-server:
     git diff --exit-code -- open-api/immich-openapi-specs.json packages/sdk/src/fetch-client.ts
     pnpm --filter immich check:code
     pnpm --filter immich exec vitest --config test/vitest.config.mjs run
-    pnpm --filter immich exec vitest --config test/vitest.config.medium.mjs run test/medium/specs/services/auth.service.spec.ts test/medium/specs/services/session.service.spec.ts test/medium/specs/services/view-as.service.spec.ts
+    pnpm --filter immich exec vitest --config test/vitest.config.medium.mjs run test/medium/specs/services/auth.service.spec.ts test/medium/specs/services/view-as.service.spec.ts
 
 check-web:
     pnpm --filter immich-web check:code

@@ -29,8 +29,8 @@
   >
     <Icon icon={mdiEye} size="18" />
     <span>{$t('view_as_banner', { values: { name: viewAsManager.user?.name ?? '' } })}</span>
-    <Button size="tiny" shape="round" color="secondary" onclick={() => viewAsManager.exit()}
-      >{$t('view_as_exit')}</Button
-    >
+    <Button size="tiny" shape="round" color="secondary" onclick={() => viewAsManager.exit()}>
+      {$t('view_as_exit')}
+    </Button>
   </div>
 {/if}
