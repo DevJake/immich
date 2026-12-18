@@ -9,6 +9,7 @@ import { ApiTag, AuthType, ImmichCookie, Permission } from 'src/enum.js';
 import { Auth, Authenticated, GetLoginDetails } from 'src/middleware/auth.guard.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import { ViewAsService } from 'src/services/view-as.service.js';
+import { isCrossOriginRequest } from 'src/utils/request.js';
 import { respondWithCookie, respondWithoutCookie } from 'src/utils/response.js';
 import { viewAsReturnCookieOptions } from 'src/utils/view-as.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -80,6 +81,7 @@ export class ViewAsController {
       cookies[ImmichCookie.ViewAsReturn],
       cookies[ImmichCookie.AccessToken],
       loginDetails,
+      isCrossOriginRequest(request.headers, request.method),
     );
 
     if (!result) {

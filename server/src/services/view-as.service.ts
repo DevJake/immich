@@ -78,7 +78,12 @@ export class ViewAsService extends BaseService {
     returnToken: string | undefined,
     accessToken: string | undefined,
     loginDetails: LoginDetails,
+    isCrossOrigin = false,
   ): Promise<{ restoredToken: string | null } | undefined> {
+    if (isCrossOrigin) {
+      throw new ForbiddenException('Cross-origin request blocked');
+    }
+
     const viewAs = accessToken
       ? await this.sessionRepository.getViewAs(this.cryptoRepository.hashSha256(accessToken))
       : undefined;

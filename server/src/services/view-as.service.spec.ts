@@ -385,6 +385,34 @@ it('view-as exit: restores the admin token and deletes the view-as session', asy
   });
 });
 
+it('view-as exit: a cross-site request is refused and ends nothing', async () => {
+  const { sut, mocks } = exitService({ expiresAt: DateTime.now().plus({ minutes: 30 }).toJSDate() }, { isAdmin: true });
+
+  await withController(sut, async (ctx) => {
+    const { status } = await request(ctx.getHttpServer())
+      .post('/view-as/exit')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .set('Cookie', [`${ImmichCookie.ViewAsReturn}=admin-token`, `${ImmichCookie.AccessToken}=view-as-token`]);
+
+    expect(status).toBe(403);
+  });
+  expect(mocks.session.delete).not.toHaveBeenCalled();
+});
+
+it('view-as exit: a same-origin request still exits', async () => {
+  const { sut } = exitService({ expiresAt: DateTime.now().plus({ minutes: 30 }).toJSDate() }, { isAdmin: true });
+
+  await withController(sut, async (ctx) => {
+    const { status, body } = await request(ctx.getHttpServer())
+      .post('/view-as/exit')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .set('Cookie', [`${ImmichCookie.ViewAsReturn}=admin-token`, `${ImmichCookie.AccessToken}=view-as-token`]);
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ restored: true });
+  });
+});
+
 it('view-as exit: restores the admin after the view-as session has expired', async () => {
   const { sut, mocks, viewAsSessionId } = exitService(
     { expiresAt: DateTime.now().minus({ minutes: 1 }).toJSDate() },
