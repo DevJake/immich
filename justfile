@@ -59,3 +59,10 @@ verify-friend:
 
 install-follow:
     install -m 755 scripts/fork/follow-upstream.sh $HOME/.local/bin/immich-fork-follow
+
+upgrade-friend-v4 tag="v4.0.0-viewas.1" action="preflight":
+    docker image inspect {{friend_image_repo}}:{{tag}} >/dev/null
+    ssh immich-friend 'sudo -n docker image inspect {{friend_image_repo}}:{{tag}} >/dev/null 2>&1' || docker save {{friend_image_repo}}:{{tag}} | gzip -1 | ssh immich-friend 'gunzip | sudo -n docker load'
+    scp -q scripts/fork/upgrade-friend-v4.sh immich-friend:/tmp/upgrade-friend-v4.sh
+    scp -q scripts/fork/friend/immich-vault immich-friend:/tmp/immich-vault.v4
+    ssh immich-friend "sudo -n bash /tmp/upgrade-friend-v4.sh {{action}} {{friend_image_repo}}:{{tag}}"

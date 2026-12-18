@@ -1,0 +1,465 @@
+#!/usr/bin/env bash
+set -uo pipefail
+lib=${IMMICH_VAULT_LIBRARY:-/srv/immich-library/library}
+vault=${IMMICH_VAULT_DIR:-/srv/immich-library/vault}
+manifest_dir=${IMMICH_VAULT_MANIFEST_DIR:-/srv/immich-library/manifest}
+pg_container=${IMMICH_PG_CONTAINER:-immich_postgres}
+export IMMICH_PG_CONTAINER=$pg_container
+originals=("$lib/upload" "$lib/library")
+
+expected_upload_size() {
+  local container_path="/data/${1#"$lib"/}"
+  printf '%s\n' "select size from asset_upload where path = :'p' and size is not null;" |
+    docker exec -i "$pg_container" psql -U postgres -d immich -tAX -v ON_ERROR_STOP=1 -v p="$container_path" 2>/dev/null
+}
+
+is_partial_resumable_upload() {
+  local f=$1 expected actual
+  [[ $f == "$lib/upload/"* ]] || return 1
+  expected=$(expected_upload_size "$f") || return 1
+  [[ $expected =~ ^[0-9]+$ ]] || return 1
+  actual=$(stat -c %s -- "$f" 2>/dev/null) || return 1
+  (( actual < expected ))
+}
+
+preserve() {
+  local f=$1 name pending
+  [[ -f $f && ! -L $f ]] || return 0
+  name=${f##*/}
+  [[ $name == .* || $name == *.tmp || $name == *.xmp ]] && return 0
+  is_partial_resumable_upload "$f" && return 0
+  mkdir -p "$vault/.pending"
+  pending="$vault/.pending/$(stat -c %i -- "$f" 2>/dev/null)" || return 0
+  [[ -e $pending ]] && return 0
+  ln -- "$f" "$pending" 2>/dev/null || cp --preserve=all -- "$f" "$pending" || return 0
+  settle "$pending" "${f#"$lib"/}" "$name"
+}
+
+settle() {
+  local pending=$1 rel=$2 name=$3 sum ext target
+  sum=$(sha256sum -- "$pending" 2>/dev/null) || return 0
+  sum=${sum%% *}
+  ext=""
+  [[ $name == *.* ]] && ext=".${name##*.}" && ext=${ext,,}
+  mkdir -p "$vault/${sum:0:2}"
+  target="$vault/${sum:0:2}/$sum$ext"
+  if [[ -e $target ]]; then
+    rm -f -- "$pending"
+    return 0
+  fi
+  mv -- "$pending" "$target"
+  printf '%s\t%s\t%s\n' "$(date -Is)" "$sum$ext" "$rel" >> "$vault/manifest.tsv"
+  request_records
+}
+
+settle_leftovers() {
+  [[ -d $vault/.pending ]] || return 0
+  find "$vault/.pending" -type f -print0 | while IFS= read -r -d '' p; do
+    settle "$p" "pending/${p##*/}" "unknown.bin"
+  done
+}
+
+sweep() {
+  settle_leftovers
+  for d in "${originals[@]}"; do
+    [[ -d $d ]] || continue
+    find "$d" -type f -links 1 -print0 | while IFS= read -r -d '' f; do preserve "$f"; done
+  done
+  records fill "$vault" || true
+}
+
+watch() {
+  for d in "${originals[@]}"; do mkdir -p "$d"; done
+  sweep
+  inotifywait -m -r -q -e close_write -e moved_to --format '%w%f' "${originals[@]}" |
+    while IFS= read -r f; do preserve "$f"; done
+}
+
+request_records() {
+  [[ -n ${IMMICH_VAULT_NO_RECORDS_UNIT:-} ]] || systemctl start --no-block immich-vault-records.service >/dev/null 2>&1 || true
+}
+
+record_name() {
+  local key=$1
+  for _ in $(seq 1 30); do
+    records fill "$vault" "$key" && return 0
+    sleep 2
+  done
+  return 0
+}
+
+orphans() {
+  find "$vault" -mindepth 2 -maxdepth 2 -path "$vault/[0-9a-f][0-9a-f]/*" -type f -links 1 -printf '%TY-%Tm-%Td\t%s\t%p\n' | sort
+}
+
+write_manifest() {
+  install -d -m700 "$manifest_dir"
+  records manifest "$vault" "$manifest_dir" || return 1
+  install -m700 -- "$(readlink -f -- "${BASH_SOURCE[0]}")" "$manifest_dir/immich-vault"
+}
+
+records() {
+  python3 -I - "$@" <<'PY'
+import contextlib
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+NAMES_FILE = "names.tsv"
+CHECKSUMS_FILE = "checksums.tsv"
+CURRENT_MANIFEST = "assets.jsonl"
+EVER_SEEN_MANIFEST = "assets-ever-seen.jsonl"
+CONTAINER_LIBRARY_PREFIX = "/data/"
+
+MANIFEST_SQL = """
+select json_build_object(
+  'id', a.id,
+  'owner', u.email,
+  'originalFileName', a."originalFileName",
+  'originalPath', a."originalPath",
+  'checksum', encode(a.checksum, 'hex'),
+  'checksumAlgorithm', a."checksumAlgorithm",
+  'type', a.type,
+  'visibility', a.visibility,
+  'status', a.status,
+  'deletedAt', a."deletedAt",
+  'isFavorite', a."isFavorite",
+  'rating', e.rating,
+  'albums', coalesce((select json_agg(al."albumName" order by al."albumName")
+                      from album_asset aa join album al on al.id = aa."albumId"
+                      where aa."assetId" = a.id and al."deletedAt" is null), '[]'::json),
+  'tags', coalesce((select json_agg(t.value order by t.value)
+                    from tag_asset ta join tag t on t.id = ta."tagId"
+                    where ta."assetId" = a.id), '[]'::json),
+  'livePhotoVideoId', a."livePhotoVideoId",
+  'livePhotoStillId', (select s.id from asset s where s."livePhotoVideoId" = a.id order by s.id limit 1),
+  'stackId', a."stackId",
+  'stackPrimaryAssetId', st."primaryAssetId",
+  'fileCreatedAt', a."fileCreatedAt",
+  'localDateTime', a."localDateTime",
+  'createdAt', a."createdAt")
+from asset a
+join "user" u on u.id = a."ownerId"
+left join asset_exif e on e."assetId" = a.id
+left join stack st on st.id = a."stackId"
+order by a."createdAt", a.id
+"""
+
+README = """This folder describes every photo and video in Immich, refreshed before each backup.
+
+assets.jsonl             one JSON object per asset that Immich knew about at the last backup:
+                         id, owner, original file name and path, Immich SHA-1 checksum,
+                         vault SHA-256 and file, type, visibility (timeline, archive, hidden or
+                         locked), deletedAt (set while in the bin), favourite, rating, albums,
+                         tags, Live Photo partner and stack.
+assets-ever-seen.jsonl   the last known state of every asset ever seen in a manifest, with
+                         lastSeenAt and goneFromManifestSince for assets that have since gone.
+immich-vault             the tool that wrote this; it needs only bash and python3, not Immich
+                         or Postgres:
+                           bash immich-vault report <restored-root>
+                         where <restored-root> holds srv/immich-library (or is that folder).
+
+Every original is also kept in ../vault, named by its SHA-256. ../vault/names.tsv maps each
+vault file to its original name, owner, Immich SHA-1 and asset id; ../vault/checksums.tsv maps
+each vault file to its SHA-1. Older restic snapshots hold older copies of this folder.
+"""
+
+
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def psql_json(query):
+    result = subprocess.run(
+        ["docker", "exec", os.environ.get("IMMICH_PG_CONTAINER", "immich_postgres"), "psql", "-U", "postgres", "-d", "immich",
+         "-tAX", "-v", "ON_ERROR_STOP=1", "-c", query],
+        check=True, capture_output=True, text=True, timeout=600)
+    return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+
+def digest_of(path, algorithm):
+    h = hashlib.new(algorithm)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def tsv_rows(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def tsv_field(value):
+    return str(value if value is not None else "").replace("\t", " ").replace("\n", " ").replace("\r", " ")
+
+
+def jsonl_rows(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def write_atomically(path, text):
+    temporary = f"{path}.tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+@contextlib.contextmanager
+def records_lock(vault):
+    with open(os.path.join(vault, ".records.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def is_hex_pair(name):
+    return len(name) == 2 and all(c in "0123456789abcdef" for c in name)
+
+
+def vault_files(vault):
+    try:
+        shards = sorted(os.listdir(vault))
+    except FileNotFoundError:
+        return {}
+    files = {}
+    for shard in shards:
+        shard_path = os.path.join(vault, shard)
+        if is_hex_pair(shard) and os.path.isdir(shard_path):
+            for name in sorted(os.listdir(shard_path)):
+                path = os.path.join(shard_path, name)
+                if os.path.isfile(path):
+                    files[name] = path
+    return files
+
+
+def sha256_of_key(key):
+    return key.split(".", 1)[0]
+
+
+def recorded_sha1s(vault):
+    return {row[0]: row[2] for row in tsv_rows(os.path.join(vault, CHECKSUMS_FILE)) if len(row) >= 3}
+
+
+def ensure_checksums(vault, only_key=None):
+    known = recorded_sha1s(vault)
+    files = vault_files(vault)
+    missing = {k: p for k, p in files.items() if k not in known and (only_key is None or k == only_key)}
+    computed = {k: digest_of(p, "sha1") for k, p in missing.items()}
+    if computed:
+        with records_lock(vault):
+            known = recorded_sha1s(vault)
+            with open(os.path.join(vault, CHECKSUMS_FILE), "a", encoding="utf-8") as f:
+                for key, sha1 in computed.items():
+                    if key not in known:
+                        f.write(f"{key}\t{sha256_of_key(key)}\t{sha1}\n")
+                        known[key] = sha1
+    return {k: known[k] for k in files if k in known}
+
+
+def keys_by_sha1(sha1_by_key):
+    grouped = {}
+    for key, sha1 in sha1_by_key.items():
+        grouped.setdefault(sha1, []).append(key)
+    return grouped
+
+
+def fill(vault, only_key=None):
+    sha1_by_key = ensure_checksums(vault, only_key)
+    if only_key is not None:
+        sha1_by_key = {k: v for k, v in sha1_by_key.items() if k == only_key}
+    if not sha1_by_key:
+        return 1 if only_key else 0
+    condition = f"and a.checksum = decode('{sha1_by_key[only_key]}', 'hex')" if only_key else ""
+    assets = psql_json(f"""
+        select json_build_object('sha1', encode(a.checksum, 'hex'), 'id', a.id,
+                                 'name', a."originalFileName", 'owner', u.email)
+        from asset a join "user" u on u.id = a."ownerId"
+        where a."checksumAlgorithm" = 'sha1' {condition}""")
+    wanted = keys_by_sha1(sha1_by_key)
+    names_path = os.path.join(vault, NAMES_FILE)
+    with records_lock(vault):
+        recorded = {(row[0], row[4]) for row in tsv_rows(names_path) if len(row) >= 5 and row[4]}
+        with open(names_path, "a", encoding="utf-8") as f:
+            for asset in assets:
+                for key in wanted.get(asset["sha1"], []):
+                    if (key, asset["id"]) not in recorded:
+                        f.write("\t".join(tsv_field(v) for v in (key, asset["name"], asset["owner"], asset["sha1"], asset["id"])) + "\n")
+                        recorded.add((key, asset["id"]))
+    if only_key:
+        return 0 if any(key == only_key for key, _ in recorded) else 1
+    return 0
+
+
+def manifest(vault, outdir):
+    assets = psql_json(MANIFEST_SQL)
+    vault_keys = keys_by_sha1(ensure_checksums(vault))
+    generated_at = utc_now()
+    for asset in assets:
+        keys = sorted(vault_keys.get(asset["checksum"], [])) if asset["checksumAlgorithm"] == "sha1" else []
+        asset["vaultSha256"] = sorted({sha256_of_key(k) for k in keys})
+        asset["vaultFiles"] = [f"vault/{k[:2]}/{k}" for k in keys]
+        asset["manifestGeneratedAt"] = generated_at
+    lines = "".join(json.dumps(a, sort_keys=True, ensure_ascii=False) + "\n" for a in assets)
+    write_atomically(os.path.join(outdir, CURRENT_MANIFEST), lines)
+    ever_path = os.path.join(outdir, EVER_SEEN_MANIFEST)
+    ever = {row["id"]: row for row in jsonl_rows(ever_path)}
+    current_ids = set()
+    for asset in assets:
+        current_ids.add(asset["id"])
+        ever[asset["id"]] = {**asset, "lastSeenAt": generated_at, "goneFromManifestSince": None}
+    for asset_id, row in ever.items():
+        if asset_id not in current_ids and not row.get("goneFromManifestSince"):
+            row["goneFromManifestSince"] = generated_at
+    write_atomically(ever_path, "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in ever.values()))
+    readme_path = os.path.join(outdir, "README.txt")
+    if not os.path.exists(readme_path) or open(readme_path, encoding="utf-8").read() != README:
+        write_atomically(readme_path, README)
+    return 0
+
+
+def library_root(restored):
+    for candidate in (os.path.join(restored, "srv", "immich-library"), restored):
+        if os.path.isdir(os.path.join(candidate, "vault")) or os.path.isdir(os.path.join(candidate, "manifest")):
+            return candidate
+    raise SystemExit(f"no vault or manifest folder under {restored}")
+
+
+def path_on_disk(root, original_path):
+    if original_path.startswith(CONTAINER_LIBRARY_PREFIX):
+        return os.path.join(root, "library", original_path[len(CONTAINER_LIBRARY_PREFIX):])
+    return os.path.join(root, original_path.lstrip("/"))
+
+
+def describe_state(asset):
+    parts = [asset.get("visibility") or "?"]
+    if asset.get("deletedAt"):
+        parts.append(f"in bin since {asset['deletedAt']}")
+    if asset.get("isFavorite"):
+        parts.append("favourite")
+    if asset.get("rating"):
+        parts.append(f"rating {asset['rating']}")
+    if asset.get("tags"):
+        parts.append("tags " + ", ".join(asset["tags"]))
+    if asset.get("stackId"):
+        role = "primary" if asset.get("stackPrimaryAssetId") == asset["id"] else "member"
+        parts.append(f"stack {asset['stackId']} ({role})")
+    if asset.get("livePhotoVideoId"):
+        parts.append(f"Live Photo still, video {asset['livePhotoVideoId']}")
+    if asset.get("livePhotoStillId"):
+        parts.append(f"Live Photo video, still {asset['livePhotoStillId']}")
+    return "; ".join(parts)
+
+
+def report(restored):
+    root = library_root(restored)
+    vault = os.path.join(root, "vault")
+    manifest_dir = os.path.join(root, "manifest")
+    current = jsonl_rows(os.path.join(manifest_dir, CURRENT_MANIFEST))
+    ever = jsonl_rows(os.path.join(manifest_dir, EVER_SEEN_MANIFEST))
+    files = vault_files(vault)
+    sha1_by_key = recorded_sha1s(vault)
+    for key, path in files.items():
+        if key not in sha1_by_key:
+            sha1_by_key[key] = digest_of(path, "sha1")
+    keys_for_sha1 = keys_by_sha1({k: v for k, v in sha1_by_key.items() if k in files})
+    names = {}
+    for row in tsv_rows(os.path.join(vault, NAMES_FILE)):
+        names.setdefault(row[0], []).append(row)
+    out = sys.stdout
+    header = ["class", "assetId", "owner", "originalFileName", "state", "albums", "vaultFile", "pathInTree", "detail"]
+    out.write("\t".join(header) + "\n")
+
+    def emit(*fields):
+        out.write("\t".join(tsv_field(f) for f in fields) + "\n")
+
+    counts = {}
+    claimed_keys = set()
+    current_ids = {a["id"] for a in current}
+    for asset in current:
+        keys = keys_for_sha1.get(asset["checksum"], []) if asset.get("checksumAlgorithm") == "sha1" else []
+        claimed_keys.update(keys)
+        on_disk = path_on_disk(root, asset["originalPath"])
+        vault_file = " ".join(f"vault/{k[:2]}/{k}" for k in keys)
+        if os.path.isfile(on_disk):
+            label = "IN_IMMICH"
+            detail = "original present" + ("; vault copy present" if keys else "; no vault copy")
+        else:
+            label = "IN_IMMICH_MISSING_ON_DISK"
+            detail = "original missing from the tree; " + ("recover it from the vault copy" if keys else "no vault copy either")
+        if asset["originalPath"].startswith("/data/encoded-video/"):
+            detail += "; video extracted by Immich from its motion photo still, so the still holds it"
+        counts[label] = counts.get(label, 0) + 1
+        emit(label, asset["id"], asset.get("owner"), asset.get("originalFileName"), describe_state(asset),
+             ", ".join(asset.get("albums") or []), vault_file, os.path.relpath(on_disk, root), detail)
+
+    last_seen_by_id = {r["id"]: r for r in ever}
+    last_seen_by_sha1 = {}
+    for r in ever:
+        last_seen_by_sha1.setdefault(r.get("checksum"), []).append(r)
+    for key in sorted(files):
+        if key in claimed_keys:
+            continue
+        sha1 = sha1_by_key[key]
+        known_names = names.get(key, [])
+        ids = [r[4] for r in known_names if len(r) >= 5 and r[4]]
+        history = [last_seen_by_id[i] for i in ids if i in last_seen_by_id] or last_seen_by_sha1.get(sha1, [])
+        name_row = next((r for r in reversed(known_names) if len(r) >= 3 and r[1] != "unknown"), None)
+        if history:
+            last = max(history, key=lambda r: r.get("lastSeenAt") or "")
+            detail = (f"deleted from Immich; last seen in a manifest at {last.get('lastSeenAt')}, "
+                      f"gone by {last.get('goneFromManifestSince')}; older restic snapshots hold older manifests")
+            emit("VAULT_ONLY", last["id"], last.get("owner"), last.get("originalFileName"), describe_state(last),
+                 ", ".join(last.get("albums") or []), f"vault/{key[:2]}/{key}", "", detail)
+        else:
+            detail = ("deleted from Immich; no manifest in this tree mentions it; "
+                      "older restic snapshots hold older manifests (restic snapshots, then restic dump <snapshot> "
+                      "/srv/immich-library/manifest/assets.jsonl)")
+            emit("VAULT_ONLY", ids[-1] if ids else "", name_row[2] if name_row else "",
+                 name_row[1] if name_row else "", "", "", f"vault/{key[:2]}/{key}", "", detail)
+        counts["VAULT_ONLY"] = counts.get("VAULT_ONLY", 0) + 1
+    if not current:
+        sys.stderr.write("warning: no current manifest found; every vault file is reported as vault only\n")
+    sys.stderr.write(" ".join(f"{k}={v}" for k, v in sorted(counts.items())) + "\n")
+    return 0
+
+
+def main(argv):
+    command = argv[1]
+    if command == "fill":
+        return fill(argv[2], argv[3] if len(argv) > 3 else None)
+    if command == "manifest":
+        return manifest(argv[2], argv[3])
+    if command == "report":
+        return report(argv[2])
+    raise SystemExit(f"unknown records command {command}")
+
+
+sys.exit(main(sys.argv))
+PY
+}
+
+case "${1:-}" in
+  watch) install -d -m700 "$vault"; watch ;;
+  sweep) install -d -m700 "$vault"; sweep ;;
+  orphans) orphans ;;
+  fill-records) install -d -m700 "$vault"; records fill "$vault" ;;
+  manifest) install -d -m700 "$vault"; write_manifest ;;
+  report)
+    [[ -n ${2:-} ]] || { echo "usage: immich-vault report <restored-root>" >&2; exit 2; }
+    records report "$2" ;;
+  *) echo "usage: immich-vault watch|sweep|orphans|fill-records|manifest|report <restored-root>" >&2; exit 2 ;;
+esac
