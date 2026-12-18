@@ -51,6 +51,7 @@ describe('SessionService', () => {
       const session = SessionFactory.create({ userId: auth.user.id });
       mocks.access.session.checkOwnerAccess.mockResolvedValue(new Set([session.id]));
       mocks.session.update.mockResolvedValue(session);
+      mocks.session.get.mockResolvedValue({ ...session, viewAsBy: null });
 
       await sut.update(auth, session.id, { isPendingSyncReset: true });
 
@@ -73,6 +74,7 @@ describe('SessionService', () => {
       const session = SessionFactory.create({ userId: auth.user.id });
       mocks.access.session.checkOwnerAccess.mockResolvedValue(new Set([session.id]));
       mocks.session.update.mockResolvedValue(session);
+      mocks.session.get.mockResolvedValue({ ...session, viewAsBy: null });
 
       await sut.lock(auth, session.id);
 
@@ -142,6 +144,7 @@ describe('SessionService', () => {
       const session = SessionFactory.create({ userId: auth.user.id });
       mocks.access.authDevice.checkOwnerAccess.mockResolvedValue(new Set([session.id]));
       mocks.session.delete.mockResolvedValue();
+      mocks.session.get.mockResolvedValue({ ...session, viewAsBy: null });
 
       await sut.delete(auth, session.id);
 

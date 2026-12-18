@@ -585,6 +585,7 @@ describe(AuthService.name, () => {
           user: UserFactory.create(),
           pinExpiresAt: null,
           appVersion: null,
+          viewAsBy: null,
         });
       });
 

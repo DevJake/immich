@@ -63,7 +63,7 @@ const sessionRow = (overrides: Record<string, unknown> = {}) => ({
 
 const authenticate = (sut: AuthService, method: string, uri: string) =>
   sut.authenticate({
-    headers: { authorization: 'Bearer view-as-token', 'user-agent': 'Immich_Android_9.9.9' },
+    headers: { authorization: 'Bearer view-as-token', 'user-agent': 'immich-android/9.9.9' },
     queryParams: {},
     metadata: { adminRoute: false, sharedLinkRoute: false, uri, method },
   });
@@ -296,7 +296,7 @@ it('view-as auth: a view-as session resolves with viewAsBy set to the admin id',
   const auth = await authenticate(sut, 'GET', '/api/assets');
 
   expect(auth.user).toEqual(row.user);
-  expect(auth.session).toEqual({ id: row.id, hasElevatedPermission: true, viewAsBy: adminId });
+  expect(auth.session).toEqual({ id: row.id, hasElevatedPermission: true, explicit: true, viewAsBy: adminId });
 });
 
 it('view-as auth: an ordinary child session has no viewAsBy', async () => {
@@ -306,7 +306,7 @@ it('view-as auth: an ordinary child session has no viewAsBy', async () => {
 
   const auth = await authenticate(sut, 'PUT', '/api/assets');
 
-  expect(auth.session).toStrictEqual({ id: row.id, hasElevatedPermission: false });
+  expect(auth.session).toStrictEqual({ id: row.id, hasElevatedPermission: false, explicit: true });
 });
 
 it('view-as auth: validateSession does not extend the pin or update device fields for a view-as session', async () => {
