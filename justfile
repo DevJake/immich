@@ -3,12 +3,19 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 export LANG := "en_US.UTF-8"
 export LC_ALL := "en_US.UTF-8"
 export TZ := "UTC"
+native_prefix := "/data/tmp/immich-fork-native-prefix"
+export PKG_CONFIG_PATH := native_prefix + "/lib/pkgconfig"
+export LD_LIBRARY_PATH := native_prefix + "/lib"
 
 default: fast
 
-install:
+install: native-prefix
     pnpm install --frozen-lockfile
     pnpm --filter @immich/sdk --filter @immich/plugin-sdk build
+    CARGO_TARGET_DIR=/data/tmp/immich-fork-native-target pnpm --filter @immich/native-core build
+
+native-prefix:
+    bash scripts/fork/native-prefix.sh {{native_prefix}}
 
 open-api:
     pnpm --filter immich build

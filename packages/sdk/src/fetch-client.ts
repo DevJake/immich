@@ -3440,9 +3440,9 @@ export type ViewAsStatusResponseDto = {
     /** Whether the current session is a view-as session */
     active: boolean;
     /** The admin viewing as the user */
-    by: (ViewAsUserDto) | null;
+    by: ViewAsUserDto | null;
     /** The user being viewed */
-    user: (ViewAsUserDto) | null;
+    user: ViewAsUserDto | null;
 };
 export type WorkflowStepDto = {
     /** Step configuration */

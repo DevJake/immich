@@ -2453,9 +2453,9 @@
         "operationId": "startViewAs",
         "parameters": [
           {
+            "in": "path",
             "name": "id",
             "required": true,
-            "in": "path",
             "schema": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -2494,12 +2494,12 @@
         "x-immich-admin-only": true,
         "x-immich-history": [
           {
-            "version": "v3.2.1",
-            "state": "Added"
+            "state": "Added",
+            "version": "v3.2.1"
           },
           {
-            "version": "v3.2.1",
-            "state": "Beta"
+            "state": "Beta",
+            "version": "v3.2.1"
           }
         ],
         "x-immich-permission": "adminUser.read",
@@ -19298,12 +19298,12 @@
         ],
         "x-immich-history": [
           {
-            "version": "v3.2.1",
-            "state": "Added"
+            "state": "Added",
+            "version": "v3.2.1"
           },
           {
-            "version": "v3.2.1",
-            "state": "Beta"
+            "state": "Beta",
+            "version": "v3.2.1"
           }
         ],
         "x-immich-state": "Beta"
@@ -19344,12 +19344,12 @@
         ],
         "x-immich-history": [
           {
-            "version": "v3.2.1",
-            "state": "Added"
+            "state": "Added",
+            "version": "v3.2.1"
           },
           {
-            "version": "v3.2.1",
-            "state": "Beta"
+            "state": "Beta",
+            "version": "v3.2.1"
           }
         ],
         "x-immich-permission": "user.read",
@@ -37306,22 +37306,26 @@
             "type": "boolean"
           },
           "by": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ViewAsUserDto"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "The admin viewing as the user",
-            "nullable": true
+            "description": "The admin viewing as the user"
           },
           "user": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ViewAsUserDto"
+              },
+              {
+                "type": "null"
               }
             ],
-            "description": "The user being viewed",
-            "nullable": true
+            "description": "The user being viewed"
           }
         },
         "required": [
