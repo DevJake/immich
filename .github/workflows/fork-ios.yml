@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   ios:
     name: Test and build unsigned IPA
-    runs-on: macos-27
+    runs-on: macos-latest
     timeout-minutes: 120
     permissions:
       contents: read

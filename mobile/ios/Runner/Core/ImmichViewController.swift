@@ -8,7 +8,13 @@ class ImmichViewController: FlutterViewController {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    #if compiler(>=6.4)
+    reportOcclusions()
+    #endif
+  }
 
+  #if compiler(>=6.4)
+  private func reportOcclusions() {
     guard #available(iOS 27.1, *) else {
         return
     }
@@ -26,4 +32,5 @@ class ImmichViewController: FlutterViewController {
     let rects = occlusions.map { OcclusionRect(left: $0.minX, top: $0.minY, right: $0.maxX, bottom: $0.maxY) }
     systemOcclusionsApi.onChanged(occlusions: rects) { _ in }
   }
+  #endif
 }
