@@ -1,6 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetVisibility } from 'src/enum.js';
 import { TimelineService } from 'src/services/timeline.service.js';
+import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -289,8 +291,76 @@ describe(TimelineService.name, () => {
   });
 });
 
+const viewAs = (viewAsBy: string): AuthDto => ({
+  user: authStub.user1.user,
+  session: { id: 'view-as-session', hasElevatedPermission: true, explicit: false, viewAsBy },
+});
+
 describe('safety net', () => {
-  it.todo('safety net: an admin gets their own safety-net assets');
-  it.todo("safety net: an admin viewing as a user gets that user's safety-net assets");
-  it.todo('safety net: a non-admin is refused with 403');
+  let sut: TimelineService;
+  let mocks: ServiceMocks;
+
+  beforeEach(() => {
+    ({ sut, mocks } = newTestService(TimelineService));
+    mocks.asset.getTimeBuckets.mockResolvedValue([{ timeBucket: '2024-01-01', count: 1 }]);
+    mocks.asset.getTimeBucket.mockResolvedValue({ assets: '{"id":["asset-id"]}' });
+  });
+
+  it('safety net: an admin gets their own safety-net assets', async () => {
+    await expect(sut.getTimeBuckets(authStub.admin, { safetyNet: true })).resolves.toEqual([
+      { timeBucket: '2024-01-01', count: 1 },
+    ]);
+    expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+      { safetyNet: true, visibility: AssetVisibility.Hidden, userIds: [authStub.admin.user.id] },
+      authStub.admin,
+    );
+
+    await expect(sut.getTimeBucket(authStub.admin, { safetyNet: true, timeBucket: '2024-01-01' })).resolves.toEqual(
+      '{"id":["asset-id"]}',
+    );
+    expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
+      '2024-01-01',
+      expect.objectContaining({
+        safetyNet: true,
+        visibility: AssetVisibility.Hidden,
+        userIds: [authStub.admin.user.id],
+      }),
+      authStub.admin,
+    );
+  });
+
+  it("safety net: an admin viewing as a user gets that user's safety-net assets", async () => {
+    mocks.user.get.mockResolvedValue(UserFactory.create({ id: authStub.admin.user.id, isAdmin: true }));
+    const auth = viewAs(authStub.admin.user.id);
+
+    await sut.getTimeBuckets(auth, { safetyNet: true });
+
+    expect(mocks.user.get).toHaveBeenCalledWith(authStub.admin.user.id, {});
+    expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+      { safetyNet: true, visibility: AssetVisibility.Hidden, userIds: [authStub.user1.user.id] },
+      auth,
+    );
+  });
+
+  it('safety net: a non-admin is refused with 403', async () => {
+    await expect(sut.getTimeBuckets(authStub.user1, { safetyNet: true })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      sut.getTimeBucket(authStub.user1, { safetyNet: true, timeBucket: '2024-01-01' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(sut.getTimeBuckets(authStub.adminSharedLink, { safetyNet: true })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+
+    mocks.user.get.mockResolvedValue(UserFactory.create({ id: authStub.admin.user.id, isAdmin: false }));
+    await expect(sut.getTimeBuckets(viewAs(authStub.admin.user.id), { safetyNet: true })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+
+    await expect(
+      sut.getTimeBuckets(authStub.admin, { safetyNet: true, userId: authStub.user1.user.id }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
+    expect(mocks.asset.getTimeBucket).not.toHaveBeenCalled();
+  });
 });

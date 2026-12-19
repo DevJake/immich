@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotImplementedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthDto, isMetadataHidden } from 'src/dtos/auth.dto.js';
 import { TimeBucketAssetDto, TimeBucketDto, TimeBucketsResponseDto } from 'src/dtos/time-bucket.dto.js';
 import { AssetVisibility, Permission } from 'src/enum.js';
@@ -44,9 +44,32 @@ export class TimelineService extends BaseService {
     return { ...options, userIds };
   }
 
+  private async requireSafetyNetAccess(auth: AuthDto, dto: TimeBucketDto) {
+    if (auth.sharedLink || !(await this.isAdminOrAdminViewingAs(auth))) {
+      throw new ForbiddenException('Only an admin, or an admin viewing as a user, can see the safety net');
+    }
+
+    const isOnlyTheViewedUser =
+      (!dto.userId || dto.userId === auth.user.id) && !dto.withPartners && !dto.albumId && !dto.personId && !dto.tagId;
+    if (!isOnlyTheViewedUser) {
+      throw new ForbiddenException("The safety net only shows the viewed account's own assets");
+    }
+  }
+
+  private async isAdminOrAdminViewingAs(auth: AuthDto) {
+    const viewAsBy = auth.session?.viewAsBy;
+    if (!viewAsBy) {
+      return auth.user.isAdmin;
+    }
+
+    const admin = await this.userRepository.get(viewAsBy, {});
+    return !!admin?.isAdmin;
+  }
+
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
     if (dto.safetyNet) {
-      throw new NotImplementedException('The safety net timeline is not available yet');
+      await this.requireSafetyNetAccess(auth, dto);
+      dto.visibility = AssetVisibility.Hidden;
     }
 
     if (dto.visibility === AssetVisibility.Locked) {

@@ -2,6 +2,7 @@
   import BottomInfo from '#lib/components/shared-components/side-bar/BottomInfo.svelte';
   import RecentAlbums from '#lib/components/shared-components/side-bar/RecentAlbums.svelte';
   import Sidebar from '#lib/components/sidebar/Sidebar.svelte';
+  import { viewAsManager } from '#lib/components/view-as/view-as-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
@@ -23,6 +24,7 @@
     mdiImageAlbum,
     mdiImageMultiple,
     mdiImageMultipleOutline,
+    mdiLifebuoy,
     mdiLink,
     mdiLock,
     mdiLockOutline,
@@ -114,6 +116,10 @@
   />
 
   <NavbarItem title={$t('locked_folder')} href={Route.locked()} icon={mdiLockOutline} activeIcon={mdiLock} />
+
+  {#if authManager.user.isAdmin || viewAsManager.active}
+    <NavbarItem title={$t('safety_net')} href="/safety-net" icon={mdiLifebuoy} />
+  {/if}
 
   {#if config.trash.enabled}
     <NavbarItem title={$t('trash')} href={Route.trash()} icon={mdiTrashCanOutline} activeIcon={mdiTrashCan} />

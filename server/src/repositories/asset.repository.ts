@@ -97,6 +97,7 @@ interface AssetBuilderOptions {
 }
 
 export interface TimeBucketOptions extends AssetBuilderOptions {
+  safetyNet?: boolean;
   order?: AssetOrder;
   orderBy?: AssetOrderBy;
 }
@@ -175,6 +176,20 @@ const withBoundingBox = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_exif', T
 };
 
 export type LibraryScanAsset = Awaited<ReturnType<AssetRepository['getLibraryScanPage']>>[number];
+
+const withSafetyNet = <O>(qb: SelectQueryBuilder<DB, 'asset', O>) =>
+  qb
+    .where('asset.visibility', '=', AssetVisibility.Hidden)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('asset as motion_still')
+            .select('motion_still.id')
+            .whereRef('motion_still.livePhotoVideoId', '=', 'asset.id'),
+        ),
+      ),
+    );
 
 @Injectable()
 export class AssetRepository {
@@ -786,6 +801,7 @@ export class AssetRepository {
           })
           .$if(options.visibility === undefined, withDefaultVisibility)
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
+          .$if(!!options.safetyNet, withSafetyNet)
           .$if(!!options.albumId, (qb) =>
             qb
               .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
@@ -867,6 +883,7 @@ export class AssetRepository {
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
           .$if(options.visibility === undefined, withDefaultVisibility)
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
+          .$if(!!options.safetyNet, withSafetyNet)
           .$if(!!options.bbox, (qb) => {
             const bbox = options.bbox!;
             const circle = getBoundingCircle(bbox);
