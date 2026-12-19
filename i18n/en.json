@@ -2464,6 +2464,7 @@
   "workflow_update_success": "Workflow updated successfully",
   "workflows": "Workflows",
   "workflows_help_text": "Workflows automate actions on your assets based on triggers and filters",
+  "wrong_password": "Wrong password",
   "wrong_pin_code": "Wrong PIN code",
   "x_of_total": "{x}/{total}",
   "year": "Year",

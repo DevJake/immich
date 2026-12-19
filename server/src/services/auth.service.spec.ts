@@ -1862,6 +1862,16 @@ describe(AuthService.name, () => {
       expect(mocks.session.update).not.toHaveBeenCalled();
     });
 
+    it('should log a warning with the user id when the password is wrong', async () => {
+      const auth = AuthFactory.from().session().build();
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: 'secret (hashed)' });
+      mocks.crypto.compareBcrypt.mockImplementation((a, b) => `${a} (hashed)` === b);
+
+      await expect(sut.unlockSession(auth, { password: 'wrong' })).rejects.toThrow('Wrong password');
+
+      expect(mocks.logger.warn).toHaveBeenCalledWith(`Failed session unlock attempt for user ${auth.user.id}`);
+    });
+
     it('should not unlock with a PIN code when none is set', async () => {
       const auth = AuthFactory.from().session().build();
       mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: 'secret (hashed)' });

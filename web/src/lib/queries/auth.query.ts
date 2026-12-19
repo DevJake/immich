@@ -39,6 +39,9 @@ export const signUpAdminMutation = () =>
 export const unlockAuthSessionMutation = () =>
   asMutation(unlockAuthSession, { meta: { error: { toast: 'wrong_pin_code' } } });
 
+export const unlockAuthSessionWithPasswordMutation = () =>
+  asMutation(unlockAuthSession, { meta: { error: { toast: 'wrong_password' } } });
+
 export const changePasswordMutation = () =>
   asMutation(changePassword, {
     meta: { success: { toast: 'updated_password' }, error: { toast: 'errors.unable_to_change_password' } },

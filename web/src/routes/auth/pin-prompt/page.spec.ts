@@ -1,3 +1,4 @@
+import { unlockAuthSessionMutation, unlockAuthSessionWithPasswordMutation } from '#lib/queries/auth.query.ts';
 import { Route } from '#lib/route.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { expect } from 'vitest';
@@ -19,7 +20,9 @@ test('unlocks the session with the account password and continues to the locked 
   settle,
   api,
   app,
+  data,
 }) => {
+  data.setAuthStatus({ password: true });
   await router.goto(Route.pinPrompt());
   await render(Page, load);
 
@@ -71,4 +74,36 @@ test('links back to photos', async ({ data, router, render, app }) => {
   await render(Page, load);
 
   await expect.element(app.auth.link('cancel')).toHaveAttribute('href', Route.photos());
+});
+
+test('offers the PIN pad instead of a password to a user without a password', async ({ data, router, render, app }) => {
+  data.setAuthStatus({ password: false, pinCode: true });
+  await router.goto(Route.pinPrompt());
+  await render(Page, load);
+
+  await expect.element(app.auth.text('enter_your_pin_code_subtitle')).toBeVisible();
+  await expect.element(app.auth.input('password')).not.toBeInTheDocument();
+});
+
+test('offers PIN set-up to a user without a password or a PIN code', async ({ data, router, render, app }) => {
+  data.setAuthStatus({ password: false, pinCode: false });
+  await router.goto(Route.pinPrompt());
+  await render(Page, load);
+
+  await expect.element(app.auth.text('new_pin_code_subtitle')).toBeVisible();
+  await expect.element(app.auth.input('password')).not.toBeInTheDocument();
+});
+
+test('does not offer the PIN pad to a user with a password and a PIN code', async ({ data, router, render, app }) => {
+  data.setAuthStatus({ password: true, pinCode: true });
+  await router.goto(Route.pinPrompt());
+  await render(Page, load);
+
+  await expect.element(app.auth.text('enter_your_password_locked_folder_subtitle')).toBeVisible();
+  await expect.element(app.auth.text('enter_your_pin_code_subtitle')).not.toBeInTheDocument();
+});
+
+test('uses a password message, not a PIN message, for a failed password unlock', () => {
+  expect(unlockAuthSessionWithPasswordMutation().meta?.error?.toast).toBe('wrong_password');
+  expect(unlockAuthSessionMutation().meta?.error?.toast).toBe('wrong_pin_code');
 });
