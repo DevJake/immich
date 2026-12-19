@@ -12,7 +12,8 @@ extension PHAsset {
     }
   }
 
-  func toPlatformAsset() -> PlatformAsset {
+  func toPlatformAsset(inAlbumOf kind: SyncAlbumKind? = nil) -> PlatformAsset {
+    let flags = SyncClassification.flags(for: self, inAlbumOf: kind)
     return PlatformAsset(
       id: localIdentifier,
       name: title,
@@ -27,7 +28,9 @@ extension PHAsset {
       adjustmentTime: adjustmentTimestamp,
       latitude: location?.coordinate.latitude,
       longitude: location?.coordinate.longitude,
-      playbackStyle: platformPlaybackStyle
+      playbackStyle: platformPlaybackStyle,
+      isHidden: flags.isHidden,
+      isSafetyNet: flags.isSafetyNet
     )
   }
 
@@ -95,5 +98,60 @@ extension PHAsset {
     default:
       return false
     }
+  }
+}
+
+extension PHAsset: SyncAssetTraits {
+  var isUserPickedBurstFrame: Bool {
+    return burstSelectionTypes.contains(.userPick)
+  }
+
+  var isCloudSharedSource: Bool {
+    return sourceType.contains(.typeCloudShared)
+  }
+}
+
+extension PHAssetCollection: SyncCollectionTraits {
+  var isSmartCollection: Bool {
+    return assetCollectionType == .smartAlbum
+  }
+
+  var isCloudSharedCollection: Bool {
+    return assetCollectionSubtype == .albumCloudShared || assetCollectionSubtype == .albumMyPhotoStream
+  }
+
+  var isAllHiddenCollection: Bool {
+    return assetCollectionSubtype == .smartAlbumAllHidden
+  }
+
+  var isUserLibraryCollection: Bool {
+    return assetCollectionSubtype == .smartAlbumUserLibrary
+  }
+
+  var syncAlbumKind: SyncAlbumKind {
+    return SyncClassification.albumKind(of: self)
+  }
+
+  var syncFetchPolicy: SyncFetchPolicy {
+    return SyncClassification.fetchPolicy(for: self)
+  }
+}
+
+extension SyncAlbumKind {
+  var platformAlbumKind: PlatformAlbumKind {
+    switch self {
+    case .user: return .user
+    case .smart: return .smart
+    case .cloudShared: return .cloudShared
+    case .hidden: return .hidden
+    }
+  }
+}
+
+extension PHFetchOptions {
+  convenience init(policy: SyncFetchPolicy) {
+    self.init()
+    includeHiddenAssets = policy.includeHiddenAssets
+    includeAllBurstAssets = policy.includeAllBurstAssets
   }
 }

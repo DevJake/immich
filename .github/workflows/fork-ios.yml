@@ -14,6 +14,37 @@ concurrency:
 permissions: {}
 
 jobs:
+  swift-tests:
+    name: Swift unit tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          swift --version
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Swift unit tests
+        run: swift test --parallel --package-path mobile/ios/RunnerTests --xunit-output "$RUNNER_TEMP/swift-tests.xml"
+
+      - name: Upload Swift test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-tests-junit-${{ github.sha }}
+          path: ${{ runner.temp }}/swift-tests*.xml
+          if-no-files-found: warn
+          retention-days: 30
+
   ios:
     name: Test and build unsigned IPA
     runs-on: macos-latest
