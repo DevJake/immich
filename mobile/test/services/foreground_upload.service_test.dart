@@ -6,6 +6,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -280,7 +282,9 @@ void main() {
       when(() => mockStorageRepository.getFileForAsset(accepted.id)).thenAnswer((_) async => File('/path/IMG_1.JPG'));
       when(() => mockAssetMediaRepository.getOriginalFilename(refused.id)).thenAnswer((_) async => 'AAAAA');
       when(() => mockAssetMediaRepository.getOriginalFilename(accepted.id)).thenAnswer((_) async => 'IMG_1.JPG');
-      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [refused, accepted]);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [BackupCandidate(asset: refused), BackupCandidate(asset: accepted)]);
       when(() => mockBackupRepository.markIfUnsupported(refused.id, '.djvu')).thenAnswer((_) async => true);
       when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
       final uploaded = captureOriginalFileNames();
@@ -298,7 +302,58 @@ void main() {
     });
   });
 
-  test('upload: a locked candidate is sent with visibility locked', () {}, skip: 'pending: slice 2');
+  Future<List<Map<String, String>>> uploadOne(BackupCandidate candidate, {required bool livePhoto}) async {
+    final asset = candidate.asset;
+    final mockEntity = MockAssetEntity();
+    when(() => mockEntity.isLivePhoto).thenReturn(livePhoto);
+    when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+    when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => mockEntity);
+    when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+    when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/path/still.heic'));
+    when(() => mockStorageRepository.getMotionFileForAsset(asset)).thenAnswer((_) async => File('/path/motion.mov'));
+    when(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).thenAnswer((_) async => 'IMG_1.HEIC');
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate]);
+    when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
+    final captured = captureFields();
 
-  test('upload: a safety-net candidate is sent with visibility hidden', () {}, skip: 'pending: slice 2');
+    await sut.uploadCandidates('user', Completer());
+
+    return captured;
+  }
+
+  test('upload: a locked candidate is sent with visibility locked', () async {
+    final still = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.locked),
+      livePhoto: false,
+    );
+    final live = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.locked),
+      livePhoto: true,
+    );
+
+    expect(still.map((fields) => fields['visibility']), ['locked']);
+    expect(live.map((fields) => fields['visibility']), ['locked', 'locked']);
+    expect(live.last['livePhotoVideoId'], 'remote-1');
+  });
+
+  test('upload: a safety-net candidate is sent with visibility hidden', () async {
+    final still = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: false,
+    );
+    final live = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: true,
+    );
+
+    expect(still.map((fields) => fields['visibility']), ['hidden']);
+    expect(live.map((fields) => fields['visibility']), ['hidden', 'hidden']);
+    expect(live.last['livePhotoVideoId'], 'remote-1');
+  });
+
+  test('a timeline candidate is sent without a visibility field', () async {
+    final still = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
+
+    expect(still.single.containsKey('visibility'), isFalse);
+  });
 }

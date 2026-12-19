@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -45,6 +47,8 @@ void main() {
     await SettingsRepository.ensureInitialized(db);
 
     await Store.put(StoreKey.serverEndpoint, 'http://test-server.com');
+    registerFallbackValue(LocalAssetStub.image1);
+    registerFallbackValue(<UploadTask>[]);
   });
 
   setUp(() {
@@ -499,9 +503,92 @@ void main() {
     });
   });
 
-  test(
-    'upload: background URLSession tasks give locked candidates the highest priority',
-    () {},
-    skip: 'pending: slice 2',
+  LocalAsset photo(String id, DateTime createdAt) => LocalAsset(
+    id: id,
+    name: '$id.jpg',
+    type: AssetType.image,
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    playbackStyle: AssetPlaybackStyle.image,
+    isEdited: false,
   );
+
+  List<UploadTask> stubUploads({bool livePhoto = false}) {
+    final mockEntity = MockAssetEntity();
+    when(() => mockEntity.isLivePhoto).thenReturn(livePhoto);
+    when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+    when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => mockEntity);
+    when(() => mockStorageRepository.getFileForAsset(any())).thenAnswer((_) async => File('/path/to/photo.jpg'));
+    when(() => mockStorageRepository.getMotionFileForAsset(any())).thenAnswer((_) async => File('/path/to/m.mov'));
+    when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+    final enqueued = <UploadTask>[];
+    when(() => mockUploadRepository.enqueueBackgroundAll(any())).thenAnswer((invocation) async {
+      final tasks = invocation.positionalArguments.first as List<UploadTask>;
+      enqueued.addAll(tasks);
+      return tasks.map((_) => true).toList();
+    });
+    return enqueued;
+  }
+
+  test('upload: background URLSession tasks give locked candidates the highest priority', () async {
+    final timeline = [
+      for (var day = 1; day <= 100; day++)
+        BackupCandidate(asset: photo('timeline-$day', DateTime(2025, 1, 1).add(Duration(days: day)))),
+    ];
+    final safetyNet = BackupCandidate(
+      asset: photo('safety-net', DateTime(2026)),
+      uploadVisibility: UploadVisibility.safetyNet,
+    );
+    final locked = BackupCandidate(asset: photo('locked', DateTime(2020)), uploadVisibility: UploadVisibility.locked);
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [safetyNet, ...timeline, locked]);
+    final enqueued = stubUploads();
+
+    await sut.uploadBackupCandidates('user');
+
+    expect(enqueued, hasLength(100));
+    expect(enqueued.first.taskId, 'locked');
+    expect(enqueued.first.fields['visibility'], 'locked');
+    expect(enqueued.first.priority, 0);
+    expect(enqueued.skip(1).map((task) => task.priority), everyElement(greaterThan(0)));
+    expect(enqueued.skip(1).map((task) => task.fields.containsKey('visibility')), everyElement(isFalse));
+    expect(enqueued[1].taskId, 'timeline-100');
+    expect(enqueued.map((task) => task.taskId), isNot(contains('safety-net')));
+  });
+
+  test('a safety-net candidate is enqueued hidden and after timeline candidates', () async {
+    final timeline = BackupCandidate(asset: photo('timeline', DateTime(2024)));
+    final safetyNet = BackupCandidate(
+      asset: photo('safety-net', DateTime(2026)),
+      uploadVisibility: UploadVisibility.safetyNet,
+    );
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [safetyNet, timeline]);
+    final enqueued = stubUploads();
+
+    await sut.uploadBackupCandidates('user');
+
+    expect(enqueued.map((task) => task.taskId), ['timeline', 'safety-net']);
+    expect(enqueued.last.fields['visibility'], 'hidden');
+    expect(enqueued.last.priority, greaterThan(enqueued.first.priority));
+  });
+
+  test('the still of a locked live photo is enqueued locked after its video uploads', () async {
+    final asset = photo('live', DateTime(2024));
+    final void Function(TaskStatusUpdate) onStatus = verify(
+      () => mockUploadRepository.onUploadStatus = captureAny(),
+    ).captured.first;
+    when(
+      () => mockBackupRepository.getCandidates('user'),
+    ).thenAnswer((_) async => [BackupCandidate(asset: asset, uploadVisibility: UploadVisibility.locked)]);
+    when(() => mockLocalAssetRepository.getById(asset.id)).thenAnswer((_) async => asset);
+    final enqueued = stubUploads(livePhoto: true);
+
+    await sut.uploadBackupCandidates('user');
+    onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id": "video"}'));
+    await pumpEventQueue();
+
+    expect(enqueued, hasLength(2));
+    expect(enqueued.first.fields['visibility'], 'locked');
+    expect(enqueued.last.fields['livePhotoVideoId'], 'video');
+    expect(enqueued.last.fields['visibility'], 'locked');
+  });
 }

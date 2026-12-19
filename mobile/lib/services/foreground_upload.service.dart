@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
@@ -44,6 +48,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(connectivityApiProvider),
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
+    visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
   );
 });
 
@@ -59,8 +64,9 @@ class ForegroundUploadService {
     this._backupRepository,
     this._connectivityApi,
     this._assetMediaRepository,
-    this._assetService,
-  );
+    this._assetService, {
+    this._visibilityReconcile,
+  });
 
   final UploadRepository _uploadRepository;
   final StorageRepository _storageRepository;
@@ -68,6 +74,7 @@ class ForegroundUploadService {
   final ConnectivityApi _connectivityApi;
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
+  final VisibilityReconcileService? _visibilityReconcile;
   final Logger _logger = Logger('ForegroundUploadService');
 
   bool shouldAbortUpload = false;
@@ -76,8 +83,9 @@ class ForegroundUploadService {
     return _backupRepository.getAllCounts(userId);
   }
 
-  Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) {
-    return _backupRepository.getCandidates(userId, onlyHashed: onlyHashed);
+  Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) async {
+    final candidates = await _backupRepository.getCandidates(userId, onlyHashed: onlyHashed);
+    return candidates.sorted(BackupCandidate.compareUploadOrder).map((candidate) => candidate.asset).toList();
   }
 
   /// Bulk upload of backup candidates from selected albums
@@ -87,7 +95,9 @@ class ForegroundUploadService {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
   }) async {
-    final candidates = await _backupRepository.getCandidates(userId);
+    await _visibilityReconcile?.reconcileSafely(userId);
+
+    final candidates = (await _backupRepository.getCandidates(userId)).sorted(BackupCandidate.compareUploadOrder);
     if (candidates.isEmpty) {
       return;
     }
@@ -99,21 +109,26 @@ class ForegroundUploadService {
     if (useSequentialUpload) {
       await _uploadSequentially(items: candidates, cancelToken: cancelToken, hasWifi: hasWifi, callbacks: callbacks);
     } else {
-      await _executeWithWorkerPool<LocalAsset>(
+      await _executeWithWorkerPool<BackupCandidate>(
         items: candidates,
         cancelToken: cancelToken,
-        shouldSkip: (asset) {
-          final requireWifi = _shouldRequireWiFi(asset);
+        shouldSkip: (candidate) {
+          final requireWifi = _shouldRequireWiFi(candidate.asset);
           return requireWifi && !hasWifi;
         },
-        processItem: (asset) => uploadSingleAsset(asset, cancelToken, callbacks: callbacks),
+        processItem: (candidate) => uploadSingleAsset(
+          candidate.asset,
+          cancelToken,
+          callbacks: callbacks,
+          uploadVisibility: candidate.uploadVisibility,
+        ),
       );
     }
   }
 
   /// Sequential upload - used for background isolate where concurrent HTTP clients may cause issues
   Future<void> _uploadSequentially({
-    required List<LocalAsset> items,
+    required List<BackupCandidate> items,
     required Completer<void> cancelToken,
     required bool hasWifi,
     required UploadCallbacks callbacks,
@@ -121,7 +136,7 @@ class ForegroundUploadService {
     await _storageRepository.clearCache();
     shouldAbortUpload = false;
 
-    for (final asset in items) {
+    for (final BackupCandidate(:asset, :uploadVisibility) in items) {
       if (shouldAbortUpload || cancelToken.isCompleted) {
         break;
       }
@@ -132,7 +147,7 @@ class ForegroundUploadService {
         continue;
       }
 
-      await uploadSingleAsset(asset, cancelToken, callbacks: callbacks);
+      await uploadSingleAsset(asset, cancelToken, callbacks: callbacks, uploadVisibility: uploadVisibility);
     }
   }
 
@@ -245,6 +260,7 @@ class ForegroundUploadService {
     LocalAsset asset,
     Completer<void>? cancelToken, {
     required UploadCallbacks callbacks,
+    UploadVisibility uploadVisibility = UploadVisibility.timeline,
   }) async {
     final t = StaticTranslations.instance;
     final assetNotFoundOnDevice = CurrentPlatform.isAndroid
@@ -331,6 +347,7 @@ class ForegroundUploadService {
         'fileModifiedAt': asset.updatedAt.toUtc().toIso8601String(),
         'isFavorite': asset.isFavorite.toString(),
         'duration': (asset.durationMs ?? 0).toString(),
+        ...?_visibilityField(uploadVisibility),
       };
 
       // Upload live photo video first if available
@@ -343,7 +360,7 @@ class ForegroundUploadService {
           file: livePhotoFile,
           originalFileName: livePhotoTitle,
           // Visibility hidden on upload to prevent the server from running regular jobs on the live photo asset
-          fields: {...fields, 'visibility': AssetVisibility.hidden.toString()},
+          fields: {...fields, 'visibility': _motionPartVisibility(uploadVisibility).toString()},
           cancelToken: cancelToken,
           onProgress: onProgress != null
               ? (bytes, totalBytes) => onProgress(asset.localId!, livePhotoTitle, bytes, totalBytes)
@@ -461,6 +478,15 @@ class ForegroundUploadService {
       return UploadResult.error(errorMessage: e.toString());
     }
   }
+
+  static Map<String, String>? _visibilityField(UploadVisibility uploadVisibility) => switch (uploadVisibility) {
+    UploadVisibility.timeline => null,
+    UploadVisibility.locked => {'visibility': AssetVisibility.locked.toString()},
+    UploadVisibility.safetyNet => {'visibility': AssetVisibility.hidden.toString()},
+  };
+
+  static AssetVisibility _motionPartVisibility(UploadVisibility uploadVisibility) =>
+      uploadVisibility == UploadVisibility.locked ? AssetVisibility.locked : AssetVisibility.hidden;
 
   bool _shouldRequireWiFi(LocalAsset asset) {
     final backup = SettingsRepository.instance.appConfig.backup;

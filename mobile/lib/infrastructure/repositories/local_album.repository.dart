@@ -15,6 +15,8 @@ import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
 
+typedef DeviceAssetPrivacy = ({bool isHidden, bool isSafetyNet});
+
 enum SortLocalAlbumsBy { id, backupSelection, isIosSharedAlbum, name, assetCount, newestAsset }
 
 @DriftAccessor()
@@ -116,6 +118,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     LocalAlbum localAlbum, {
     Iterable<LocalAsset> toUpsert = const [],
     Iterable<String> toDelete = const [],
+    Map<String, DeviceAssetPrivacy> privacy = const {},
   }) {
     final companion = LocalAlbumEntityCompanion.insert(
       id: localAlbum.id,
@@ -123,6 +126,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       updatedAt: Value(localAlbum.updatedAt),
       backupSelection: localAlbum.backupSelection,
       isIosSharedAlbum: Value(localAlbum.isIosSharedAlbum),
+      kind: Value(localAlbum.kind),
     );
 
     return _db.transaction(() async {
@@ -134,7 +138,26 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           mode: InsertMode.insertOrIgnore,
         );
       }
+      await _writePrivacy(privacy);
       await _removeAssets(localAlbum.id, toDelete);
+    });
+  }
+
+  Future<void> _writePrivacy(Map<String, DeviceAssetPrivacy> privacy) {
+    if (privacy.isEmpty) {
+      return Future.value();
+    }
+
+    return _db.batch((batch) {
+      for (final MapEntry(key: assetId, value: flags) in privacy.entries) {
+        batch.update(
+          _db.localAssetEntity,
+          LocalAssetEntityCompanion(isHidden: Value(flags.isHidden), isSafetyNet: Value(flags.isSafetyNet)),
+          where: (row) =>
+              row.id.equals(assetId) &
+              (row.isHidden.equals(flags.isHidden).not() | row.isSafetyNet.equals(flags.isSafetyNet).not()),
+        );
+      }
     });
   }
 
@@ -150,6 +173,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
             updatedAt: Value(album.updatedAt),
             backupSelection: album.backupSelection,
             isIosSharedAlbum: Value(album.isIosSharedAlbum),
+            kind: Value(album.kind),
             marker_: const Value(null),
           );
 
@@ -161,7 +185,9 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
                 id: companion.id,
                 name: companion.name,
                 updatedAt: companion.updatedAt,
+                backupSelection: companion.backupSelection,
                 isIosSharedAlbum: companion.isIosSharedAlbum,
+                kind: companion.kind,
                 marker_: companion.marker_,
               ),
             ),
@@ -214,11 +240,13 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     required List<LocalAsset> updates,
     required List<String> deletes,
     required Map<String, List<String>> assetAlbums,
+    Map<String, DeviceAssetPrivacy> privacy = const {},
   }) {
     return _db.transaction(() async {
       await _deleteAssets(deletes);
 
       await _upsertAssets(updates);
+      await _writePrivacy(privacy);
       // A changed asset may have a new file type, so let backup check it again
       for (final slice in updates.map((asset) => asset.id).slices(kDriftMaxChunk)) {
         await _db.managers.localAssetEntity
@@ -261,6 +289,33 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)]);
 
     return query.map((row) => row.readTable(_db.localAssetEntity).toDto()).get();
+  }
+
+  Future<List<LocalAsset>> getPrivateAssetsToHash() {
+    final inSelectedAlbum = existsQuery(
+      _db.localAlbumAssetEntity.selectOnly()
+        ..addColumns([_db.localAlbumAssetEntity.assetId])
+        ..join([
+          innerJoin(
+            _db.localAlbumEntity,
+            _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
+            useColumns: false,
+          ),
+        ])
+        ..where(
+          _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id) &
+              _db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.selected),
+        ),
+    );
+
+    final query = _db.localAssetEntity.select()
+      ..where(
+        (row) =>
+            row.checksum.isNull() & (row.isHidden.equals(true) | row.isSafetyNet.equals(true)) & inSelectedAlbum.not(),
+      )
+      ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]);
+
+    return query.map((row) => row.toDto()).get();
   }
 
   Future<void> updateCloudMapping(Map<String, String> cloudMapping) {

@@ -21,7 +21,7 @@ abstract class LocalAlbum with _$LocalAlbum {
     required String name,
     required DateTime updatedAt,
     @Default(0) int assetCount,
-    @Default(BackupSelection.none) BackupSelection backupSelection,
+    @Default(BackupSelection.selected) BackupSelection backupSelection,
     @Default(false) bool isIosSharedAlbum,
     @Default(LocalAlbumKind.user) LocalAlbumKind kind,
     String? linkedRemoteAlbumId,

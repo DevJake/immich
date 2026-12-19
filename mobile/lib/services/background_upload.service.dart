@@ -3,14 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
@@ -39,6 +43,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     db.backupRepository,
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
+    visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
   );
 
   ref.onDispose(service.dispose);
@@ -55,6 +60,7 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
     required bool isLivePhotos,
     required String livePhotoVideoId,
     String? checksum,
+    @Default(UploadVisibility.timeline) UploadVisibility uploadVisibility,
   }) = _UploadTaskMetadata;
 
   Map<String, dynamic> toMap() {
@@ -63,6 +69,7 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
       'isLivePhotos': isLivePhotos,
       'livePhotoVideoId': livePhotoVideoId,
       'checksum': checksum,
+      'uploadVisibility': uploadVisibility.name,
     };
   }
 
@@ -72,6 +79,7 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
       isLivePhotos: map['isLivePhotos'] as bool,
       livePhotoVideoId: map['livePhotoVideoId'] as String,
       checksum: map['checksum'] as String?,
+      uploadVisibility: UploadVisibility.values.asNameMap()[map['uploadVisibility']] ?? UploadVisibility.timeline,
     );
   }
 
@@ -92,8 +100,9 @@ class BackgroundUploadService {
     this._localAssetRepository,
     this._backupRepository,
     this._assetMediaRepository,
-    this._assetService,
-  ) {
+    this._assetService, {
+    this._visibilityReconcile,
+  }) {
     _uploadRepository.onUploadStatus = _onUploadCallback;
     _uploadRepository.onTaskProgress = _onTaskProgressCallback;
   }
@@ -104,6 +113,7 @@ class BackgroundUploadService {
   final BackupRepository _backupRepository;
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
+  final VisibilityReconcileService? _visibilityReconcile;
   final Logger _logger = Logger('BackgroundUploadService');
 
   final StreamController<TaskStatusUpdate> _taskStatusController = StreamController<TaskStatusUpdate>.broadcast();
@@ -152,7 +162,9 @@ class BackgroundUploadService {
     await _storageRepository.clearCache();
     shouldAbortQueuingTasks = false;
 
-    final candidates = await _backupRepository.getCandidates(userId);
+    await _visibilityReconcile?.reconcileSafely(userId);
+
+    final candidates = (await _backupRepository.getCandidates(userId)).sorted(BackupCandidate.compareUploadOrder);
     if (candidates.isEmpty) {
       _logger.info("No new backup candidates found, finishing background upload");
       return;
@@ -164,8 +176,12 @@ class BackgroundUploadService {
     final batch = candidates.take(batchSize).toList();
     final List<UploadTask> tasks = [];
 
-    for (final asset in batch) {
-      final task = await getUploadTask(asset);
+    for (final BackupCandidate(:asset, :uploadVisibility) in batch) {
+      final task = await getUploadTask(
+        asset,
+        priority: _uploadPriority(uploadVisibility),
+        uploadVisibility: uploadVisibility,
+      );
       if (task != null) {
         tasks.add(task);
       }
@@ -239,7 +255,11 @@ class BackgroundUploadService {
         return;
       }
 
-      final uploadTask = await getLivePhotoUploadTask(localAsset, response['id'] as String);
+      final uploadTask = await getLivePhotoUploadTask(
+        localAsset,
+        response['id'] as String,
+        uploadVisibility: metadata.uploadVisibility,
+      );
 
       if (uploadTask == null) {
         return;
@@ -274,7 +294,12 @@ class BackgroundUploadService {
   }
 
   @visibleForTesting
-  Future<UploadTask?> getUploadTask(LocalAsset asset, {String group = kBackupGroup, int? priority}) async {
+  Future<UploadTask?> getUploadTask(
+    LocalAsset asset, {
+    String group = kBackupGroup,
+    int? priority,
+    UploadVisibility uploadVisibility = UploadVisibility.timeline,
+  }) async {
     final entity = await _storageRepository.getAssetEntityForAsset(asset);
     if (entity == null) {
       _logger.warning("Asset entity not found for ${asset.id} - ${asset.name}");
@@ -315,6 +340,7 @@ class BackgroundUploadService {
       isLivePhotos: entity.isLivePhoto,
       livePhotoVideoId: '',
       checksum: asset.checksum,
+      uploadVisibility: uploadVisibility,
     ).toJson();
 
     final requiresWiFi = _shouldRequireWiFi(asset);
@@ -331,7 +357,9 @@ class BackgroundUploadService {
       isFavorite: asset.isFavorite,
       requiresWiFi: requiresWiFi,
       // Visibility hidden on upload to prevent the server from running regular jobs on the live photo asset
-      fields: entity.isLivePhoto ? {'visibility': api.AssetVisibility.hidden.toString()} : null,
+      fields: entity.isLivePhoto
+          ? {'visibility': _motionPartVisibility(uploadVisibility).toString()}
+          : _visibilityField(uploadVisibility),
       cloudId: entity.isLivePhoto ? null : asset.cloudId,
       adjustmentTime: entity.isLivePhoto ? null : asset.adjustmentTime?.toIso8601String(),
       latitude: entity.isLivePhoto ? null : asset.latitude?.toString(),
@@ -340,7 +368,11 @@ class BackgroundUploadService {
   }
 
   @visibleForTesting
-  Future<UploadTask?> getLivePhotoUploadTask(LocalAsset asset, String livePhotoVideoId) async {
+  Future<UploadTask?> getLivePhotoUploadTask(
+    LocalAsset asset,
+    String livePhotoVideoId, {
+    UploadVisibility uploadVisibility = UploadVisibility.timeline,
+  }) async {
     final entity = await _storageRepository.getAssetEntityForAsset(asset);
     if (entity == null) {
       return null;
@@ -351,7 +383,7 @@ class BackgroundUploadService {
       return null;
     }
 
-    final fields = {'livePhotoVideoId': livePhotoVideoId};
+    final fields = {'livePhotoVideoId': livePhotoVideoId, ...?_visibilityField(uploadVisibility)};
 
     final requiresWiFi = _shouldRequireWiFi(asset);
     final originalFileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
@@ -367,6 +399,7 @@ class BackgroundUploadService {
         isLivePhotos: false,
         livePhotoVideoId: livePhotoVideoId,
         checksum: asset.checksum,
+        uploadVisibility: uploadVisibility,
       ).toJson(),
       fields: fields,
       group: kBackupLivePhotoGroup,
@@ -379,6 +412,21 @@ class BackgroundUploadService {
       longitude: asset.longitude?.toString(),
     );
   }
+
+  static int _uploadPriority(UploadVisibility uploadVisibility) => switch (uploadVisibility) {
+    UploadVisibility.locked => 0,
+    UploadVisibility.timeline => 5,
+    UploadVisibility.safetyNet => 9,
+  };
+
+  static Map<String, String>? _visibilityField(UploadVisibility uploadVisibility) => switch (uploadVisibility) {
+    UploadVisibility.timeline => null,
+    UploadVisibility.locked => {'visibility': api.AssetVisibility.locked.toString()},
+    UploadVisibility.safetyNet => {'visibility': api.AssetVisibility.hidden.toString()},
+  };
+
+  static api.AssetVisibility _motionPartVisibility(UploadVisibility uploadVisibility) =>
+      uploadVisibility == UploadVisibility.locked ? api.AssetVisibility.locked : api.AssetVisibility.hidden;
 
   bool _shouldRequireWiFi(LocalAsset asset) {
     final backup = SettingsRepository.instance.appConfig.backup;

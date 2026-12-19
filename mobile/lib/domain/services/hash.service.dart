@@ -62,10 +62,16 @@ class HashService {
         final backupAlbumIds = localAlbums.map((e) => e.id);
         final trashedToHash = await _trashedLocalAssetRepository.getAssetsToHash(backupAlbumIds);
         if (trashedToHash.isNotEmpty) {
-          final pseudoAlbum = LocalAlbum(id: '-pseudoAlbum', name: 'Trash', updatedAt: DateTime.now());
+          final pseudoAlbum = LocalAlbum(
+            id: '-pseudoAlbum',
+            name: 'Trash',
+            updatedAt: DateTime.now(),
+            backupSelection: BackupSelection.none,
+          );
           await _hashAssets(pseudoAlbum, trashedToHash, isTrashed: true);
         }
       }
+      await _hashPrivateAssets();
     } on PlatformException catch (e, s) {
       if (e.code == _kHashCancelledCode) {
         _log.warning("Hashing cancelled by platform");
@@ -78,6 +84,17 @@ class HashService {
 
     stopwatch.stop();
     _log.info("Hashing took - ${stopwatch.elapsedMilliseconds}ms");
+  }
+
+  Future<void> _hashPrivateAssets() async {
+    if (isCancelled) {
+      return;
+    }
+    final privateAssets = await _localAlbumRepository.getPrivateAssetsToHash();
+    if (privateAssets.isNotEmpty) {
+      final pseudoAlbum = LocalAlbum(id: '-privateAssets', name: 'Hidden and safety net', updatedAt: DateTime.now());
+      await _hashAssets(pseudoAlbum, privateAssets);
+    }
   }
 
   /// Processes a list of [LocalAsset]s, storing their hash and updating the assets in the DB
