@@ -11,49 +11,15 @@ PG_CONTAINER = os.environ.get("IMMICH_PG_CONTAINER", "immich_postgres")
 ENV_FILE = os.environ.get("IMMICH_ALERT_ENV", "/etc/immich-alert.env")
 TOPIC = os.environ.get("IMMICH_ACTIVITY_TOPIC", "immich-friend-activity")
 DRY_RUN = os.environ.get("IMMICH_ACTIVITY_DRY_RUN") == "1"
-VAULT_NAMES = os.environ.get("IMMICH_VAULT_NAMES", "/srv/immich-library/vault/names.tsv")
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
 SNAPSHOT_SQL = """
 select json_build_object(
-  'users', (select coalesce(json_agg(json_build_object(
-      'id', u.id, 'email', u.email, 'name', u.name, 'isAdmin', u."isAdmin", 'deleted', u."deletedAt" is not null,
-      'quota', u."quotaSizeInBytes", 'password', md5(coalesce(u.password, '')),
-      'pin', md5(coalesce(u."pinCode", '')))), '[]')
-    from "user" u),
+  'users', (select coalesce(json_agg(json_build_object('id', u.id, 'email', u.email)), '[]') from "user" u),
   'assets', (select coalesce(json_agg(json_build_array(
-      a.id, a."ownerId", a."originalFileName", a.visibility, a."isFavorite", a."deletedAt" is not null,
-      case when a."createdAt" < now() - interval '30 minutes' and e."assetId" is not null then json_build_object(
-        'caption', md5(coalesce(e.description, '')), 'date', md5(coalesce(e."dateTimeOriginal"::text, '') || coalesce(e."timeZone", '')),
-        'location', md5(coalesce(e.latitude::text, '') || ',' || coalesce(e.longitude::text, '')),
-        'rating', md5(coalesce(e.rating::text, ''))) end)), '[]')
-    from asset a left join asset_exif e on e."assetId" = a.id where a.visibility <> 'hidden'),
-  'hidden', (select coalesce(json_agg(a.id), '[]') from asset a where a.visibility = 'hidden'),
-  'deletions', (select coalesce(json_agg(json_build_array(d.id, d."assetId", d."ownerId")), '[]')
-    from asset_audit d where d."deletedAt" > now() - interval '2 days'),
-  'albums', (select coalesce(json_agg(json_build_object(
-      'id', al.id, 'name', al."albumName", 'deleted', al."deletedAt" is not null,
-      'owner', (select au."userId" from album_user au where au."albumId" = al.id and au.role = 'owner' limit 1),
-      'assets', coalesce((select json_agg(aa."assetId" order by aa."assetId")
-        from album_asset aa where aa."albumId" = al.id), '[]'),
-      'users', coalesce((select json_agg(json_build_array(au."userId", au.role) order by au."userId")
-        from album_user au where au."albumId" = al.id and au.role <> 'owner'), '[]'))), '[]')
-    from album al),
-  'sessions', (select coalesce(json_agg(json_build_object(
-      'id', s.id, 'user', s."userId", 'os', s."deviceOS", 'type', s."deviceType",
-      'viewAsBy', case when p."userId" is not null and p."userId" <> s."userId" then p."userId" end)), '[]')
-    from session s left join session p on p.id = s."parentId"),
-  'sharedLinks', (select coalesce(json_agg(json_build_object(
-      'id', l.id, 'user', l."userId", 'type', l.type, 'album', l."albumId", 'upload', l."allowUpload",
-      'download', l."allowDownload", 'password', l.password is not null, 'expires', l."expiresAt")), '[]')
-    from shared_link l),
-  'apiKeys', (select coalesce(json_agg(json_build_object('id', k.id, 'user', k."userId", 'name', k.name)), '[]') from api_key k),
-  'partners', (select coalesce(json_agg(json_build_array(pa."sharedById", pa."sharedWithId")), '[]') from partner pa),
-  'tags', (select coalesce(json_agg(json_build_object('id', t.id, 'user', t."userId", 'value', t.value,
-      'assets', coalesce((select json_agg(ta."assetId" order by ta."assetId")
-        from tag_asset ta where ta."tagId" = t.id), '[]'))), '[]')
-    from tag t)
+      a.id, a."ownerId", a."originalFileName", a.visibility, a."deletedAt" is not null)), '[]')
+    from asset a where a.visibility <> 'hidden')
 )
 """
 
@@ -65,20 +31,6 @@ def snapshot():
     return json.loads(result.stdout)
 
 
-
-def vault_names():
-    found = {}
-    try:
-        with open(VAULT_NAMES, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                row = line.rstrip("\n").split("\t")
-                if len(row) >= 5 and row[4]:
-                    found[row[4]] = row[1]
-    except OSError:
-        pass
-    return found
-
-
 def names(items, private=False):
     if private:
         return f"{len(items)}"
@@ -88,217 +40,43 @@ def names(items, private=False):
     return f"{len(items)} ({shown}{f', +{more} more' if more > 0 else ''})"
 
 
-def diff(old, new):
+def upload_label(visibility, trashed):
+    if visibility == "locked":
+        return "into Locked Folder"
+    if trashed:
+        return "straight to bin"
+    if visibility == "archive":
+        return "into archive"
+    return "to timeline"
+
+
+def uploads_by_account(old, new):
     emails = {u["id"]: u["email"] for u in old["users"] + new["users"]}
-    lines = defaultdict(list)
-    urgent = False
-
-    def add(user_id, text):
-        lines[emails.get(user_id, "unknown user")].append(text)
-
-    old_users = {u["id"]: u for u in old["users"]}
-    for u in new["users"]:
-        before = old_users.get(u["id"])
-        if before is None:
-            add(u["id"], f"account created ({'admin' if u['isAdmin'] else 'user'})")
-            urgent = True
-            continue
-        if u["deleted"] and not before["deleted"]:
-            add(u["id"], "account deleted")
-            urgent = True
-        if u["isAdmin"] != before["isAdmin"]:
-            add(u["id"], "made admin" if u["isAdmin"] else "admin removed")
-            urgent = True
-        if u["email"] != before["email"]:
-            add(u["id"], f"email changed from {before['email']}")
-            urgent = True
-        if u["name"] != before["name"]:
-            add(u["id"], f"name changed to {u['name']!r}")
-        if u["password"] != before["password"]:
-            add(u["id"], "password changed")
-            urgent = True
-        if u["pin"] != before["pin"]:
-            add(u["id"], "Locked Folder PIN changed")
-        if u["quota"] != before["quota"]:
-            add(u["id"], "storage quota changed")
-    for user_id in set(old_users) - {u["id"] for u in new["users"]}:
-        add(user_id, "account permanently removed")
-        urgent = True
-
-    old_assets = {a[0]: a for a in old["assets"]}
-    new_assets = {a[0]: a for a in new["assets"]}
-    buckets = defaultdict(lambda: defaultdict(list))
-    for asset_id, a in new_assets.items():
-        _, owner, name, visibility, favourite, trashed, edits = a
-        before = old_assets.get(asset_id)
-        locked_folder = visibility == "locked"
-        if before is None:
-            if locked_folder:
-                buckets[owner]["uploaded into Locked Folder"].append(name)
-            elif trashed:
-                buckets[owner]["uploaded and already moved to bin"].append(name)
-            elif visibility == "archive":
-                buckets[owner]["uploaded into archive"].append(name)
-            else:
-                buckets[owner]["uploaded"].append(name)
-            continue
-        _, _, _, old_visibility, old_favourite, old_trashed, old_edits = before[:7]
-        if trashed and not old_trashed:
-            buckets[owner]["moved to bin"].append(name)
-        if old_trashed and not trashed:
-            buckets[owner]["restored from bin"].append(name)
-        if visibility != old_visibility:
-            if visibility == "locked":
-                buckets[owner]["moved to Locked Folder"].append(name)
-            elif old_visibility == "locked":
-                buckets[owner]["taken out of Locked Folder"].append(name)
-            elif visibility == "archive":
-                buckets[owner]["archived"].append(name)
-            elif old_visibility == "archive":
-                buckets[owner]["unarchived"].append(name)
-        if favourite != old_favourite:
-            buckets[owner]["favourited" if favourite else "unfavourited"].append(name)
-        if isinstance(edits, dict) and isinstance(old_edits, dict) and edits != old_edits:
-            fields = sorted(field for field in edits if edits.get(field) != old_edits.get(field))
-            buckets[owner][f"edited {', '.join(fields)}"].append(name)
-    hidden = set(old.get("hidden", [])) | set(new.get("hidden", []))
-    seen_deletions = {row[0] for row in old.get("deletions", [])}
-    deleted = {}
-    for audit_id, asset_id, owner in new.get("deletions", []):
-        if audit_id not in seen_deletions and asset_id not in hidden:
-            deleted[asset_id] = owner
-    for asset_id, a in old_assets.items():
-        if asset_id not in new_assets:
-            deleted.setdefault(asset_id, a[1])
-    recorded_names = vault_names() if deleted else {}
-    for asset_id, owner in deleted.items():
-        known = old_assets.get(asset_id)
-        if known and known[3] == "locked":
-            buckets[owner]["Locked Folder items PERMANENTLY DELETED"].append(asset_id)
-        else:
-            name = known[2] if known else recorded_names.get(asset_id, f"unnamed {asset_id[:8]}")
-            buckets[owner]["PERMANENTLY DELETED (copy kept in vault)"].append(name)
-        urgent = True
-    for owner, groups in buckets.items():
-        for label, items in groups.items():
-            add(owner, f"{label}: {names(items, private='Locked' in label)}")
-
-    old_albums = {al["id"]: al for al in old["albums"]}
-    new_albums = {al["id"]: al for al in new["albums"]}
-    for album_id, al in new_albums.items():
-        before = old_albums.get(album_id)
-        if before is None:
-            add(al["owner"], f"album {al['name']!r} created with {len(al['assets'])} items")
-            continue
-        if al["deleted"] and not before["deleted"]:
-            add(al["owner"], f"album {al['name']!r} deleted")
-        if al["name"] != before["name"]:
-            add(al["owner"], f"album {before['name']!r} renamed to {al['name']!r}")
-        added = set(al["assets"]) - set(before["assets"])
-        removed = set(before["assets"]) - set(al["assets"])
-        if added:
-            add(al["owner"], f"{len(added)} added to album {al['name']!r}")
-        if removed:
-            add(al["owner"], f"{len(removed)} removed from album {al['name']!r}")
-        old_shared = {u for u, _ in before["users"]}
-        new_shared = {u for u, _ in al["users"]}
-        for user_id in new_shared - old_shared:
-            add(al["owner"], f"album {al['name']!r} shared with {emails.get(user_id, user_id)}")
-        for user_id in old_shared - new_shared:
-            add(al["owner"], f"album {al['name']!r} no longer shared with {emails.get(user_id, user_id)}")
-    for album_id, al in old_albums.items():
-        if album_id not in new_albums:
-            add(al["owner"], f"album {al['name']!r} permanently removed")
-
-    old_sessions = {s["id"]: s for s in old["sessions"]}
-    for s in new["sessions"]:
-        if s["id"] in old_sessions:
-            continue
-        device = " ".join(part for part in (s["os"], s["type"]) if part) or "unknown device"
-        if s["viewAsBy"]:
-            add(s["user"], f"admin view-as started by {emails.get(s['viewAsBy'], s['viewAsBy'])}")
-        else:
-            add(s["user"], f"new login: {device}")
-    logged_out = defaultdict(int)
-    new_session_ids = {s["id"] for s in new["sessions"]}
-    for session_id, s in old_sessions.items():
-        if session_id not in new_session_ids and not s["viewAsBy"]:
-            logged_out[s["user"]] += 1
-    for user_id, count in logged_out.items():
-        add(user_id, f"{count} device{'s' if count > 1 else ''} logged out")
-
-    old_links = {link["id"] for link in old["sharedLinks"]}
-    for link in new["sharedLinks"]:
-        if link["id"] not in old_links:
-            rights = ", ".join(r for r, on in (("upload", link["upload"]), ("download", link["download"])) if on) or "view only"
-            guard = "password" if link["password"] else "no password"
-            expiry = f"expires {link['expires']}" if link["expires"] else "never expires"
-            add(link["user"], f"public share link created ({link['type'].lower()}; {rights}; {guard}; {expiry})")
-            urgent = True
-    for link in old["sharedLinks"]:
-        if link["id"] not in {x["id"] for x in new["sharedLinks"]}:
-            add(link["user"], "public share link removed")
-
-    old_keys = {k["id"] for k in old["apiKeys"]}
-    for key in new["apiKeys"]:
-        if key["id"] not in old_keys:
-            add(key["user"], f"API key created: {key['name']!r}")
-            urgent = True
-    for key in old["apiKeys"]:
-        if key["id"] not in {k["id"] for k in new["apiKeys"]}:
-            add(key["user"], f"API key deleted: {key['name']!r}")
-
-    old_partners = {tuple(p) for p in old["partners"]}
-    new_partners = {tuple(p) for p in new["partners"]}
-    for by, with_ in new_partners - old_partners:
-        add(by, f"partner sharing started with {emails.get(with_, with_)}")
-    for by, with_ in old_partners - new_partners:
-        add(by, f"partner sharing stopped with {emails.get(with_, with_)}")
-
-    old_tags = {t["id"]: t for t in old["tags"]}
-    for t in new["tags"]:
-        before = old_tags.get(t["id"])
-        if before is None:
-            add(t["user"], f"tag {t['value']!r} created" + (f" on {len(t['assets'])} items" if t["assets"] else ""))
-            continue
-        added = len(set(t["assets"]) - set(before["assets"]))
-        removed = len(set(before["assets"]) - set(t["assets"]))
-        if added:
-            add(t["user"], f"tag {t['value']!r} added to {added}")
-        if removed:
-            add(t["user"], f"tag {t['value']!r} removed from {removed}")
-    for tag_id, t in old_tags.items():
-        if tag_id not in {x["id"] for x in new["tags"]}:
-            add(t["user"], f"tag {t['value']!r} deleted")
-
-    return lines, urgent
+    old_ids = {a[0] for a in old["assets"]}
+    grouped = defaultdict(lambda: defaultdict(list))
+    for asset_id, owner, name, visibility, trashed, *_ in new["assets"]:
+        if asset_id not in old_ids:
+            grouped[emails.get(owner, "unknown user")][upload_label(visibility, trashed)].append(name)
+    return grouped
 
 
-def render(lines):
+def render(grouped):
     blocks = []
-    for email in sorted(lines):
-        blocks.append(email + "\n" + "\n".join(f"- {line}" for line in lines[email]))
+    for email in sorted(grouped):
+        lines = [f"- {label}: {names(items, private=label == 'into Locked Folder')}" for label, items in grouped[email].items()]
+        blocks.append(email + "\n" + "\n".join(lines))
     body = "\n\n".join(blocks)
     if len(body.encode()) > MAX_BODY_BYTES:
         body = body.encode()[:MAX_BODY_BYTES].decode(errors="ignore").rsplit("\n", 1)[0] + "\n… (truncated)"
     return body
 
 
-def title(lines):
+def title(grouped):
     parts = []
-    for email in sorted(lines):
-        who = email.split("@")[0]
-        uploads = sum(int(line.split(": ", 1)[1].split(" ")[0]) for line in lines[email] if line.startswith("uploaded: "))
-        deletes = sum(int(line.split(": ", 1)[1].split(" ")[0]) for line in lines[email] if "PERMANENTLY DELETED" in line)
-        summary = []
-        if uploads:
-            summary.append(f"{uploads} new")
-        if deletes:
-            summary.append(f"{deletes} deleted for good")
-        if not summary:
-            summary.append(f"{len(lines[email])} change{'s' if len(lines[email]) > 1 else ''}")
-        parts.append(f"{who}: {', '.join(summary)}")
-    return "Immich: " + "; ".join(parts)
+    for email in sorted(grouped):
+        count = sum(len(items) for items in grouped[email].values())
+        parts.append(f"{email.split('@')[0]}: {count} new")
+    return "Immich uploads: " + "; ".join(parts)
 
 
 def read_env():
@@ -311,15 +89,15 @@ def read_env():
     return env
 
 
-def publish(subject, body, urgent):
+def publish(subject, body):
     if DRY_RUN:
-        print(f"[{'high' if urgent else 'default'}] {subject}\n{body}")
+        print(f"{subject}\n{body}")
         return
     env = read_env()
     request = urllib.request.Request(
         f"{env['NTFY_URL']}/{TOPIC}", data=body.encode(), method="POST",
         headers={"Authorization": f"Bearer {env['NTFY_TOKEN']}", "Title": subject.encode("utf-8").decode("latin-1", "replace"),
-                 "Priority": "high" if urgent else "default", "Tags": "immich-friend,camera"})
+                 "Priority": "default", "Tags": "immich-friend,camera"})
     with urllib.request.urlopen(request, timeout=20) as response:
         if response.status != 200:
             raise RuntimeError(f"ntfy answered {response.status}")
@@ -335,9 +113,9 @@ def main():
     except FileNotFoundError:
         previous = None
     if previous is not None:
-        lines, urgent = diff(previous, current)
-        if lines:
-            publish(title(lines), render(lines), urgent)
+        grouped = uploads_by_account(previous, current)
+        if grouped:
+            publish(title(grouped), render(grouped))
     temporary = state_path + ".tmp"
     with open(temporary, "w") as f:
         json.dump(current, f, separators=(",", ":"))
