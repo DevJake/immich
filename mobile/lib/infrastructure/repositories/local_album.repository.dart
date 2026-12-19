@@ -17,6 +17,10 @@ import 'package:immich_mobile/utils/datetime_helpers.dart';
 
 typedef DeviceAssetPrivacy = ({bool isHidden, bool isSafetyNet});
 
+extension LocalAssetShownInApp on $LocalAssetEntityTable {
+  Expression<bool> get isShownInApp => isHidden.equals(false) & isSafetyNet.equals(false);
+}
+
 enum SortLocalAlbumsBy { id, backupSelection, isIosSharedAlbum, name, assetCount, newestAsset }
 
 @DriftAccessor()
@@ -29,8 +33,16 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
   Stream<List<LocalAlbum>> watchAll({Set<SortLocalAlbumsBy> sortBy = const {}}) => _selectAll(sortBy: sortBy).watch();
 
-  Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}}) {
-    final assetCount = _db.localAlbumAssetEntity.assetId.count();
+  Future<List<LocalAlbum>> getAllShownInApp({Set<SortLocalAlbumsBy> sortBy = const {}}) =>
+      _selectAll(sortBy: sortBy, onlyShownInApp: true).get();
+
+  Stream<List<LocalAlbum>> watchAllShownInApp({Set<SortLocalAlbumsBy> sortBy = const {}}) =>
+      _selectAll(sortBy: sortBy, onlyShownInApp: true).watch();
+
+  Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}, bool onlyShownInApp = false}) {
+    final assetCount = onlyShownInApp
+        ? _db.localAssetEntity.id.count(filter: _db.localAssetEntity.isShownInApp)
+        : _db.localAlbumAssetEntity.assetId.count();
 
     final query = _db.localAlbumEntity.select().join([
       leftOuterJoin(
@@ -38,10 +50,20 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
         useColumns: false,
       ),
+      if (onlyShownInApp)
+        leftOuterJoin(
+          _db.localAssetEntity,
+          _db.localAssetEntity.id.equalsExp(_db.localAlbumAssetEntity.assetId),
+          useColumns: false,
+        ),
     ]);
     query
       ..addColumns([assetCount])
       ..groupBy([_db.localAlbumEntity.id]);
+
+    if (onlyShownInApp) {
+      query.where(_db.localAlbumEntity.kind.equalsValue(LocalAlbumKind.hidden).not());
+    }
 
     if (sortBy.isNotEmpty) {
       final orderings = <OrderingTerm>[];
@@ -291,6 +313,14 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     return query.map((row) => row.readTable(_db.localAssetEntity).toDto()).get();
   }
 
+  Future<List<LocalAsset>> getHiddenAssetsToHash() {
+    final query = _db.localAssetEntity.select()
+      ..where((row) => row.checksum.isNull() & row.isHidden.equals(true))
+      ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]);
+
+    return query.map((row) => row.toDto()).get();
+  }
+
   Future<List<LocalAsset>> getPrivateAssetsToHash() {
     final inSelectedAlbum = existsQuery(
       _db.localAlbumAssetEntity.selectOnly()
@@ -502,7 +532,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         _db.localAlbumAssetEntity.select().join([
             innerJoin(_db.localAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id)),
           ])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
+          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _db.localAssetEntity.isShownInApp)
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)])
           ..limit(1);
 

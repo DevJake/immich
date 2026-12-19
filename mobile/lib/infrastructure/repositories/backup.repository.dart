@@ -126,9 +126,9 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   }
 
   static BackupCandidate _toCandidate(LocalAssetEntityData row) =>
-      BackupCandidate(asset: row.toDto(), uploadVisibility: uploadVisibilityOf(row));
+      BackupCandidate(asset: row.toDto(), uploadVisibility: _uploadVisibilityOf(row));
 
-  static UploadVisibility uploadVisibilityOf(LocalAssetEntityData row) {
+  static UploadVisibility _uploadVisibilityOf(LocalAssetEntityData row) {
     if (row.isHidden) {
       return UploadVisibility.locked;
     }
@@ -136,11 +136,6 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       return UploadVisibility.safetyNet;
     }
     return UploadVisibility.timeline;
-  }
-
-  Future<UploadVisibility> getUploadVisibility(String localAssetId) async {
-    final row = await (_db.localAssetEntity.select()..where((lae) => lae.id.equals(localAssetId))).getSingleOrNull();
-    return row == null ? UploadVisibility.timeline : uploadVisibilityOf(row);
   }
 
   Future<List<String>> getRemoteIdsToLock(String userId) {

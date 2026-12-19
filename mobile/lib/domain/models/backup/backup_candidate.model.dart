@@ -8,7 +8,7 @@ class BackupCandidate {
   const BackupCandidate({required this.asset, this.uploadVisibility = UploadVisibility.timeline});
 
   static int compareUploadOrder(BackupCandidate a, BackupCandidate b) {
-    final byVisibility = _uploadRank(a.uploadVisibility).compareTo(_uploadRank(b.uploadVisibility));
+    final byVisibility = a.uploadVisibility.rank.compareTo(b.uploadVisibility.rank);
     if (byVisibility != 0) {
       return byVisibility;
     }
@@ -18,12 +18,6 @@ class BackupCandidate {
     }
     return a.asset.id.compareTo(b.asset.id);
   }
-
-  static int _uploadRank(UploadVisibility visibility) => switch (visibility) {
-    UploadVisibility.locked => 0,
-    UploadVisibility.timeline => 1,
-    UploadVisibility.safetyNet => 2,
-  };
 
   @override
   bool operator ==(Object other) =>

@@ -289,6 +289,8 @@ class MediumRepositoryContext {
     int? orientation,
     DateTime? updatedAt,
     bool? unsupported,
+    bool? isHidden,
+    bool? isSafetyNet,
   }) async {
     id ??= TestUtils.uuid();
     createdAt ??= TestUtils.date();
@@ -314,6 +316,8 @@ class MediumRepositoryContext {
             latitude: .new(latitude ?? TestUtils.randDouble(-90, 90)),
             longitude: .new(longitude ?? TestUtils.randDouble(-180, 180)),
             unsupported: .new(unsupported ?? false),
+            isHidden: .new(isHidden ?? false),
+            isSafetyNet: .new(isSafetyNet ?? false),
           ),
         );
   }
@@ -354,6 +358,7 @@ class MediumRepositoryContext {
     BackupSelection? backupSelection,
     bool? isIosSharedAlbum,
     String? linkedRemoteAlbumId,
+    LocalAlbumKind? kind,
   }) {
     id ??= TestUtils.uuid();
     return db
@@ -366,6 +371,7 @@ class MediumRepositoryContext {
             backupSelection: .new(backupSelection ?? .none),
             isIosSharedAlbum: .new(isIosSharedAlbum ?? false),
             linkedRemoteAlbumId: .new(linkedRemoteAlbumId),
+            kind: .new(kind ?? .user),
           ),
         );
   }

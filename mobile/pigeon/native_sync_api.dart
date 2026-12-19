@@ -125,6 +125,13 @@ class CloudIdResult {
   const CloudIdResult({required this.assetId, this.error, this.cloudId, this.errorKind});
 }
 
+class PlatformAssetFiles {
+  final String filePath;
+  final String? motionFilePath;
+
+  const PlatformAssetFiles({required this.filePath, this.motionFilePath});
+}
+
 @HostApi()
 abstract class NativeSyncApi {
   @async
@@ -165,4 +172,7 @@ abstract class NativeSyncApi {
 
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<CloudIdResult> getCloudIdForAssetIds(List<String> assetIds);
+
+  @async
+  PlatformAssetFiles? getAssetFiles(String assetId, {bool allowNetworkAccess = true});
 }

@@ -549,4 +549,9 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   fun getCloudIdForAssetIds(assetIds: List<String>): List<CloudIdResult> {
     return emptyList()
   }
+
+  @Suppress("unused", "UNUSED_PARAMETER")
+  fun getAssetFiles(assetId: String, allowNetworkAccess: Boolean, callback: (Result<PlatformAssetFiles?>) -> Unit) {
+    callback(Result.success(null))
+  }
 }

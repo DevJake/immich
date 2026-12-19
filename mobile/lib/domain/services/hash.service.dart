@@ -44,6 +44,8 @@ class HashService {
       // Migrate hashes from cloud ID to local ID so we don't have to re-hash them
       await _localAssetRepository.reconcileHashesFromCloudId();
 
+      await _hashHiddenAssets();
+
       // Sorted by backupSelection followed by isCloud
       final localAlbums = await _localAlbumRepository.getBackupAlbums();
 
@@ -84,6 +86,14 @@ class HashService {
 
     stopwatch.stop();
     _log.info("Hashing took - ${stopwatch.elapsedMilliseconds}ms");
+  }
+
+  Future<void> _hashHiddenAssets() async {
+    final hiddenAssets = await _localAlbumRepository.getHiddenAssetsToHash();
+    if (hiddenAssets.isNotEmpty) {
+      final pseudoAlbum = LocalAlbum(id: '-hiddenAssets', name: 'Hidden', updatedAt: DateTime.now());
+      await _hashAssets(pseudoAlbum, hiddenAssets);
+    }
   }
 
   Future<void> _hashPrivateAssets() async {

@@ -179,6 +179,38 @@ void main() {
     expect(sent, ['remote-timeline']);
   });
 
+  test('albums: archived assets are added to a mirrored album, locked, hidden and trashed ones never', () async {
+    final remoteAlbum = await ctx.newRemoteAlbum(name: 'Holiday', ownerId: userId);
+    await newDeviceAlbum('local-holiday', 'Holiday', LocalAlbumKind.user, linkedRemoteAlbumId: remoteAlbum.id);
+
+    final visibilities = {
+      'timeline': AssetVisibility.timeline,
+      'archive': AssetVisibility.archive,
+      'locked': AssetVisibility.locked,
+      'hidden': AssetVisibility.hidden,
+    };
+    for (final MapEntry(key: name, value: visibility) in visibilities.entries) {
+      final local = await ctx.newLocalAsset(id: 'local-$name', checksum: 'checksum-$name');
+      await ctx.newLocalAlbumAsset(albumId: 'local-holiday', assetId: local.id);
+      await ctx.newRemoteAsset(id: 'remote-$name', checksum: 'checksum-$name', ownerId: userId, visibility: visibility);
+    }
+    final trashed = await ctx.newLocalAsset(id: 'local-trashed', checksum: 'checksum-trashed');
+    await ctx.newLocalAlbumAsset(albumId: 'local-holiday', assetId: trashed.id);
+    await ctx.newRemoteAsset(
+      id: 'remote-trashed',
+      checksum: 'checksum-trashed',
+      ownerId: userId,
+      deletedAt: DateTime(2026),
+    );
+
+    await service.syncLinkedAlbums(userId);
+
+    final sent = verify(
+      () => albumApi.addAssets(remoteAlbum.id, captureAny(), abortTrigger: any(named: 'abortTrigger')),
+    ).captured.expand((ids) => ids as Iterable<String>).toList();
+    expect(sent, unorderedEquals(['remote-timeline', 'remote-archive']));
+  });
+
   test('albums: a new user album is mirrored on the next sync', () async {
     await newDeviceAlbum('local-holiday', 'Holiday', LocalAlbumKind.user);
     await service.syncLinkedAlbums(userId);

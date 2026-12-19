@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -355,5 +357,139 @@ void main() {
     final still = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
 
     expect(still.single.containsKey('visibility'), isFalse);
+  });
+
+  group('iOS private asset files', () {
+    late MockDeviceAssetFileRepository deviceAssetFiles;
+    late List<(String, Map<String, String>)> uploads;
+
+    setUp(() {
+      deviceAssetFiles = MockDeviceAssetFileRepository();
+      sut = ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        deviceAssetFiles: deviceAssetFiles,
+      );
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+      uploads = [];
+      when(
+        () => mockUploadRepository.uploadFile(
+          file: any(named: 'file'),
+          originalFileName: any(named: 'originalFileName'),
+          fields: any(named: 'fields'),
+          cancelToken: any(named: 'cancelToken'),
+          onProgress: any(named: 'onProgress'),
+          logContext: any(named: 'logContext'),
+        ),
+      ).thenAnswer((invocation) async {
+        uploads.add((
+          (invocation.namedArguments[#file] as File).path,
+          Map.of(invocation.namedArguments[#fields] as Map<String, String>),
+        ));
+        return UploadResult.success(remoteAssetId: 'remote-${uploads.length}');
+      });
+    });
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('upload: on iOS a hidden photo photo_manager cannot fetch uploads from the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+      final errors = <String>[];
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: UploadCallbacks(onError: (_, message) => errors.add(message)),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(errors, isEmpty);
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2['visibility'], 'locked');
+    });
+
+    test('upload: on iOS a hidden live photo sends its native motion part locked, then its still', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image2;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(() => deviceAssetFiles.getFiles(asset.id)).thenAnswer(
+        (_) async => DeviceAssetFiles(file: File('/export/IMG_0002.HEIC'), motionFile: File('/export/IMG_0002.MOV')),
+      );
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: const UploadCallbacks(),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0002.MOV', '/export/IMG_0002.HEIC']);
+      expect(uploads.map((upload) => upload.$2['visibility']), ['locked', 'locked']);
+      expect(uploads.last.$2['livePhotoVideoId'], 'remote-1');
+    });
+
+    test('upload: on iOS a non-picked burst frame always uploads from the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      final entity = MockAssetEntity();
+      when(() => entity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+      when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/pm/IMG_0001.HEIC'));
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: const UploadCallbacks(),
+        uploadVisibility: UploadVisibility.safetyNet,
+      );
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2['visibility'], 'hidden');
+    });
+
+    test('upload: on iOS a timeline asset photo_manager cannot fetch falls back to the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+
+      await sut.uploadSingleAsset(asset, null, callbacks: const UploadCallbacks());
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2.containsKey('visibility'), isFalse);
+    });
+
+    test('upload: on Android a missing asset never asks for a native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      final errors = <String>[];
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: UploadCallbacks(onError: (_, message) => errors.add(message)),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(errors, hasLength(1));
+      expect(uploads, isEmpty);
+      verifyNever(() => deviceAssetFiles.getFiles(any()));
+    });
   });
 }

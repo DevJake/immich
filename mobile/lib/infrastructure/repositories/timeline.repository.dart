@@ -10,6 +10,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/map.model.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/map.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/timeline.repository.drift.dart';
 import 'package:intl/intl.dart';
@@ -106,10 +107,18 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   Stream<List<Bucket>> _watchLocalAlbumBucket(String albumId, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
     if (groupBy == GroupAssetsBy.none) {
-      return _db.localAlbumAssetEntity
-          .count(where: (row) => row.albumId.equals(albumId))
-          .map(_generateBuckets)
-          .watchSingle();
+      final shownCount = _db.localAssetEntity.id.count();
+      final countQuery =
+          _db.localAssetEntity.selectOnly().join([
+              innerJoin(
+                _db.localAlbumAssetEntity,
+                _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id),
+                useColumns: false,
+              ),
+            ])
+            ..addColumns([shownCount])
+            ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _db.localAssetEntity.isShownInApp);
+      return countQuery.map((row) => row.read(shownCount)!).map(_generateBuckets).watchSingle();
     }
 
     final assetCountExp = _db.localAssetEntity.id.count();
@@ -124,7 +133,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
             ),
           ])
           ..addColumns([assetCountExp, dateExp])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
+          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _db.localAssetEntity.isShownInApp)
           ..groupBy([dateExp])
           ..orderBy([OrderingTerm.desc(dateExp)]);
 
@@ -155,7 +164,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
             ),
           ])
           ..addColumns([_db.remoteAssetEntity.id])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
+          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _db.localAssetEntity.isShownInApp)
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)])
           ..limit(count, offset: offset);
 

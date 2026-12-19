@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
@@ -540,7 +541,9 @@ void main() {
       uploadVisibility: UploadVisibility.safetyNet,
     );
     final locked = BackupCandidate(asset: photo('locked', DateTime(2020)), uploadVisibility: UploadVisibility.locked);
-    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [safetyNet, ...timeline, locked]);
+    when(
+      () => mockBackupRepository.getCandidates('user'),
+    ).thenAnswer((_) async => [locked, ...timeline.reversed, safetyNet]);
     final enqueued = stubUploads();
 
     await sut.uploadBackupCandidates('user');
@@ -561,7 +564,7 @@ void main() {
       asset: photo('safety-net', DateTime(2026)),
       uploadVisibility: UploadVisibility.safetyNet,
     );
-    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [safetyNet, timeline]);
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [timeline, safetyNet]);
     final enqueued = stubUploads();
 
     await sut.uploadBackupCandidates('user');
@@ -590,5 +593,91 @@ void main() {
     expect(enqueued.first.fields['visibility'], 'locked');
     expect(enqueued.last.fields['livePhotoVideoId'], 'video');
     expect(enqueued.last.fields['visibility'], 'locked');
+  });
+
+  group('iOS private asset files', () {
+    late MockDeviceAssetFileRepository deviceAssetFiles;
+    late BackgroundUploadService iosSut;
+
+    setUp(() {
+      deviceAssetFiles = MockDeviceAssetFileRepository();
+      iosSut = BackgroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockLocalAssetRepository,
+        mockBackupRepository,
+        mockAssetMediaRepository,
+        mockAssetService,
+        deviceAssetFiles: deviceAssetFiles,
+      );
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+    });
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      iosSut.dispose();
+    });
+
+    test('upload: on iOS a background task for a hidden photo uploads the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = photo('hidden', DateTime(2024));
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+
+      final task = await iosSut.getUploadTask(asset, uploadVisibility: UploadVisibility.locked);
+
+      expect(task, isNotNull);
+      expect(await task!.filePath(), '/export/IMG_0001.HEIC');
+      expect(task.fields['visibility'], 'locked');
+    });
+
+    test('upload: on iOS a background hidden live photo sends the native motion part, then the native still', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = photo('hidden-live', DateTime(2024));
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(() => deviceAssetFiles.getFiles(asset.id)).thenAnswer(
+        (_) async => DeviceAssetFiles(file: File('/export/IMG_0002.HEIC'), motionFile: File('/export/IMG_0002.MOV')),
+      );
+
+      final motion = await iosSut.getUploadTask(asset, uploadVisibility: UploadVisibility.locked);
+      final still = await iosSut.getLivePhotoUploadTask(asset, 'video', uploadVisibility: UploadVisibility.locked);
+
+      expect(await motion!.filePath(), '/export/IMG_0002.MOV');
+      expect(motion.fields['visibility'], 'locked');
+      expect((jsonDecode(motion.metaData) as Map<String, dynamic>)['isLivePhotos'], isTrue);
+      expect(await still!.filePath(), '/export/IMG_0002.HEIC');
+      expect(still.fields['livePhotoVideoId'], 'video');
+      expect(still.fields['visibility'], 'locked');
+    });
+
+    test('upload: on iOS a background safety-net frame always uploads the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = photo('burst-frame', DateTime(2024));
+      final entity = MockAssetEntity();
+      when(() => entity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+      when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/pm/IMG_0003.HEIC'));
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0003.HEIC')));
+
+      final task = await iosSut.getUploadTask(asset, uploadVisibility: UploadVisibility.safetyNet);
+
+      expect(await task!.filePath(), '/export/IMG_0003.HEIC');
+      expect(task.fields['visibility'], 'hidden');
+    });
+
+    test('upload: on Android a background task never asks for a native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final asset = photo('missing', DateTime(2024));
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+
+      final task = await iosSut.getUploadTask(asset, uploadVisibility: UploadVisibility.locked);
+
+      expect(task, isNull);
+      verifyNever(() => deviceAssetFiles.getFiles(any()));
+    });
   });
 }
