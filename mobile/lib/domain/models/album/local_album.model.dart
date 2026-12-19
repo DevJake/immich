@@ -12,6 +12,8 @@ enum BackupSelection {
   excluded,
 }
 
+enum LocalAlbumKind { user, smart, cloudShared, hidden }
+
 @freezed
 abstract class LocalAlbum with _$LocalAlbum {
   const factory LocalAlbum({
@@ -21,6 +23,7 @@ abstract class LocalAlbum with _$LocalAlbum {
     @Default(0) int assetCount,
     @Default(BackupSelection.none) BackupSelection backupSelection,
     @Default(false) bool isIosSharedAlbum,
+    @Default(LocalAlbumKind.user) LocalAlbumKind kind,
     String? linkedRemoteAlbumId,
   }) = _LocalAlbum;
 }

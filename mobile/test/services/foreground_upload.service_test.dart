@@ -297,4 +297,8 @@ void main() {
       expect(errors, [refused.localId, refused.localId, refused.localId]);
     });
   });
+
+  test('upload: a locked candidate is sent with visibility locked', () {}, skip: 'pending: slice 2');
+
+  test('upload: a safety-net candidate is sent with visibility hidden', () {}, skip: 'pending: slice 2');
 }

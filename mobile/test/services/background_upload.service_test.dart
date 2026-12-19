@@ -498,4 +498,10 @@ void main() {
       verify(() => mockUploadRepository.deleteDatabaseRecords(kBackupLivePhotoGroup)).called(1);
     });
   });
+
+  test(
+    'upload: background URLSession tasks give locked candidates the highest priority',
+    () {},
+    skip: 'pending: slice 2',
+  );
 }

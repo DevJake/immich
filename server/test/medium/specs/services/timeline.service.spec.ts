@@ -349,3 +349,9 @@ describe(TimelineService.name, () => {
     await expect(response).resolves.toEqual([{ count: 2, timeBucket: '1970-01-01' }]);
   });
 });
+
+describe('safety net', () => {
+  it.todo('safety net: live photo video parts are not safety-net assets');
+  it.todo('safety net: safety-net assets never appear in the timeline, albums, search, map or memories');
+  it.todo('safety net restore: the export script downloads every safety-net asset of a user');
+});

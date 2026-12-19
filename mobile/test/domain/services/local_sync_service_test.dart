@@ -237,4 +237,8 @@ void main() {
       expect(localAsset.updatedAt, isNot(localAsset.createdAt));
     });
   });
+
+  test('backup: every device album is selected for backup with no configuration', () {}, skip: 'pending: slice 2');
+
+  test('backup: a device album created after install is selected automatically', () {}, skip: 'pending: slice 2');
 }

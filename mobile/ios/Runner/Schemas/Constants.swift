@@ -164,6 +164,10 @@ enum BackupSelection: Int, QueryBindable {
   case selected, none, excluded
 }
 
+enum LocalAlbumKind: Int, QueryBindable {
+  case user, smart, cloudShared, hidden
+}
+
 enum AvatarColor: Int, QueryBindable {
   case primary, pink, red, yellow, blue, green, purple, orange, gray, amber
 }

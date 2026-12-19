@@ -8010,7 +8010,7 @@ export function tagAssets({ id, bulkIdsDto }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, safetyNet, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8020,6 +8020,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
     personId?: string;
+    safetyNet?: boolean;
     slug?: string;
     tagId?: string;
     timeBucket: string;
@@ -8042,6 +8043,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
         order,
         orderBy,
         personId,
+        safetyNet,
         slug,
         tagId,
         timeBucket,
@@ -8057,7 +8059,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, safetyNet, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8067,6 +8069,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTr
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
     personId?: string;
+    safetyNet?: boolean;
     slug?: string;
     tagId?: string;
     userId?: string;
@@ -8088,6 +8091,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTr
         order,
         orderBy,
         personId,
+        safetyNet,
         slug,
         tagId,
         userId,

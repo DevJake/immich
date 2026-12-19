@@ -286,4 +286,14 @@ void main() {
       expect((await sut.getCandidates(userId)).map((asset) => asset.id), unorderedEquals([photo.id, scan.id]));
     });
   });
+
+  test('backup: hidden assets are candidates with locked visibility', () {}, skip: 'pending: slice 2');
+
+  test('backup: safety-net assets are candidates with safety-net visibility', () {}, skip: 'pending: slice 2');
+
+  test(
+    'backup: candidates are ordered locked first, then timeline newest first, then safety net',
+    () {},
+    skip: 'pending: slice 2',
+  );
 }

@@ -288,3 +288,9 @@ describe(TimelineService.name, () => {
     });
   });
 });
+
+describe('safety net', () => {
+  it.todo('safety net: an admin gets their own safety-net assets');
+  it.todo("safety net: an admin viewing as a user gets that user's safety-net assets");
+  it.todo('safety net: a non-admin is refused with 403');
+});

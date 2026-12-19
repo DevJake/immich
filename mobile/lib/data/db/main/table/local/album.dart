@@ -13,6 +13,7 @@ class LocalAlbumEntity extends Table with DriftDefaultsMixin {
   DateTimeColumn get updatedAt => customType(clampedDateTime).withDefault(currentDateAndTime)();
   IntColumn get backupSelection => intEnum<BackupSelection>()();
   BoolColumn get isIosSharedAlbum => boolean().withDefault(const Constant(false))();
+  IntColumn get kind => intEnum<LocalAlbumKind>().withDefault(const Constant(0))();
 
   // // Linked album for putting assets to the remote album after finished uploading
   TextColumn get linkedRemoteAlbumId =>
@@ -35,6 +36,7 @@ extension LocalAlbumEntityDataHelper on LocalAlbumEntityData {
       backupSelection: backupSelection,
       linkedRemoteAlbumId: linkedRemoteAlbumId,
       isIosSharedAlbum: isIosSharedAlbum,
+      kind: kind,
     );
   }
 }

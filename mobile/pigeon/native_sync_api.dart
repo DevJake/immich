@@ -15,6 +15,8 @@ const String kUnsupportedOSError = 'UNSUPPORTED_OS';
 
 enum PlatformAssetPlaybackStyle { unknown, image, video, imageAnimated, livePhoto, videoLooping }
 
+enum PlatformAlbumKind { user, smart, cloudShared, hidden }
+
 class PlatformAsset {
   final String id;
   final String name;
@@ -37,6 +39,9 @@ class PlatformAsset {
 
   final PlatformAssetPlaybackStyle playbackStyle;
 
+  final bool? isHidden;
+  final bool? isSafetyNet;
+
   const PlatformAsset({
     required this.id,
     required this.name,
@@ -52,6 +57,8 @@ class PlatformAsset {
     this.latitude,
     this.longitude,
     this.playbackStyle = PlatformAssetPlaybackStyle.unknown,
+    this.isHidden,
+    this.isSafetyNet,
   });
 }
 
@@ -63,6 +70,7 @@ class PlatformAlbum {
   final int? updatedAt;
   final bool isCloud;
   final int assetCount;
+  final PlatformAlbumKind? kind;
 
   const PlatformAlbum({
     required this.id,
@@ -70,6 +78,7 @@ class PlatformAlbum {
     this.updatedAt,
     this.isCloud = false,
     this.assetCount = 0,
+    this.kind,
   });
 }
 

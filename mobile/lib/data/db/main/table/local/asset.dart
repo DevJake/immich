@@ -40,6 +40,10 @@ class LocalAssetEntity extends Table with DriftDefaultsMixin, AssetEntityMixin {
   /// Set by backup when the server does not accept the name the asset uploads with
   BoolColumn get unsupported => boolean().withDefault(const Constant(false))();
 
+  BoolColumn get isHidden => boolean().withDefault(const Constant(false))();
+
+  BoolColumn get isSafetyNet => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }

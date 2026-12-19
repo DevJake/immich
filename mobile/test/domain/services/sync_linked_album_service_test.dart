@@ -44,4 +44,12 @@ void main() {
 
     expect(service.manageLinkedAlbums(const [], 'user-1'), completes);
   });
+
+  test('albums: each user album is mirrored as an Immich album without configuration', () {}, skip: 'pending: slice 3');
+
+  test('albums: smart albums, cloud-shared albums and Hidden are never mirrored', () {}, skip: 'pending: slice 3');
+
+  test('albums: locked and safety-net assets are never added to a mirrored album', () {}, skip: 'pending: slice 3');
+
+  test('albums: a new user album is mirrored on the next sync', () {}, skip: 'pending: slice 3');
 }

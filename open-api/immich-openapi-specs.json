@@ -17279,6 +17279,15 @@
             }
           },
           {
+            "description": "Only safety-net assets (hidden assets that are not live photo video parts). Admins, or an admin viewing as a user, only.",
+            "in": "query",
+            "name": "safetyNet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "slug",
             "required": false,
@@ -17484,6 +17493,15 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only safety-net assets (hidden assets that are not live photo video parts). Admins, or an admin viewing as a user, only.",
+            "in": "query",
+            "name": "safetyNet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
