@@ -75,7 +75,7 @@ jobs:
         run: |
           rm -rf build/ipa
           mkdir -p build/ipa/Payload
-          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cp -R build/ios/iphoneos/*.app build/ipa/Payload/
           cd build/ipa
           zip -qry immich-unsigned.ipa Payload
           ls -l immich-unsigned.ipa
