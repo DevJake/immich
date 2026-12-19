@@ -240,6 +240,12 @@ export class AuthService extends BaseService {
     await this.userRepository.update(auth.user.id, { pinCode: hashed });
   }
 
+  private validatePassword(user: { password: string | null }, password: string) {
+    if (!this.validateSecret(password, user.password)) {
+      throw new BadRequestException('Wrong password');
+    }
+  }
+
   private validatePinCode(
     user: { pinCode: string | null; password: string | null },
     dto: { pinCode?: string; password?: string },
@@ -697,7 +703,11 @@ export class AuthService extends BaseService {
     }
 
     const user = await this.userRepository.getForPinCode(auth.user.id);
-    this.validatePinCode(user, { pinCode: dto.pinCode });
+    if (dto.password) {
+      this.validatePassword(user, dto.password);
+    } else {
+      this.validatePinCode(user, { pinCode: dto.pinCode });
+    }
 
     await this.sessionRepository.update(auth.session.id, {
       pinExpiresAt: DateTime.now().plus({ minutes: 15 }).toJSDate(),

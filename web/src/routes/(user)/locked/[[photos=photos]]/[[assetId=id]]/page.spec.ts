@@ -18,14 +18,16 @@ const runLoad = async (url: string) => {
   }
 };
 
-test('prompts for the PIN code when the session is not elevated', async ({ data }) => {
+test('prompts for the password when the session is not elevated', async ({ data }) => {
   data.setAuthStatus({ pinCode: true, isElevated: false });
 
   await expect(runLoad(Route.locked())).resolves.toEqual({ redirect: Route.pinPrompt({ continue: Route.locked() }) });
 });
 
-test('prompts to set up a PIN code when none is set', async () => {
-  await expect(runLoad(Route.locked())).resolves.toEqual({ redirect: Route.pinPrompt({ continue: Route.locked() }) });
+test('opens the locked folder for an elevated session without a PIN code', async ({ data }) => {
+  data.setAuthStatus({ pinCode: false, isElevated: true });
+
+  await expect(runLoad(Route.locked())).resolves.toMatchObject({ meta: { title: 'locked_folder' } });
 });
 
 test('opens the locked folder when the session is elevated', async ({ data }) => {

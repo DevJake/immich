@@ -1828,6 +1828,58 @@ describe(AuthService.name, () => {
       expect(mocks.session.update).not.toHaveBeenCalled();
       expect(mocks.resource.send).not.toHaveBeenCalled();
     });
+    it('should unlock with the account password when no PIN code is set', async () => {
+      const user = UserFactory.create();
+      const session = SessionFactory.create({ userId: user.id });
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: 'secret (hashed)' });
+      mocks.crypto.compareBcrypt.mockImplementation((a, b) => `${a} (hashed)` === b);
+      mocks.session.update.mockResolvedValue(session);
+
+      await sut.unlockSession(AuthFactory.from(user).session(session).build(), { password: 'secret' });
+
+      expect(mocks.session.update).toHaveBeenCalledWith(session.id, { pinExpiresAt: expect.any(Date) });
+    });
+
+    it('should unlock with the account password when a PIN code is set', async () => {
+      const user = UserFactory.create();
+      const session = SessionFactory.create({ userId: user.id });
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: '123456 (hashed)', password: 'secret (hashed)' });
+      mocks.crypto.compareBcrypt.mockImplementation((a, b) => `${a} (hashed)` === b);
+      mocks.session.update.mockResolvedValue(session);
+
+      await sut.unlockSession(AuthFactory.from(user).session(session).build(), { password: 'secret' });
+
+      expect(mocks.session.update).toHaveBeenCalledWith(session.id, { pinExpiresAt: expect.any(Date) });
+    });
+
+    it('should not unlock with a wrong password', async () => {
+      const auth = AuthFactory.from().session().build();
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: 'secret (hashed)' });
+      mocks.crypto.compareBcrypt.mockImplementation((a, b) => `${a} (hashed)` === b);
+
+      await expect(sut.unlockSession(auth, { password: 'wrong' })).rejects.toThrow('Wrong password');
+
+      expect(mocks.session.update).not.toHaveBeenCalled();
+    });
+
+    it('should not unlock with a PIN code when none is set', async () => {
+      const auth = AuthFactory.from().session().build();
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: 'secret (hashed)' });
+      mocks.crypto.compareBcrypt.mockImplementation((a, b) => `${a} (hashed)` === b);
+
+      await expect(sut.unlockSession(auth, { pinCode: '123456' })).rejects.toThrow('User does not have a PIN code');
+
+      expect(mocks.session.update).not.toHaveBeenCalled();
+    });
+
+    it('should not unlock a user without a password using an empty password', async () => {
+      const auth = AuthFactory.from().session().build();
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' });
+
+      await expect(sut.unlockSession(auth, { password: '' })).rejects.toThrow();
+
+      expect(mocks.session.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('lockSession', () => {
