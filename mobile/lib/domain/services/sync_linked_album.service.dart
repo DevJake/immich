@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/album_mirror_policy.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/repositories/album_api_repository.dart';
@@ -17,6 +21,7 @@ final syncLinkedAlbumServiceProvider = Provider((ref) {
   return SyncLinkedAlbumService(
     db.localAlbumRepository,
     db.remoteAlbumRepository,
+    db.remoteAssetRepository,
     ref.watch(albumApiRepositoryProvider),
     ref.watch(storeServiceProvider),
   );
@@ -25,37 +30,41 @@ final syncLinkedAlbumServiceProvider = Provider((ref) {
 class SyncLinkedAlbumService {
   final LocalAlbumRepository _localAlbumRepository;
   final RemoteAlbumRepository _remoteAlbumRepository;
+  final RemoteAssetRepository _remoteAssetRepository;
   final AlbumApiRepository _albumApiRepository;
   final StoreService _storeService;
+  final AlbumMirrorPolicy _mirrorPolicy;
 
   SyncLinkedAlbumService(
     this._localAlbumRepository,
     this._remoteAlbumRepository,
+    this._remoteAssetRepository,
     this._albumApiRepository,
-    this._storeService,
-  );
+    this._storeService, {
+    this._mirrorPolicy = const AlbumMirrorPolicy(),
+  });
 
   final _log = Logger("SyncLinkedAlbumService");
 
   Future<void> syncLinkedAlbums(String userId, {Completer<void>? cancellation}) async {
-    final selectedAlbums = await _localAlbumRepository.getBackupAlbums();
+    await manageLinkedAlbums(await _localAlbumRepository.getAll(), userId);
+    final mirroredAlbums = (await _mirroredAlbums()).where((album) => album.linkedRemoteAlbumId != null);
 
     await Future.wait(
-      selectedAlbums.map((localAlbum) async {
-        final linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId;
-        if (linkedRemoteAlbumId == null) {
-          _log.warning("No linked remote album ID found for local album: ${localAlbum.name}");
-          return;
-        }
-
+      mirroredAlbums.map((localAlbum) async {
+        final linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId!;
         final remoteAlbum = await _remoteAlbumRepository.get(linkedRemoteAlbumId);
         if (remoteAlbum == null) {
           _log.warning("Linked remote album not found for ID: $linkedRemoteAlbumId");
           return;
         }
 
-        // get assets that are uploaded but not in the remote album
-        final assetIds = await _remoteAlbumRepository.getLinkedAssetIds(userId, localAlbum.id, linkedRemoteAlbumId);
+        final unlinkedAssetIds = await _remoteAlbumRepository.getLinkedAssetIds(
+          userId,
+          localAlbum.id,
+          linkedRemoteAlbumId,
+        );
+        final assetIds = await _onlyTimelineAssets(unlinkedAssetIds);
         _log.fine("Syncing ${assetIds.length} assets to remote album: ${remoteAlbum.name}");
         if (assetIds.isNotEmpty) {
           final album = await _albumApiRepository.addAssets(
@@ -69,9 +78,24 @@ class SyncLinkedAlbumService {
     );
   }
 
+  Future<List<LocalAlbum>> _mirroredAlbums() async =>
+      (await _localAlbumRepository.getAll()).where(_mirrorPolicy.shouldMirror).toList();
+
+  static const _visibilityLookupChunk = 500;
+
+  Future<List<String>> _onlyTimelineAssets(List<String> remoteAssetIds) async {
+    final timelineIds = <String>[];
+    for (var start = 0; start < remoteAssetIds.length; start += _visibilityLookupChunk) {
+      final chunk = remoteAssetIds.sublist(start, min(start + _visibilityLookupChunk, remoteAssetIds.length));
+      final notOnTimeline = await _remoteAssetRepository.watchDeletedAssetIds(chunk, AssetVisibility.timeline).first;
+      timelineIds.addAll(chunk.where((id) => !notOnTimeline.contains(id)));
+    }
+    return timelineIds;
+  }
+
   Future<void> manageLinkedAlbums(List<LocalAlbum> localAlbums, String ownerId) async {
     try {
-      for (final album in localAlbums) {
+      for (final album in localAlbums.where(_mirrorPolicy.shouldMirror)) {
         await _processLocalAlbum(album, ownerId);
       }
     } catch (error, stackTrace) {

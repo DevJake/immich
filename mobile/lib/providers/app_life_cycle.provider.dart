@@ -126,8 +126,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     // clears the task refs synchronously, so the syncs below see a clean slate.
     unawaited(backgroundManager.cancelResumeSyncs());
 
-    final isAlbumLinkedSyncEnable = _ref.read(appConfigProvider).backup.syncAlbums;
-
     try {
       bool syncSuccess = false;
       await Future.wait([
@@ -154,9 +152,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
         await _safeRun(backgroundManager.hashAssets, "hashAssets");
       }
 
-      if (isAlbumLinkedSyncEnable) {
-        await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");
-      }
+      await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");
     } catch (e, stackTrace) {
       _log.severe("Error during background sync", e, stackTrace);
     }

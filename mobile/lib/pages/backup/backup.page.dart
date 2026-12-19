@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
@@ -13,7 +12,6 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/backup/backup_toggle_button.widget.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
-import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/sync_status.provider.dart';
@@ -72,11 +70,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final selectedAlbum = ref
-        .watch(backupAlbumProvider)
-        .where((album) => album.backupSelection == BackupSelection.selected)
-        .toList();
-
     final error = ref.watch(backupProvider.select((p) => p.error));
 
     final backupNotifier = ref.watch(backupProvider.notifier);
@@ -131,43 +124,40 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             child: ListView(
               children: [
                 const SizedBox(height: 8),
-                const _BackupAlbumSelectionCard(),
-                if (selectedAlbum.isNotEmpty) ...[
-                  const _TotalCard(),
-                  const _BackupCard(),
-                  const _RemainderCard(),
-                  const Divider(),
-                  BackupToggleButton(
-                    onStart: () async => await startBackup(),
-                    onStop: () {
-                      syncSuccess = null;
-                      backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
-                    },
-                  ),
-                  switch (error) {
-                    BackupError.none => const SizedBox.shrink(),
-                    BackupError.syncFailed => Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.max,
-                        children: [
-                          Icon(Icons.warning_rounded, color: context.colorScheme.error, fill: 1),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              context.t.backup_error_sync_failed,
-                              style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                const _TotalCard(),
+                const _BackupCard(),
+                const _RemainderCard(),
+                const Divider(),
+                BackupToggleButton(
+                  onStart: () async => await startBackup(),
+                  onStop: () {
+                    syncSuccess = null;
+                    backupNotifier.stopForegroundBackup(reason: "backup button toggled off");
                   },
-                  const _BackupFooter(),
-                ],
+                ),
+                switch (error) {
+                  BackupError.none => const SizedBox.shrink(),
+                  BackupError.syncFailed => Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.max,
+                      children: [
+                        Icon(Icons.warning_rounded, color: context.colorScheme.error, fill: 1),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            context.t.backup_error_sync_failed,
+                            style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.error),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                },
+                const _BackupFooter(),
               ],
             ),
           ),
@@ -307,109 +297,6 @@ class _BackupFooterState extends ConsumerState<_BackupFooter> with WidgetsBindin
           label: Text(context.t.view_details),
         ),
       ],
-    );
-  }
-}
-
-class _BackupAlbumSelectionCard extends ConsumerWidget {
-  const _BackupAlbumSelectionCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final backupAlbums = ref.watch(backupAlbumProvider);
-
-    Widget buildSelectedAlbumName() {
-      String text = context.t.backup_controller_page_backup_selected;
-      final albums = backupAlbums.where((album) => album.backupSelection == BackupSelection.selected).toList();
-
-      if (albums.isNotEmpty) {
-        for (var album in albums) {
-          if (album.name == "Recent" || album.name == "Recents") {
-            text += "${album.name} (${context.t.all}), ";
-          } else {
-            text += "${album.name}, ";
-          }
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            text.trim().substring(0, text.length - 2),
-            style: context.textTheme.labelLarge?.copyWith(color: context.primaryColor),
-          ),
-        );
-      } else {
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            context.t.backup_controller_page_none_selected,
-            style: context.textTheme.labelLarge?.copyWith(color: context.primaryColor),
-          ),
-        );
-      }
-    }
-
-    Widget buildExcludedAlbumName() {
-      String text = context.t.backup_controller_page_excluded;
-      final albums = backupAlbums.where((album) => album.backupSelection == BackupSelection.excluded).toList();
-
-      if (albums.isNotEmpty) {
-        for (var album in albums) {
-          text += "${album.name}, ";
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Text(
-            text.trim().substring(0, text.length - 2),
-            style: context.textTheme.labelLarge?.copyWith(color: Colors.red[300]),
-          ),
-        );
-      } else {
-        return const SizedBox();
-      }
-    }
-
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-        side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
-      ),
-      elevation: 0,
-      borderOnForeground: false,
-      child: ListTile(
-        minVerticalPadding: 18,
-        title: Text(context.t.backup_controller_page_albums, style: context.textTheme.titleMedium),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 8.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t.backup_controller_page_to_backup,
-                style: context.textTheme.bodyMedium?.copyWith(color: context.colorScheme.onSurfaceSecondary),
-              ),
-              buildSelectedAlbumName(),
-              buildExcludedAlbumName(),
-            ],
-          ),
-        ),
-        trailing: ElevatedButton(
-          onPressed: () async {
-            await context.pushRoute(const BackupAlbumSelectionRoute());
-            if (!context.mounted) {
-              return;
-            }
-
-            final currentUser = ref.read(currentUserProvider);
-            if (currentUser == null) {
-              return;
-            }
-            unawaited(ref.read(backupProvider.notifier).getBackupStatus(currentUser.id));
-          },
-          child: Text(context.t.select, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ),
-      ),
     );
   }
 }

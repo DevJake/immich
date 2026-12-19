@@ -15,10 +15,10 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/zero_config_backup.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/oauth.provider.dart';
@@ -216,6 +216,7 @@ class LoginForm extends HookConsumerWidget {
 
     Future<void> handleSyncFlow() async {
       final backgroundManager = ref.read(backgroundSyncProvider);
+      final zeroConfigBackup = ref.read(zeroConfigBackupProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
 
       await backgroundManager.syncLocal(full: true);
@@ -223,9 +224,12 @@ class LoginForm extends HookConsumerWidget {
       await viewIntentHandler.flushDeferredViewIntent();
       await backgroundManager.hashAssets();
 
-      if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
-        await backgroundManager.syncLinkedAlbum();
+      final currentUser = Store.tryGet(StoreKey.currentUser);
+      if (currentUser != null) {
+        unawaited(zeroConfigBackup.startAfterLogin(currentUser.id));
       }
+
+      await backgroundManager.syncLinkedAlbum();
     }
 
     Future<void> getManageMediaPermission() async {

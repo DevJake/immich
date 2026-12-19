@@ -361,9 +361,7 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
                     await backgroundManager.hashAssets();
                   }
 
-                  if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
-                    await backgroundManager.syncLinkedAlbum();
-                  }
+                  await backgroundManager.syncLinkedAlbum();
                 } catch (e) {
                   log.severe('Failed establishing connection to the server: $e');
                 }

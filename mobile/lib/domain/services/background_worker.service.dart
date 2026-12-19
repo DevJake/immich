@@ -296,6 +296,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       if (CurrentPlatform.isIOS) {
         await _ref?.read(backupProvider.notifier).startBackupWithURLSession(currentUser.id, remoteSync);
         await remoteSync;
+        await _reconcileVisibilityAfterSync();
         await _syncLinkedAlbums(currentUser.id);
         return false;
       }
@@ -330,7 +331,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   }
 
   Future<void> _syncLinkedAlbums(String userId) async {
-    if (_cancellationToken.isCompleted || !SettingsRepository.instance.appConfig.backup.syncAlbums) {
+    if (_cancellationToken.isCompleted) {
       return;
     }
 
@@ -364,8 +365,13 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
 
     await hashFuture;
+    if (isSuccess && !_isCleanedUp) {
+      await _reconcileVisibilityAfterSync();
+    }
     return isSuccess;
   }
+
+  Future<void> _reconcileVisibilityAfterSync() async {}
 }
 
 class BackgroundWorkerLockService {
