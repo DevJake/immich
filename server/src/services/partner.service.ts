@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Partner } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { PartnerCreateDto, PartnerResponseDto, PartnerSearchDto, PartnerUpdateDto } from 'src/dtos/partner.dto.js';
@@ -11,6 +11,8 @@ import { BaseService } from 'src/services/base.service.js';
 @Injectable()
 export class PartnerService extends BaseService {
   async create(auth: AuthDto, { sharedWithId }: PartnerCreateDto): Promise<PartnerResponseDto> {
+    throw new ForbiddenException('Partner sharing is disabled on this server');
+
     const partnerId: PartnerIds = { sharedById: auth.user.id, sharedWithId };
     const exists = await this.partnerRepository.get(partnerId);
     if (exists) {

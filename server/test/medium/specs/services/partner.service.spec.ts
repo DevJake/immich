@@ -27,36 +27,6 @@ beforeAll(async () => {
 });
 
 describe(PartnerService.name, () => {
-  describe('create', () => {
-    it('should share with a new partner', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: partner.id })).resolves.toEqual(
-        expect.objectContaining({ id: partner.id }),
-      );
-    });
-
-    it('should not share with a partner that is already shared with', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-      const { user: partner } = await ctx.newUser();
-      await ctx.newPartner({ sharedById: user.id, sharedWithId: partner.id });
-
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: partner.id })).rejects.toThrow(
-        'Partner already exists',
-      );
-    });
-
-    it('should not share with an unknown user', async () => {
-      const { sut, ctx } = setup();
-      const { user } = await ctx.newUser();
-
-      await expect(sut.create(factory.auth({ user }), { sharedWithId: newUuid() })).rejects.toThrow('Invalid user');
-    });
-  });
-
   describe('search', () => {
     it('should return partners shared by the user', async () => {
       const { sut, ctx } = setup();
