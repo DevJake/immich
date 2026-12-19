@@ -54,6 +54,47 @@ void main() {
     (ref) => BackupNotifier(foregroundUploadService, backgroundUploadService, UploadSpeedManager()),
   );
 
+  Future<SettingsRepository> storedBackupOff() async {
+    final ctx = MediumRepositoryContext();
+    addTearDown(ctx.dispose);
+    final settings = await SettingsRepository.ensureInitialized(ctx.db);
+    addTearDown(SettingsRepository.reset);
+    await settings.write(SettingsKey.backupEnabled, false);
+    await settings.write(SettingsKey.backupSyncAlbums, false);
+    return settings;
+  }
+
+  test('zero-config: every app start switches backup on, even for an install that was already logged in', () async {
+    final settings = await storedBackupOff();
+    final container = ProviderContainer(overrides: [backupNotifierOverride()]);
+    addTearDown(container.dispose);
+
+    await container
+        .read(zeroConfigBackupProvider)
+        .resumeOnAppStart('user-1', canUploadNow: true, deferUntilResumed: () {});
+
+    expect(settings.appConfig.backup.enabled, isTrue);
+    expect(settings.appConfig.backup.syncAlbums, isTrue);
+    verify(
+      () => foregroundUploadService.uploadCandidates('user-1', any(), callbacks: any(named: 'callbacks')),
+    ).called(1);
+  });
+
+  test('zero-config: an app start in the background switches backup on and waits for the app to resume', () async {
+    final settings = await storedBackupOff();
+    final container = ProviderContainer(overrides: [backupNotifierOverride()]);
+    addTearDown(container.dispose);
+    var deferred = 0;
+
+    await container
+        .read(zeroConfigBackupProvider)
+        .resumeOnAppStart('user-1', canUploadNow: false, deferUntilResumed: () => deferred++);
+
+    expect(settings.appConfig.backup.enabled, isTrue);
+    expect(deferred, 1);
+    verifyNever(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')));
+  });
+
   test('zero-config: backup starts after login with no album picker or settings', () async {
     final ctx = MediumRepositoryContext();
     addTearDown(ctx.dispose);

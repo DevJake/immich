@@ -11,11 +11,10 @@ import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_privacy.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
-
-typedef DeviceAssetPrivacy = ({bool isHidden, bool isSafetyNet});
 
 extension LocalAssetShownInApp on $LocalAssetEntityTable {
   Expression<bool> get isShownInApp => isHidden.equals(false) & isSafetyNet.equals(false);

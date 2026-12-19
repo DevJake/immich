@@ -16,6 +16,7 @@ final int kBatchHashFileLimit = Platform.isIOS ? 32 : 512;
 // Secure storage keys
 const String kLegacySecuredPinCode = "secured_pin_code";
 const String kSecuredLockedFolderSecret = "secured_locked_folder_secret";
+const String kLockedFolderBiometricOffered = "locked_folder_biometric_offered";
 
 // background_downloader task groups
 const String kManualUploadGroup = 'manual_upload_group';

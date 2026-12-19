@@ -4,7 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/services/auth.service.dart';
+import 'package:immich_mobile/providers/locked_folder.provider.dart';
 
 class PasswordUnlockForm extends HookConsumerWidget {
   final void Function(String password) onSuccess;
@@ -25,7 +25,7 @@ class PasswordUnlockForm extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final passwordController = useTextEditingController();
-    final hasError = useState(false);
+    final errorText = useState<String?>(null);
     final isVerified = useState(false);
     final isBusy = useState(false);
 
@@ -36,14 +36,23 @@ class PasswordUnlockForm extends HookConsumerWidget {
       }
 
       isBusy.value = true;
-      final isUnlocked = await ref.read(lockedFolderUnlockProvider).unlock(LockedFolderPassword(password));
+      final bool isUnlocked;
+      try {
+        isUnlocked = await ref.read(lockedFolderUnlockProvider).unlock(LockedFolderPassword(password));
+      } catch (_) {
+        if (context.mounted) {
+          isBusy.value = false;
+          errorText.value = context.t.error_title;
+        }
+        return;
+      }
       if (!context.mounted) {
         return;
       }
 
       isBusy.value = false;
       if (!isUnlocked) {
-        hasError.value = true;
+        errorText.value = context.t.wrong_password;
         return;
       }
 
@@ -62,7 +71,7 @@ class PasswordUnlockForm extends HookConsumerWidget {
                 : Icon(
                     icon ?? Icons.lock_outline_rounded,
                     size: 64,
-                    color: hasError.value ? context.colorScheme.error : context.primaryColor,
+                    color: errorText.value != null ? context.colorScheme.error : context.primaryColor,
                   ),
           ),
           const SizedBox(height: 36),
@@ -87,12 +96,12 @@ class PasswordUnlockForm extends HookConsumerWidget {
               keyboardType: TextInputType.visiblePassword,
               autofillHints: const [AutofillHints.password],
               textInputAction: TextInputAction.done,
-              onChanged: (_) => hasError.value = false,
+              onChanged: (_) => errorText.value = null,
               onSubmitted: (_) => submit(),
               decoration: InputDecoration(
                 labelText: context.t.password,
                 border: const OutlineInputBorder(),
-                errorText: hasError.value ? context.t.wrong_password : null,
+                errorText: errorText.value,
               ),
             ),
           ),

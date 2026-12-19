@@ -16,20 +16,15 @@ final class LockedFolderPin extends LockedFolderSecret {
   const LockedFolderPin(this.pin);
 }
 
+class LockedFolderStatusUnavailable implements Exception {
+  const LockedFolderStatusUnavailable();
+
+  @override
+  String toString() => 'The server did not return the session auth status';
+}
+
 abstract interface class LockedFolderUnlock {
   Future<LockedFolderUnlockMethod> unlockMethod();
 
   Future<bool> unlock(LockedFolderSecret secret);
-}
-
-class UnbuiltLockedFolderUnlock implements LockedFolderUnlock {
-  const UnbuiltLockedFolderUnlock();
-
-  @override
-  Future<LockedFolderUnlockMethod> unlockMethod() =>
-      throw UnimplementedError('LockedFolderUnlock.unlockMethod is built in IMF-007 slice 4');
-
-  @override
-  Future<bool> unlock(LockedFolderSecret secret) =>
-      throw UnimplementedError('LockedFolderUnlock.unlock is built in IMF-007 slice 4');
 }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -5,15 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/constants/locales.dart';
+import 'package:immich_mobile/domain/models/auth/session_auth_status.model.dart';
 import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/models/auth/biometric_status.model.dart';
 import 'package:immich_mobile/pages/library/locked/pin_auth.page.dart';
+import 'package:immich_mobile/presentation/widgets/locked_folder/password_unlock_form.widget.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/user.provider.dart';
 import 'package:immich_mobile/providers/local_auth.provider.dart';
-import 'package:immich_mobile/repositories/auth_api.repository.dart';
+import 'package:immich_mobile/providers/locked_folder.provider.dart';
 import 'package:immich_mobile/routing/locked_guard.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/auth.service.dart';
@@ -23,13 +27,12 @@ import 'package:immich_mobile/services/local_auth.service.dart';
 import 'package:immich_mobile/services/secure_storage.service.dart';
 import 'package:immich_mobile/services/widget.service.dart';
 import 'package:immich_mobile/utils/fallback_localizations.dart';
-import 'package:immich_mobile/widgets/forms/password_unlock_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_registration_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_verification_form.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:openapi/api.dart';
 
-import '../../repository.mocks.dart';
+import '../../infrastructure/repository.mock.dart';
 import '../../service.mocks.dart';
 import '../../widget_tester_extensions.dart';
 
@@ -73,7 +76,7 @@ extension on WidgetTester {
 }
 
 void main() {
-  late MockAuthApiRepository authApiRepository;
+  late MockSessionAuthApiRepository authApiRepository;
   late MockSecureStorageService secureStorage;
   late _MockLocalAuthService localAuth;
   late _MockNavigationResolver resolver;
@@ -87,7 +90,7 @@ void main() {
   });
 
   setUp(() {
-    authApiRepository = MockAuthApiRepository();
+    authApiRepository = MockSessionAuthApiRepository();
     secureStorage = MockSecureStorageService();
     localAuth = _MockLocalAuthService();
     resolver = _MockNavigationResolver();
@@ -105,15 +108,10 @@ void main() {
       () => localAuth.getStatus(),
     ).thenAnswer((_) async => const BiometricStatus(availableBiometrics: [], canAuthenticate: true));
     when(() => router.push<Object?>(any())).thenAnswer((_) async => null);
-    when(() => authApiRepository.unlockSession(any())).thenAnswer((_) async {});
+    when(() => authApiRepository.unlockSession(any())).thenAnswer((_) async => true);
+    when(() => router.replace<Object?>(any(), onFailure: any(named: 'onFailure'))).thenAnswer((_) async => null);
 
-    guard = LockedGuard(
-      MockApiService(),
-      secureStorage,
-      localAuth,
-      authApiRepository: authApiRepository,
-      unlock: ApiLockedFolderUnlock(authApiRepository),
-    );
+    guard = LockedGuard(MockApiService(), secureStorage, localAuth, authApiRepository: authApiRepository);
   });
 
   void givenAuthStatus({required bool hasPassword, required bool hasPinCode}) {
@@ -130,7 +128,7 @@ void main() {
       verify(() => authApiRepository.unlockSession(captureAny())).captured.cast<LockedFolderSecret>();
 
   List<Override> pageOverrides() => [
-    lockedFolderUnlockProvider.overrideWithValue(ApiLockedFolderUnlock(authApiRepository)),
+    sessionAuthApiRepositoryProvider.overrideWithValue(authApiRepository),
     localAuthServiceProvider.overrideWithValue(localAuth),
     secureStorageServiceProvider.overrideWithValue(secureStorage),
   ];
@@ -172,7 +170,7 @@ void main() {
     givenAuthStatus(hasPassword: true, hasPinCode: false);
     storedSecrets[kSecuredLockedFolderSecret] = 'an old password';
     when(() => localAuth.authenticate()).thenAnswer((_) async => true);
-    when(() => authApiRepository.unlockSession(any())).thenThrow(ApiException(401, 'Invalid password'));
+    when(() => authApiRepository.unlockSession(any())).thenAnswer((_) async => false);
 
     await guard.onNavigation(resolver, router);
 
@@ -262,5 +260,82 @@ void main() {
 
     expect(find.byType(PinVerificationForm), findsOneWidget);
     expect(find.byType(PasswordUnlockForm), findsNothing);
+  });
+
+  ApiException networkFailure() =>
+      ApiException.withInner(400, 'Socket operation failed', const SocketException('offline'), StackTrace.empty);
+
+  Widget routed(Widget page) => StackRouterScope(controller: router, stateHash: 0, child: page);
+
+  testWidgets('locked: when the auth status cannot be fetched a retryable error shows, never PIN setup', (
+    tester,
+  ) async {
+    when(() => authApiRepository.getAuthStatus()).thenThrow(networkFailure());
+
+    await guard.onNavigation(resolver, router);
+
+    expect(pushedPinRoutes(), [false]);
+    verifyNever(() => resolver.next(true));
+
+    await tester.pumpConsumerWidget(routed(const PinAuthPage()), overrides: pageOverrides());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(PinRegistrationForm), findsNothing);
+    expect(find.byType(PinVerificationForm), findsNothing);
+    expect(find.byType(PasswordUnlockForm), findsNothing);
+
+    givenAuthStatus(hasPassword: true, hasPinCode: false);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PasswordUnlockForm), findsOneWidget);
+    expect(find.byType(PinRegistrationForm), findsNothing);
+  });
+
+  testWidgets('locked: a network failure keeps the stored secret and is not reported as a wrong password', (
+    tester,
+  ) async {
+    givenAuthStatus(hasPassword: true, hasPinCode: false);
+    storedSecrets[kSecuredLockedFolderSecret] = _password;
+    when(() => localAuth.authenticate()).thenAnswer((_) async => true);
+    when(() => authApiRepository.unlockSession(any())).thenThrow(networkFailure());
+
+    await guard.onNavigation(resolver, router);
+
+    expect(storedSecrets[kSecuredLockedFolderSecret], _password);
+    verify(() => resolver.next(false)).called(1);
+    verifyNever(() => router.push<Object?>(any()));
+
+    var succeeded = false;
+    await tester.pumpConsumerWidget(PasswordUnlockForm(onSuccess: (_) => succeeded = true), overrides: pageOverrides());
+    await submitPassword(tester, _password);
+
+    expect(succeeded, isFalse);
+    expect(find.text('Wrong password'), findsNothing);
+    expect(find.text('Error - Something went wrong'), findsOneWidget);
+    expect(find.byKey(_passwordField), findsOneWidget);
+  });
+
+  testWidgets('locked: after the first password unlock Face ID is offered automatically, once', (tester) async {
+    givenAuthStatus(hasPassword: true, hasPinCode: false);
+    when(() => localAuth.authenticate(any())).thenAnswer((_) async => true);
+
+    await tester.pumpConsumerWidget(routed(const PinAuthPage()), overrides: pageOverrides());
+    await tester.pumpAndSettle();
+    await submitPassword(tester, _password);
+
+    verify(() => localAuth.authenticate(any())).called(1);
+    expect(storedSecrets[kSecuredLockedFolderSecret], _password);
+    verify(() => router.replace<Object?>(const LockedFolderRoute(), onFailure: any(named: 'onFailure'))).called(1);
+
+    storedSecrets.remove(kSecuredLockedFolderSecret);
+    await tester.pumpConsumerWidget(routed(const PinAuthPage()), overrides: pageOverrides());
+    await tester.pumpAndSettle();
+    await submitPassword(tester, _password);
+
+    verifyNever(() => localAuth.authenticate(any()));
+    expect(storedSecrets, isNot(contains(kSecuredLockedFolderSecret)));
+    verify(() => router.replace<Object?>(const LockedFolderRoute(), onFailure: any(named: 'onFailure'))).called(1);
   });
 }

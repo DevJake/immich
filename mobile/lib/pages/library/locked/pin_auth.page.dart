@@ -7,10 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/providers/auth.provider.dart';
+import 'package:immich_mobile/presentation/widgets/locked_folder/password_unlock_form.widget.dart';
 import 'package:immich_mobile/providers/local_auth.provider.dart';
+import 'package:immich_mobile/providers/locked_folder.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
-import 'package:immich_mobile/widgets/forms/password_unlock_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_registration_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_verification_form.dart';
 
@@ -24,17 +24,16 @@ class PinAuthPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final localAuthState = ref.watch(localAuthProvider);
     final showPinRegistrationForm = useState(createPinCode);
-    final unlockMethod = createPinCode
-        ? LockedFolderUnlockMethod.pin
-        : ref
-              .watch(lockedFolderUnlockMethodProvider)
-              .when(data: (method) => method, loading: () => null, error: (_, _) => LockedFolderUnlockMethod.pin);
+    final unlockMethodState = createPinCode
+        ? const AsyncValue.data(LockedFolderUnlockMethod.pin)
+        : ref.watch(lockedFolderUnlockMethodProvider);
+    final unlockMethod = unlockMethodState.valueOrNull;
 
-    Future<void> registerBiometric(String secret) async {
+    Future<bool> registerBiometric(String secret) async {
       final isRegistered = await ref.read(localAuthProvider.notifier).registerBiometric(context, secret);
 
       if (!isRegistered || !context.mounted) {
-        return;
+        return false;
       }
 
       context.showSnackBar(
@@ -46,6 +45,21 @@ class PinAuthPage extends HookConsumerWidget {
       );
 
       unawaited(context.replaceRoute(const LockedFolderRoute()));
+      return true;
+    }
+
+    Future<void> openWithPassword(String password) async {
+      final offerBiometric =
+          localAuthState.canAuthenticate && await ref.read(localAuthProvider.notifier).claimBiometricOffer();
+      if (!context.mounted) {
+        return;
+      }
+      if (offerBiometric && await registerBiometric(password)) {
+        return;
+      }
+      if (context.mounted) {
+        unawaited(context.replaceRoute(const LockedFolderRoute()));
+      }
     }
 
     Future<void> enableBiometricAuth() {
@@ -97,7 +111,20 @@ class PinAuthPage extends HookConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 36.0),
-            child: unlockMethod == null
+            child: unlockMethodState.hasError
+                ? Center(
+                    child: Column(
+                      children: [
+                        Text(context.t.error_title, style: context.textTheme.labelLarge),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: () => ref.invalidate(lockedFolderUnlockMethodProvider),
+                          child: Text(context.t.retry),
+                        ),
+                      ],
+                    ),
+                  )
+                : unlockMethod == null
                 ? const Center(child: CircularProgressIndicator())
                 : unlockMethod == LockedFolderUnlockMethod.pin && showPinRegistrationForm.value
                 ? Center(child: PinRegistrationForm(onDone: () => showPinRegistrationForm.value = false))
@@ -107,9 +134,7 @@ class PinAuthPage extends HookConsumerWidget {
                         child: unlockMethod == LockedFolderUnlockMethod.password
                             ? PasswordUnlockForm(
                                 autoFocus: true,
-                                onSuccess: (_) {
-                                  unawaited(context.replaceRoute(const LockedFolderRoute()));
-                                },
+                                onSuccess: (password) => unawaited(openWithPassword(password)),
                               )
                             : PinVerificationForm(
                                 autoFocus: true,

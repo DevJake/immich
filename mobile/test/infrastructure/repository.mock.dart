@@ -10,6 +10,7 @@ import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/partner.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/session_auth_api.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
@@ -46,6 +47,8 @@ class MockRemoteAssetRepository extends Mock implements RemoteAssetRepository {}
 class MockTrashedLocalAssetRepository extends Mock implements TrashedLocalAssetRepository {}
 
 class MockStorageRepository extends Mock implements StorageRepository {}
+
+class MockSessionAuthApiRepository extends Mock implements SessionAuthApiRepository {}
 
 class MockDeviceAssetFileRepository extends Mock implements DeviceAssetFileRepository {}
 

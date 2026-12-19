@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/utils/background_sync.dart';
@@ -29,35 +28,6 @@ final authServiceProvider = Provider(
     ref.watch(backgroundSyncProvider),
   ),
 );
-
-final lockedFolderUnlockProvider = Provider<LockedFolderUnlock>(
-  (ref) => ApiLockedFolderUnlock(ref.watch(authApiRepositoryProvider)),
-);
-
-class ApiLockedFolderUnlock implements LockedFolderUnlock {
-  final AuthApiRepository _authApiRepository;
-
-  const ApiLockedFolderUnlock(this._authApiRepository);
-
-  @override
-  Future<LockedFolderUnlockMethod> unlockMethod() async {
-    final status = await _authApiRepository.getAuthStatus();
-    return methodFor(status);
-  }
-
-  static LockedFolderUnlockMethod methodFor(SessionAuthStatus? status) =>
-      status?.hasPassword == true ? LockedFolderUnlockMethod.password : LockedFolderUnlockMethod.pin;
-
-  @override
-  Future<bool> unlock(LockedFolderSecret secret) async {
-    try {
-      await _authApiRepository.unlockSession(secret);
-      return true;
-    } on ApiException {
-      return false;
-    }
-  }
-}
 
 class AuthService {
   final AuthApiRepository _authApiRepository;

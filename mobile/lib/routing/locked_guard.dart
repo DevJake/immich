@@ -3,18 +3,19 @@ import 'dart:async';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/services.dart';
 import 'package:immich_mobile/constants/constants.dart';
+import 'package:immich_mobile/domain/models/auth/session_auth_status.model.dart';
 import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
-import 'package:immich_mobile/repositories/auth_api.repository.dart';
+import 'package:immich_mobile/domain/services/locked_folder_unlock.service.dart';
+import 'package:immich_mobile/infrastructure/repositories/session_auth_api.repository.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/services/api.service.dart';
-import 'package:immich_mobile/services/auth.service.dart';
 import 'package:immich_mobile/services/local_auth.service.dart';
 import 'package:immich_mobile/services/secure_storage.service.dart';
 import 'package:local_auth/error_codes.dart' as auth_error;
 import 'package:logging/logging.dart';
 
 class LockedGuard extends AutoRouteGuard {
-  final AuthApiRepository _authApiRepository;
+  final SessionAuthApiRepository _authApiRepository;
   final LockedFolderUnlock _unlock;
   final SecureStorageService _secureStorageService;
   final LocalAuthService _localAuth;
@@ -22,24 +23,30 @@ class LockedGuard extends AutoRouteGuard {
 
   LockedGuard(
     ApiService apiService,
-    this._secureStorageService,
-    this._localAuth, {
-    AuthApiRepository? authApiRepository,
-    LockedFolderUnlock? unlock,
-  }) : _authApiRepository = authApiRepository ?? AuthApiRepository(apiService),
-       _unlock = unlock ?? ApiLockedFolderUnlock(authApiRepository ?? AuthApiRepository(apiService));
+    SecureStorageService secureStorageService,
+    LocalAuthService localAuth, {
+    SessionAuthApiRepository? authApiRepository,
+  }) : this._(
+         authApiRepository ?? SessionAuthApiRepository(apiService.authenticationApi),
+         secureStorageService,
+         localAuth,
+       );
+
+  LockedGuard._(this._authApiRepository, this._secureStorageService, this._localAuth)
+    : _unlock = LockedFolderUnlockService(_authApiRepository);
 
   @override
   Future<void> onNavigation(NavigationResolver resolver, StackRouter router) async {
-    final authStatus = await _authApiRepository.getAuthStatus();
+    final authStatus = await _fetchAuthStatus();
 
     if (authStatus == null) {
-      resolver.next(false);
+      unawaited(router.push(PinAuthRoute()));
       return;
     }
 
-    final method = ApiLockedFolderUnlock.methodFor(authStatus);
+    final method = LockedFolderUnlockService.methodFor(authStatus);
 
+    /// Check if a pincode has been created but this user. Show the form to create if not exist
     if (method == LockedFolderUnlockMethod.pin && !authStatus.hasPinCode) {
       unawaited(router.push(PinAuthRoute(createPinCode: true)));
     }
@@ -49,6 +56,8 @@ class LockedGuard extends AutoRouteGuard {
       return;
     }
 
+    /// Check if the user has the pincode saved in secure storage, meaning
+    /// the user has enabled the biometric authentication
     final storedSecret = await _readStoredSecret(method);
     if (storedSecret == null) {
       unawaited(router.push(PinAuthRoute()));
@@ -73,7 +82,7 @@ class LockedGuard extends AutoRouteGuard {
         return;
       }
 
-      _log.warning("Stored locked folder secret was refused; biometric unlock is disabled until it is re-enabled");
+      // PIN code has changed, need to re-enter to access
       await _secureStorageService.delete(kSecuredLockedFolderSecret);
       unawaited(router.push(PinAuthRoute()));
     } on PlatformException catch (error) {
@@ -90,6 +99,15 @@ class LockedGuard extends AutoRouteGuard {
     } catch (error) {
       _log.severe("Failed to access locked page", error);
       resolver.next(false);
+    }
+  }
+
+  Future<SessionAuthStatus?> _fetchAuthStatus() async {
+    try {
+      return await _authApiRepository.getAuthStatus();
+    } catch (error) {
+      _log.warning("Could not fetch the session auth status", error);
+      return null;
     }
   }
 

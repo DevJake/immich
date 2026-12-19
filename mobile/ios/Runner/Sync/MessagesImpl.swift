@@ -405,6 +405,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   }
   
   private func getAssetsFromAlbum(in album: PHAssetCollection, options: PHFetchOptions) -> PHFetchResult<PHAsset> {
+    // Ensure to actually getting all assets for the Recents album
     if album.syncFetchPolicy.fetchesWholeLibrary {
       return PHAsset.fetchAssets(with: options)
     } else {
