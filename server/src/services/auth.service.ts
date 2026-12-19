@@ -704,7 +704,12 @@ export class AuthService extends BaseService {
 
     const user = await this.userRepository.getForPinCode(auth.user.id);
     if (dto.password) {
-      this.validatePassword(user, dto.password);
+      try {
+        this.validatePassword(user, dto.password);
+      } catch (error) {
+        this.logger.warn(`Failed session unlock attempt for user ${auth.user.id}`);
+        throw error;
+      }
     } else {
       this.validatePinCode(user, { pinCode: dto.pinCode });
     }
