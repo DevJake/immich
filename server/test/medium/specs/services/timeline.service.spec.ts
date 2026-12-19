@@ -565,7 +565,14 @@ describe('safety net', () => {
     try {
       const { stdout } = await promisify(execFile)('bash', [
         resolve(import.meta.dirname, '../../../../../scripts/fork/safety-net-export.sh'),
-        ...['--server', `http://127.0.0.1:${port}`, '--session', adminToken, '--user', target.id, '--out', out],
+        '--server',
+        `http://127.0.0.1:${port}`,
+        '--session',
+        adminToken,
+        '--user',
+        target.id,
+        '--out',
+        out,
       ]);
 
       expect(stdout).toContain('2 safety-net assets: 2 saved');
