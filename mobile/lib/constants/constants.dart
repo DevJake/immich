@@ -14,7 +14,8 @@ const int kSyncEventBatchSize = 5000;
 final int kBatchHashFileLimit = Platform.isIOS ? 32 : 512;
 
 // Secure storage keys
-const String kSecuredPinCode = "secured_pin_code";
+const String kLegacySecuredPinCode = "secured_pin_code";
+const String kSecuredLockedFolderSecret = "secured_locked_folder_secret";
 
 // background_downloader task groups
 const String kManualUploadGroup = 'manual_upload_group';

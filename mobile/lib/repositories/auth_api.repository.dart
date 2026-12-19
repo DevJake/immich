@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/repositories/api.repository.dart';
@@ -6,6 +7,14 @@ import 'package:immich_mobile/services/api.service.dart';
 import 'package:openapi/api.dart';
 
 final authApiRepositoryProvider = Provider((ref) => AuthApiRepository(ref.watch(apiServiceProvider)));
+
+class SessionAuthStatus {
+  final bool hasPassword;
+  final bool hasPinCode;
+  final bool isElevated;
+
+  const SessionAuthStatus({required this.hasPassword, required this.hasPinCode, required this.isElevated});
+}
 
 class AuthApiRepository extends ApiRepository {
   final ApiService _apiService;
@@ -41,6 +50,22 @@ class AuthApiRepository extends ApiRepository {
     } catch (_) {
       return false;
     }
+  }
+
+  Future<SessionAuthStatus?> getAuthStatus() async {
+    final dto = await _apiService.authenticationApi.getAuthStatus();
+    if (dto == null) {
+      return null;
+    }
+
+    return SessionAuthStatus(hasPassword: dto.password, hasPinCode: dto.pinCode, isElevated: dto.isElevated);
+  }
+
+  Future<void> unlockSession(LockedFolderSecret secret) {
+    return _apiService.authenticationApi.unlockAuthSession(switch (secret) {
+      LockedFolderPassword(:final password) => SessionUnlockDto(password: Optional.present(password)),
+      LockedFolderPin(:final pin) => SessionUnlockDto(pinCode: Optional.present(pin)),
+    });
   }
 
   Future<void> setupPinCode(String pinCode) {

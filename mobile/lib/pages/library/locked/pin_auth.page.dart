@@ -4,10 +4,13 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart' show useState;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/local_auth.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
+import 'package:immich_mobile/widgets/forms/password_unlock_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_registration_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_verification_form.dart';
 
@@ -21,9 +24,14 @@ class PinAuthPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final localAuthState = ref.watch(localAuthProvider);
     final showPinRegistrationForm = useState(createPinCode);
+    final unlockMethod = createPinCode
+        ? LockedFolderUnlockMethod.pin
+        : ref
+              .watch(lockedFolderUnlockMethodProvider)
+              .when(data: (method) => method, loading: () => null, error: (_, _) => LockedFolderUnlockMethod.pin);
 
-    Future<void> registerBiometric(String pinCode) async {
-      final isRegistered = await ref.read(localAuthProvider.notifier).registerBiometric(context, pinCode);
+    Future<void> registerBiometric(String secret) async {
+      final isRegistered = await ref.read(localAuthProvider.notifier).registerBiometric(context, secret);
 
       if (!isRegistered || !context.mounted) {
         return;
@@ -51,16 +59,28 @@ class PinAuthPage extends HookConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    PinVerificationForm(
-                      description: context.t.enable_biometric_auth_description,
-                      onSuccess: (pinCode) {
-                        Navigator.pop(buildContext);
-                        unawaited(registerBiometric(pinCode));
-                      },
-                      autoFocus: true,
-                      icon: Icons.fingerprint_rounded,
-                      successIcon: Icons.fingerprint_rounded,
-                    ),
+                    if (unlockMethod == LockedFolderUnlockMethod.password)
+                      PasswordUnlockForm(
+                        description: context.t.enable_biometric_auth_password_description,
+                        onSuccess: (password) {
+                          Navigator.pop(buildContext);
+                          unawaited(registerBiometric(password));
+                        },
+                        autoFocus: true,
+                        icon: Icons.fingerprint_rounded,
+                        successIcon: Icons.fingerprint_rounded,
+                      )
+                    else
+                      PinVerificationForm(
+                        description: context.t.enable_biometric_auth_description,
+                        onSuccess: (pinCode) {
+                          Navigator.pop(buildContext);
+                          unawaited(registerBiometric(pinCode));
+                        },
+                        autoFocus: true,
+                        icon: Icons.fingerprint_rounded,
+                        successIcon: Icons.fingerprint_rounded,
+                      ),
                   ],
                 ),
               ),
@@ -77,17 +97,26 @@ class PinAuthPage extends HookConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 36.0),
-            child: showPinRegistrationForm.value
+            child: unlockMethod == null
+                ? const Center(child: CircularProgressIndicator())
+                : unlockMethod == LockedFolderUnlockMethod.pin && showPinRegistrationForm.value
                 ? Center(child: PinRegistrationForm(onDone: () => showPinRegistrationForm.value = false))
                 : Column(
                     children: [
                       Center(
-                        child: PinVerificationForm(
-                          autoFocus: true,
-                          onSuccess: (_) {
-                            unawaited(context.replaceRoute(const LockedFolderRoute()));
-                          },
-                        ),
+                        child: unlockMethod == LockedFolderUnlockMethod.password
+                            ? PasswordUnlockForm(
+                                autoFocus: true,
+                                onSuccess: (_) {
+                                  unawaited(context.replaceRoute(const LockedFolderRoute()));
+                                },
+                              )
+                            : PinVerificationForm(
+                                autoFocus: true,
+                                onSuccess: (_) {
+                                  unawaited(context.replaceRoute(const LockedFolderRoute()));
+                                },
+                              ),
                       ),
                       const SizedBox(height: 24),
                       if (localAuthState.canAuthenticate) ...[

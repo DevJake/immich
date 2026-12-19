@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/store/passkey.dart';
+import 'package:immich_mobile/domain/models/backup/locked_folder_unlock.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/domain/services/user.service.dart';
@@ -32,6 +33,10 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     ref,
   );
 });
+
+final lockedFolderUnlockMethodProvider = FutureProvider.autoDispose<LockedFolderUnlockMethod>(
+  (ref) => ref.watch(lockedFolderUnlockProvider).unlockMethod(),
+);
 
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthService _authService;
@@ -96,7 +101,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     try {
-      await _secureStorageService.delete(kSecuredPinCode);
+      await _secureStorageService.delete(kSecuredLockedFolderSecret);
+      await _secureStorageService.delete(kLegacySecuredPinCode);
       await _widgetService.clearCredentials();
 
       await _authService.logout();
