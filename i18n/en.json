@@ -1017,6 +1017,7 @@
   "end_date": "End date",
   "enqueued": "Enqueued",
   "enter_wifi_name": "Enter Wi-Fi name",
+  "enter_your_password_locked_folder_subtitle": "Enter your account password to open the locked folder",
   "enter_your_pin_code": "Enter your PIN code",
   "enter_your_pin_code_subtitle": "Enter your PIN code to access the locked folder",
   "error": "Error",

@@ -1,11 +1,10 @@
 <script lang="ts">
   import AuthPageLayout from '#lib/components/layouts/AuthPageLayout.svelte';
-  import PinCodeCreateForm from '#lib/components/user-settings-page/PinCodeCreateForm.svelte';
-  import { getAuthStatusQuery, unlockAuthSessionMutation } from '#lib/queries/auth.query.ts';
-  import { createPreloadedQuery, executeMutation } from '#lib/queries/client.ts';
+  import { unlockAuthSessionMutation } from '#lib/queries/auth.query.ts';
+  import { executeMutation } from '#lib/queries/client.ts';
   import { Route } from '#lib/route.ts';
-  import { Button, Icon, PinInput } from '@immich/ui';
-  import { mdiLockOpenVariantOutline, mdiLockOutline, mdiLockSmart } from '@mdi/js';
+  import { Button, Field, Icon, PasswordInput } from '@immich/ui';
+  import { mdiLockOpenVariantOutline, mdiLockOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import { fade } from 'svelte/transition';
   import { goto } from '$app/navigation';
@@ -18,51 +17,47 @@
   let { data }: Props = $props();
 
   let isVerified = $state(false);
-  let isBadPinCode = $state(false);
-  const query = createPreloadedQuery(getAuthStatusQuery);
-  const hasPinCode = $derived(query.data.pinCode);
-  let pinCode = $state('');
+  let isBadPassword = $state(false);
+  let password = $state('');
 
-  const handleUnlockSession = (code: string) =>
-    executeMutation(unlockAuthSessionMutation, [{ sessionUnlockDto: { pinCode: code } }], {
+  const onsubmit = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!password) {
+      return;
+    }
+    return executeMutation(unlockAuthSessionMutation, [{ sessionUnlockDto: { password } }], {
       onSuccess: () => {
         isVerified = true;
         setTimeout(() => void goto(data.continueUrl), 1000);
       },
-      onError: () => (isBadPinCode = true),
+      onError: () => (isBadPassword = true),
     });
+  };
 </script>
 
 <AuthPageLayout withHeader={false}>
   <div class="flex items-center justify-center">
-    <div class="flex w-96 flex-col items-center justify-center gap-6">
-      {#if hasPinCode}
-        {#if isVerified}
-          <div in:fade={{ duration: 200 }}>
-            <Icon icon={mdiLockOpenVariantOutline} size="64" class="text-success/90" />
-          </div>
-        {:else}
-          <div class:text-danger={isBadPinCode} class:text-primary={!isBadPinCode}>
-            <Icon icon={mdiLockOutline} size="64" />
-          </div>
-        {/if}
-
-        <p class="text-center text-sm" style="text-wrap: pretty;">{$t('enter_your_pin_code_subtitle')}</p>
-
-        <PinInput password autofocus bind:value={pinCode} onComplete={handleUnlockSession} />
-      {:else}
-        <div class="text-primary">
-          <Icon icon={mdiLockSmart} size="64" />
+    <form {onsubmit} class="flex w-96 flex-col items-center justify-center gap-6">
+      {#if isVerified}
+        <div in:fade={{ duration: 200 }}>
+          <Icon icon={mdiLockOpenVariantOutline} size="64" class="text-success/90" />
         </div>
-        <p class="mb-4 text-center text-sm" style="text-wrap: pretty;">
-          {$t('new_pin_code_subtitle')}
-        </p>
-        <PinCodeCreateForm showLabel={false} />
+      {:else}
+        <div class:text-danger={isBadPassword} class:text-primary={!isBadPassword}>
+          <Icon icon={mdiLockOutline} size="64" />
+        </div>
       {/if}
 
-      <div class={hasPinCode ? '' : 'flex w-full items-start'}>
+      <p class="text-center text-sm" style="text-wrap: pretty;">{$t('enter_your_password_locked_folder_subtitle')}</p>
+
+      <Field label={$t('password')} class="w-full">
+        <PasswordInput id="password" autofocus bind:value={password} autocomplete="current-password" />
+      </Field>
+
+      <div class="flex w-full justify-between gap-2">
         <Button type="button" color="secondary" href={Route.photos()}>{$t('cancel')}</Button>
+        <Button type="submit">{$t('continue')}</Button>
       </div>
-    </div>
+    </form>
   </div>
 </AuthPageLayout>

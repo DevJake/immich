@@ -171,6 +171,34 @@ describe(AuthService.name, () => {
     });
   });
 
+  describe('unlockSession', () => {
+    it('should elevate the session with the account password when no PIN code is set', async () => {
+      const { sut, ctx } = setup();
+      const sessionRepo = ctx.get(SessionRepository);
+      const { user } = await ctx.newUser({ password: await hash('password', 10) });
+      const { session } = await ctx.newSession({ userId: user.id });
+
+      await sut.unlockSession(factory.auth({ session, user }), { password: 'password' });
+
+      const updated = await sessionRepo.get(session.id);
+      expect(updated?.pinExpiresAt?.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('should not elevate the session with a wrong password', async () => {
+      const { sut, ctx } = setup();
+      const sessionRepo = ctx.get(SessionRepository);
+      const { user } = await ctx.newUser({ password: await hash('password', 10) });
+      const { session } = await ctx.newSession({ userId: user.id });
+
+      await expect(sut.unlockSession(factory.auth({ session, user }), { password: 'wrong' })).rejects.toThrow(
+        'Wrong password',
+      );
+
+      const updated = await sessionRepo.get(session.id);
+      expect(updated?.pinExpiresAt ?? null).toBeNull();
+    });
+  });
+
   describe('exchangeCode', () => {
     const codeVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
     const codeChallenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
