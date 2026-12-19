@@ -25,7 +25,9 @@ Options:
   --list-only        Print the asset ids and download nothing.
   -h, --help         Show this help.
 
-Output: one line per asset ("saved PATH", "skipped PATH" or the id with --list-only),
+Each safety-net Live Photo's video is downloaded too, as its own file.
+
+Output: one line per file ("saved PATH", "skipped PATH" or the id with --list-only),
 then a summary line. Exit status is non-zero if any request fails.
 
 Needs curl and jq.
@@ -71,14 +73,27 @@ command -v jq >/dev/null || fail "jq is not installed"
 
 api="${server%/}/api"
 out="${out:-./safety-net-${user:-me}}"
+umask 077
 work_dir="$(mktemp -d)"
 view_as_token=""
-auth_header=()
-if [ -n "$api_key" ]; then auth_header=(-H "x-api-key: $api_key"); else auth_header=(-H "Authorization: Bearer $session"); fi
+auth_header_file="$work_dir/auth.headers"
+auth_header=(-H "@$auth_header_file")
+
+write_header_file() {
+  printf '%s\n' "$2" >"$1"
+  chmod 600 "$1"
+}
+
+if [ -n "$api_key" ]; then
+  write_header_file "$auth_header_file" "x-api-key: $api_key"
+else
+  write_header_file "$auth_header_file" "Authorization: Bearer $session"
+fi
 
 end_view_as() {
   if [ -n "$view_as_token" ]; then
-    curl -sS -o /dev/null -X POST -H "Cookie: immich_access_token=$view_as_token" "$api/view-as/exit" || true
+    write_header_file "$work_dir/view-as-exit.headers" "Cookie: immich_access_token=$view_as_token"
+    curl -sS -o /dev/null -X POST -H "@$work_dir/view-as-exit.headers" "$api/view-as/exit" || true
   fi
   rm -rf "$work_dir"
 }
@@ -89,7 +104,7 @@ if [ -n "$user" ]; then
     "$api/admin/users/$user/view-as" || fail "could not start viewing as $user (is the session an admin's?)"
   view_as_token="$(tr -d '\r' <"$work_dir/view-as.headers" | sed -n 's/^[Ss]et-[Cc]ookie: immich_access_token=\([^;]*\).*/\1/p' | head -n 1)"
   [ -n "$view_as_token" ] || fail "the server did not return a view-as session for $user"
-  auth_header=(-H "Authorization: Bearer $view_as_token")
+  write_header_file "$auth_header_file" "Authorization: Bearer $view_as_token"
 fi
 
 get_json() {
@@ -98,14 +113,18 @@ get_json() {
 
 buckets="$(get_json 'timeline/buckets?safetyNet=true' | jq -r '.[].timeBucket')"
 : >"$work_dir/ids"
+: >"$work_dir/live-photo-video-ids"
 for bucket in $buckets; do
-  get_json "timeline/bucket?safetyNet=true&timeBucket=$bucket" | jq -r '.id[]' >>"$work_dir/ids"
+  get_json "timeline/bucket?safetyNet=true&timeBucket=$bucket" >"$work_dir/bucket.json"
+  jq -r '.id[]' <"$work_dir/bucket.json" >>"$work_dir/ids"
+  jq -r '.livePhotoVideoId[]? | select(. != null)' <"$work_dir/bucket.json" >>"$work_dir/live-photo-video-ids"
 done
 total="$(wc -l <"$work_dir/ids" | tr -d ' ')"
+live_photo_videos="$(wc -l <"$work_dir/live-photo-video-ids" | tr -d ' ')"
 
 if [ "$list_only" -eq 1 ]; then
-  cat "$work_dir/ids"
-  printf '%s safety-net assets\n' "$total"
+  cat "$work_dir/ids" "$work_dir/live-photo-video-ids"
+  printf '%s safety-net assets and %s live photo videos\n' "$total" "$live_photo_videos"
   exit 0
 fi
 
@@ -133,6 +152,7 @@ while read -r id; do
   mv "$work_dir/$id.part" "$target"
   printf 'saved %s\n' "$target"
   saved=$((saved + 1))
-done <"$work_dir/ids"
+done < <(cat "$work_dir/ids" "$work_dir/live-photo-video-ids")
 
-printf '%s safety-net assets: %s saved, %s already there, in %s\n' "$total" "$saved" "$skipped" "$out"
+printf '%s safety-net assets and %s live photo videos: %s saved, %s already there, in %s\n' \
+  "$total" "$live_photo_videos" "$saved" "$skipped" "$out"

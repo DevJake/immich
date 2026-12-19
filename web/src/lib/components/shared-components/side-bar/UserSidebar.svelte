@@ -118,7 +118,7 @@
   <NavbarItem title={$t('locked_folder')} href={Route.locked()} icon={mdiLockOutline} activeIcon={mdiLock} />
 
   {#if authManager.user.isAdmin || viewAsManager.active}
-    <NavbarItem title={$t('safety_net')} href="/safety-net" icon={mdiLifebuoy} />
+    <NavbarItem title={$t('safety_net')} href={Route.safetyNet()} icon={mdiLifebuoy} />
   {/if}
 
   {#if config.trash.enabled}

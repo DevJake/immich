@@ -54,6 +54,7 @@ import {
   withTagId,
   withTags,
 } from 'src/utils/database.js';
+import { isSafetyNet } from 'src/utils/safety-net.js';
 
 export type AssetStats = Record<AssetType, number>;
 
@@ -177,19 +178,7 @@ const withBoundingBox = <T>(qb: SelectQueryBuilder<DB, 'asset' | 'asset_exif', T
 
 export type LibraryScanAsset = Awaited<ReturnType<AssetRepository['getLibraryScanPage']>>[number];
 
-const withSafetyNet = <O>(qb: SelectQueryBuilder<DB, 'asset', O>) =>
-  qb
-    .where('asset.visibility', '=', AssetVisibility.Hidden)
-    .where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom('asset as motion_still')
-            .select('motion_still.id')
-            .whereRef('motion_still.livePhotoVideoId', '=', 'asset.id'),
-        ),
-      ),
-    );
+const withSafetyNet = <O>(qb: SelectQueryBuilder<DB, 'asset', O>) => qb.where(isSafetyNet);
 
 @Injectable()
 export class AssetRepository {
@@ -723,7 +712,7 @@ export class AssetRepository {
     const { ownerId, libraryId, otherAssetId, livePhotoCID, type } = options;
     return this.db
       .selectFrom('asset')
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id', 'asset.ownerId', 'asset.visibility'])
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .where('id', '!=', asUuid(otherAssetId))
       .where('ownerId', '=', asUuid(ownerId))

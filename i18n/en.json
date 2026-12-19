@@ -678,7 +678,6 @@
   "backup_album_selection_page_select_albums": "Select albums",
   "backup_album_selection_page_selection_info": "Selection Info",
   "backup_albums_sync": "Backup Albums Synchronization",
-  "backup_all_albums_automatically": "Every album on this device is backed up automatically",
   "backup_background_service_complete_notification": "Asset backup complete",
   "backup_background_service_default_notification": "Checking for new assets…",
   "backup_background_service_in_progress_notification": "Backing up your assets…",

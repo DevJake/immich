@@ -20,6 +20,7 @@ import {
   withVideoStream,
 } from 'src/utils/database.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { isLivePhotoMotionPart } from 'src/utils/safety-net.js';
 
 @Injectable()
 export class AssetJobRepository {
@@ -65,7 +66,9 @@ export class AssetJobRepository {
       .selectFrom('asset')
       .select(['asset.id', 'asset.isEdited'])
       .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
+      .where((eb) =>
+        eb.not(eb.and([eb('asset.visibility', '=', sql.lit(AssetVisibility.Hidden)), isLivePhotoMotionPart(eb)])),
+      )
       .$if(!options.force, (qb) =>
         qb
           // If there aren't any entries, metadata extraction hasn't run yet which is required for thumbnails

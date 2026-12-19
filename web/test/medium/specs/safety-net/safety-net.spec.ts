@@ -6,8 +6,6 @@ import type { MockNetwork } from '#test/medium/mocks/api.ts';
 import { AssetVisibility } from '@immich/sdk';
 import type { Page } from '@playwright/test';
 
-const safetyNetPath = '/safety-net';
-
 const safetyNetLink = (page: Page) => page.getByTestId('sidebar-parent').getByRole('link', { name: 'safety_net' });
 
 const viewAs = (data: MockData, api: MockNetwork) => {
@@ -45,7 +43,7 @@ test('safety net web: the tab shows only for an admin or an admin viewing as a u
   await page.goto(Route.photos());
   await expect(page.getByTestId('sidebar-parent').getByRole('link', { name: 'photos' })).toBeVisible();
   await expect(safetyNetLink(page)).toHaveCount(0);
-  await page.goto(safetyNetPath);
+  await page.goto(Route.safetyNet());
   await expect(page).toHaveURL(Route.photos());
 
   viewAs(data, api);
@@ -65,10 +63,10 @@ test("safety net web: the tab lists the viewed account's safety-net assets", asy
   await expect(app.timeline.thumbnail(safetyNet)).toHaveCount(0);
 
   await safetyNetLink(page).click();
-  await expect(page).toHaveURL(safetyNetPath);
+  await expect(page).toHaveURL(Route.safetyNet());
   await expect(app.timeline.thumbnail(safetyNet)).toBeVisible();
   await expect(app.timeline.thumbnail(shown)).toHaveCount(0);
 
   await app.timeline.thumbnail(safetyNet).click();
-  await expect(page).toHaveURL(`${safetyNetPath}/photos/${safetyNet.id}`);
+  await expect(page).toHaveURL(`${Route.safetyNet()}/photos/${safetyNet.id}`);
 });

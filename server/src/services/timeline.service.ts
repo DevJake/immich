@@ -41,18 +41,22 @@ export class TimelineService extends BaseService {
       }
     }
 
-    return { ...options, userIds };
+    return { ...options, visibility: options.safetyNet ? AssetVisibility.Hidden : options.visibility, userIds };
   }
 
   private async requireSafetyNetAccess(auth: AuthDto, dto: TimeBucketDto) {
-    if (auth.sharedLink || !(await this.isAdminOrAdminViewingAs(auth))) {
-      throw new ForbiddenException('Only an admin, or an admin viewing as a user, can see the safety net');
-    }
+    await this.requireHiddenAccess(auth);
 
     const isOnlyTheViewedUser =
       (!dto.userId || dto.userId === auth.user.id) && !dto.withPartners && !dto.albumId && !dto.personId && !dto.tagId;
     if (!isOnlyTheViewedUser) {
       throw new ForbiddenException("The safety net only shows the viewed account's own assets");
+    }
+  }
+
+  private async requireHiddenAccess(auth: AuthDto) {
+    if (auth.sharedLink || !(await this.isAdminOrAdminViewingAs(auth))) {
+      throw new ForbiddenException('Only an admin, or an admin viewing as a user, can see hidden assets');
     }
   }
 
@@ -69,7 +73,6 @@ export class TimelineService extends BaseService {
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
     if (dto.safetyNet) {
       await this.requireSafetyNetAccess(auth, dto);
-      dto.visibility = AssetVisibility.Hidden;
     }
 
     if (dto.visibility === AssetVisibility.Locked) {
@@ -94,6 +97,10 @@ export class TimelineService extends BaseService {
           'Only non-archived, non-trashed, non-favorited, non-locked assets can be requested for other users',
         );
       }
+    }
+
+    if (!dto.safetyNet && dto.visibility === AssetVisibility.Hidden) {
+      await this.requireHiddenAccess(auth);
     }
 
     if (dto.tagId) {

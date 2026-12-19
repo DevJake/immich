@@ -49,6 +49,7 @@ import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import type { AudioStreamInfo, VectorExtension, VideoFormat, VideoPacketInfo, VideoStreamInfo } from 'src/types.js';
 import { fromChecksum } from 'src/utils/request.js';
+import { isNotAnotherUsersSafetyNet } from 'src/utils/safety-net.js';
 
 export const getKyselyConfig = (connection: DatabaseConnectionParams): KyselyConfig => {
   return {
@@ -468,6 +469,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
         eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', options.viewingUserId!)]),
       ),
     )
+    .$if(!!options.viewingUserId, (qb) => qb.where(isNotAnotherUsersSafetyNet(options.viewingUserId!)))
     .$if(!!options.albumIds && options.albumIds.length > 0, (qb) => inAlbums(qb, options.albumIds!))
     .$if(!!options.tagIds && options.tagIds.length > 0, (qb) => hasTags(qb, options.tagIds!))
     .$if(options.tagIds === null, (qb) =>
@@ -873,6 +875,7 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
     .$if(!!options.withExif, (qb) => qb.select(selectReturnedExifInfo))
     .$if(scopeGlobally, (qb) => qb.where(ownership))
     .where(eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', scope.lockedOwnerId)]))
+    .where(isNotAnotherUsersSafetyNet(scope.lockedOwnerId))
     .$if(!!(options.withFaces || options.withPeople), (qb) =>
       qb.select(withFacesAndPeople({ viewingUserId: scope.viewingUserId! })),
     )
