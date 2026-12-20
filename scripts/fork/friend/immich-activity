@@ -5,6 +5,7 @@ import subprocess
 import sys
 import urllib.request
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 STATE_DIR = os.environ.get("IMMICH_ACTIVITY_STATE", "/var/lib/immich-activity")
 PG_CONTAINER = os.environ.get("IMMICH_PG_CONTAINER", "immich_postgres")
@@ -13,6 +14,10 @@ TOPIC = os.environ.get("IMMICH_ACTIVITY_TOPIC", "immich-friend-activity")
 DRY_RUN = os.environ.get("IMMICH_ACTIVITY_DRY_RUN") == "1"
 SNAPSHOT_FILE = os.environ.get("IMMICH_ACTIVITY_SNAPSHOT_FILE")
 UPLOAD_FAILURES_KEY = "fork-upload-failures"
+BACKUP_CHECK_INS_KEY = "fork-backup-check-ins"
+NOW = os.environ.get("IMMICH_ACTIVITY_NOW")
+STALL_AFTER = timedelta(hours=48)
+LOW_POWER_AFTER = timedelta(hours=24)
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -22,9 +27,10 @@ select json_build_object(
   'assets', (select coalesce(json_agg(json_build_array(
       a.id, a."ownerId", a."originalFileName", a.visibility, a."deletedAt" is not null)), '[]')
     from asset a where a.visibility <> 'hidden'),
-  'uploadFailures', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb))
+  'uploadFailures', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb)),
+  'backupCheckIns', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb))
 )
-""" % UPLOAD_FAILURES_KEY
+""" % (UPLOAD_FAILURES_KEY, BACKUP_CHECK_INS_KEY)
 
 
 def snapshot():
@@ -113,6 +119,64 @@ def upload_failure_alerts(old, new):
     return [(subject, body) for _, _, subject, body in sorted(alerts)]
 
 
+def parse_time(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def current_time():
+    return parse_time(NOW) if NOW else datetime.now(timezone.utc)
+
+
+def check_in_conditions(check_in, now):
+    conditions = []
+    if not check_in["backgroundRefreshAvailable"]:
+        conditions.append("background-refresh-off")
+    since = check_in.get("lowPowerModeSince")
+    if check_in["lowPowerMode"] and since and now - parse_time(since) >= LOW_POWER_AFTER:
+        conditions.append("low-power-mode")
+    if check_in["photoAccess"] != "full":
+        conditions.append(f"photo-access-{check_in['photoAccess']}")
+    return conditions
+
+
+def condition_sentence(account, condition, check_in):
+    if condition == "background-refresh-off":
+        return f"Immich: {account}'s phone has Background App Refresh off for Immich, so backups only run while the app is open."
+    if condition == "low-power-mode":
+        return (f"Immich: {account}'s phone has been in Low Power Mode since {check_in['lowPowerModeSince']},"
+                " which pauses background backups.")
+    if condition == "photo-access-limited":
+        return f"Immich: {account}'s phone only lets Immich see some photos, so new photos may not be backed up."
+    return f"Immich: {account}'s phone does not let Immich read photos, so nothing is backed up."
+
+
+def check_in_context(check_in):
+    return (f"last check-in {check_in['receivedAt']}, last upload {check_in['lastUploadAt'] or 'never'},"
+            f" {plural(check_in['waitingCount'], 'timeline item')} waiting, app {check_in['appVersion']}")
+
+
+def check_in_alerts(previous_state, new, now):
+    emails = {u["id"]: u["email"] for u in new["users"]}
+    state = {}
+    alerts = []
+    for owner, check_in in new.get("backupCheckIns", {}).items():
+        account = emails.get(owner, "unknown user").split("@")[0]
+        before = previous_state.get(owner, {})
+        stalled = now - parse_time(check_in["receivedAt"]) >= STALL_AFTER
+        conditions = check_in_conditions(check_in, now)
+        state[owner] = {"stalledAt": check_in["receivedAt"] if stalled else None, "conditions": conditions}
+        context = check_in_context(check_in)
+        if stalled and before.get("stalledAt") != check_in["receivedAt"]:
+            hours = int((now - parse_time(check_in["receivedAt"])).total_seconds() // 3600)
+            body = f"Immich: {account}'s phone has not checked in for {hours} hours.\n{context}"
+            alerts.append((account, 0, f"Immich backup stalled: {account}", body))
+        for condition in conditions:
+            if condition not in before.get("conditions", []):
+                body = f"{condition_sentence(account, condition, check_in)}\n{context}"
+                alerts.append((account, 1, f"Immich backup at risk: {account}", body))
+    return [(subject, body) for _, _, subject, body in sorted(alerts)], state
+
+
 def read_env():
     env = {}
     with open(ENV_FILE) as f:
@@ -146,11 +210,15 @@ def main():
             previous = json.load(f)
     except FileNotFoundError:
         previous = None
+    alerts, current["checkInAlerts"] = check_in_alerts(
+        (previous or {}).get("checkInAlerts", {}), current, current_time())
     if previous is not None:
         grouped = uploads_by_account(previous, current)
         if grouped:
             publish(title(grouped), render(grouped))
         for subject, body in upload_failure_alerts(previous, current):
+            publish(subject, body, priority="high", tags="immich-friend,warning")
+        for subject, body in alerts:
             publish(subject, body, priority="high", tags="immich-friend,warning")
     temporary = state_path + ".tmp"
     with open(temporary, "w") as f:

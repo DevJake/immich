@@ -1,4 +1,5 @@
 import BackgroundTasks
+import UIKit
 
 class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
 
@@ -49,6 +50,13 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
 
   func releaseForegroundBackup() throws {
     BackupOwnership.shared.releaseForeground()
+  }
+
+  func backupDeviceConditions() throws -> BackupDeviceConditions {
+    return BackupDeviceConditions(
+      backgroundRefreshAvailable: UIApplication.shared.backgroundRefreshStatus == .available,
+      lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+    )
   }
 
   private static var launchedInBackground = false

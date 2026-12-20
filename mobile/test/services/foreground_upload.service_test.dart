@@ -695,6 +695,27 @@ void main() {
     List<PrivateUploadFailureCounts> sentReports() =>
         verify(() => reportApi.report(captureAny(), '4.0.0')).captured.cast<PrivateUploadFailureCounts>();
 
+    test('check-in: only a finished timeline upload records the time of the last upload', () async {
+      var recorded = 0;
+      sut = ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        onTimelineUpload: () async => recorded += 1,
+      );
+      answerUploads((logContext) async => UploadResult.success(remoteAssetId: 'remote-$logContext'));
+
+      await sut.uploadCandidates('user', Completer(), useSequentialUpload: true);
+      expect(recorded, 1);
+
+      answerUploads((_) async => UploadResult.error(errorMessage: 'ClientException: Connection reset by peer'));
+      await sut.uploadCandidates('user', Completer(), useSequentialUpload: true);
+      expect(recorded, 1);
+    });
+
     for (final sequential in [false, true]) {
       test(
         'private failures: a foreground run reports failed private uploads once (sequential: $sequential)',

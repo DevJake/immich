@@ -18,6 +18,13 @@ class BackgroundWorkerSettings {
   const BackgroundWorkerSettings({required this.requiresCharging, required this.minimumDelaySeconds});
 }
 
+class BackupDeviceConditions {
+  final bool backgroundRefreshAvailable;
+  final bool lowPowerMode;
+
+  const BackupDeviceConditions({required this.backgroundRefreshAvailable, required this.lowPowerMode});
+}
+
 @HostApi()
 abstract class BackgroundWorkerFgHostApi {
   void enable();
@@ -39,6 +46,8 @@ abstract class BackgroundWorkerFgHostApi {
   bool claimForegroundBackup();
 
   void releaseForegroundBackup();
+
+  BackupDeviceConditions backupDeviceConditions();
 }
 
 @HostApi()

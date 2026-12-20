@@ -10,6 +10,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -62,6 +63,7 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     handedOffUploads: ref.watch(backgroundUploadServiceProvider).taskStatusStream,
     claimForegroundBackup: ref.watch(backgroundWorkerFgServiceProvider).claimForegroundBackup,
     releaseForegroundBackup: ref.watch(backgroundWorkerFgServiceProvider).releaseForegroundBackup,
+    checkIn: ref.watch(backupCheckInServiceProvider).checkIn,
   );
 });
 
@@ -74,6 +76,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     Stream<TaskStatusUpdate>? handedOffUploads,
     this._claimForegroundBackup,
     this._releaseForegroundBackup,
+    this._checkIn,
   }) : super(
          const BackupState(
            totalCount: 0,
@@ -96,6 +99,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
   final Future<bool> Function(String localAssetId) _isPrivateUpload;
   final Future<bool> Function()? _claimForegroundBackup;
   final Future<void> Function()? _releaseForegroundBackup;
+  final Future<void> Function(String userId)? _checkIn;
   StreamSubscription<TaskStatusUpdate>? _handedOffUploads;
   Timer? _ownershipRetry;
   Completer<void>? _cancelToken;
@@ -244,16 +248,20 @@ class BackupNotifier extends StateNotifier<BackupState> {
       unawaited(_backgroundUploadService.startHandOff(userId));
     }
 
-    return _foregroundUploadService.uploadCandidates(
-      userId,
-      cancelToken,
-      callbacks: UploadCallbacks(
-        onProgress: _handleForegroundBackupProgress,
-        onSuccess: _handleForegroundBackupSuccess,
-        onError: _handleForegroundBackupError,
-        onICloudProgress: _handleICloudProgress,
-      ),
-    );
+    try {
+      await _foregroundUploadService.uploadCandidates(
+        userId,
+        cancelToken,
+        callbacks: UploadCallbacks(
+          onProgress: _handleForegroundBackupProgress,
+          onSuccess: _handleForegroundBackupSuccess,
+          onError: _handleForegroundBackupError,
+          onICloudProgress: _handleICloudProgress,
+        ),
+      );
+    } finally {
+      unawaited(_checkIn?.call(userId));
+    }
   }
 
   void stopForegroundBackup({required String reason}) {

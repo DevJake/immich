@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/backup/backup_check_in.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
@@ -21,6 +22,7 @@ import 'package:immich_mobile/infrastructure/repositories/settings.repository.da
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
 import 'package:immich_mobile/platform/background_worker_lock_api.g.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/cancel.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
@@ -68,6 +70,11 @@ class BackgroundWorkerFgService {
   Future<bool> claimForegroundBackup() => _foregroundHostApi.claimForegroundBackup();
 
   Future<void> releaseForegroundBackup() => _foregroundHostApi.releaseForegroundBackup();
+
+  Future<BackupDeviceState> backupDeviceState() async {
+    final conditions = await _foregroundHostApi.backupDeviceConditions();
+    return (backgroundRefreshAvailable: conditions.backgroundRefreshAvailable, lowPowerMode: conditions.lowPowerMode);
+  }
 }
 
 class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
@@ -178,6 +185,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     } finally {
       sw.stop();
       _logger.info("iOS background upload completed in ${sw.elapsed.inSeconds}s");
+      await _checkIn();
       await _cleanup();
     }
   }
@@ -218,6 +226,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     } finally {
       sw.stop();
       _logger.info("$debugLabel completed in ${sw.elapsed.inSeconds}s");
+      await _checkIn();
       await _cleanup();
     }
   }
@@ -229,6 +238,24 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await _cleanup();
     } catch (error, stack) {
       dPrint(() => 'Failed to cleanup background worker: $error with stack: $stack');
+    }
+  }
+
+  static const checkInTimeout = Duration(seconds: 3);
+
+  Future<void> _checkIn() async {
+    final ref = _ref;
+    if (ref == null || _isCleanedUp || !_isBackupEnabled) {
+      return;
+    }
+    try {
+      final currentUser = ref.read(currentUserProvider);
+      if (currentUser == null) {
+        return;
+      }
+      await ref.read(backupCheckInServiceProvider).checkIn(currentUser.id).timeout(checkInTimeout);
+    } catch (error) {
+      _logger.warning("Could not check in after the background backup", error);
     }
   }
 

@@ -28,6 +28,7 @@ import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repo
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/upload_temp_file.repository.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -58,6 +59,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     freeSpace: ref.watch(backgroundWorkerFgServiceProvider).freeTempBytes,
     hasWiFi: () async => (await ref.read(connectivityApiProvider).getCapabilities()).isUnmetered,
     tempFiles: ref.watch(uploadTempFileRepositoryProvider),
+    onTimelineUpload: ref.watch(backupCheckInServiceProvider).recordTimelineUpload,
   );
 
   ref.onDispose(service.dispose);
@@ -119,6 +121,7 @@ class BackgroundUploadService {
     this._freeSpace,
     this._hasWiFi,
     UploadTempFileRepository? tempFiles,
+    this._onTimelineUpload,
   }) : _tempFiles = tempFiles ?? UploadTempFileRepository(),
        _claims = claims ?? UploadClaims(),
        _fileSize = fileSize ?? _fileLength {
@@ -141,6 +144,7 @@ class BackgroundUploadService {
   final Future<int> Function(String path) _fileSize;
   final Future<int?> Function()? _freeSpace;
   final Future<bool> Function()? _hasWiFi;
+  final Future<void> Function()? _onTimelineUpload;
   static const _enqueueChunkSize = 10;
   final Logger _logger = Logger('BackgroundUploadService');
 
@@ -655,6 +659,7 @@ class BackgroundUploadService {
       final metadata = _metadataOf(task);
       if (metadata != null && metadata.uploadVisibility.isVisible && !metadata.isLivePhotos) {
         _visibleProgress?.complete(metadata.localAssetId);
+        unawaited(_onTimelineUpload?.call());
       }
       unawaited(_stackEditedAsset(update));
     }

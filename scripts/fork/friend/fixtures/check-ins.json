@@ -1,0 +1,31 @@
+{
+  "users": [
+    {"id": "u-loui", "email": "loui@example.com"},
+    {"id": "u-jake", "email": "jake@example.com"},
+    {"id": "u-new", "email": "new@example.com"}
+  ],
+  "assets": [],
+  "uploadFailures": {},
+  "backupCheckIns": {
+    "u-loui": {
+      "receivedAt": "2026-12-20T10:00:00.000Z",
+      "lowPowerModeSince": null,
+      "appVersion": "4.0.0",
+      "lastUploadAt": "2026-12-20T09:55:00.000Z",
+      "waitingCount": 12,
+      "backgroundRefreshAvailable": true,
+      "lowPowerMode": false,
+      "photoAccess": "full"
+    },
+    "u-jake": {
+      "receivedAt": "2026-12-20T10:00:00.000Z",
+      "lowPowerModeSince": null,
+      "appVersion": "4.0.1",
+      "lastUploadAt": null,
+      "waitingCount": 0,
+      "backgroundRefreshAvailable": true,
+      "lowPowerMode": false,
+      "photoAccess": "full"
+    }
+  }
+}

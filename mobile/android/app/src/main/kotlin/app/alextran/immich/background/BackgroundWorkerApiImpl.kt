@@ -1,6 +1,7 @@
 package app.alextran.immich.background
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Log
@@ -68,6 +69,11 @@ class BackgroundWorkerApiImpl(context: Context) : BackgroundWorkerFgHostApi {
   }
 
   override fun releaseForegroundBackup() {}
+
+  override fun backupDeviceConditions(): BackupDeviceConditions {
+    val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+    return BackupDeviceConditions(backgroundRefreshAvailable = true, lowPowerMode = power.isPowerSaveMode)
+  }
 
   companion object {
     private const val BACKGROUND_WORKER_NAME = "immich/BackgroundWorkerV1"

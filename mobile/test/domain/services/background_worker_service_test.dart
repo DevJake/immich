@@ -12,12 +12,14 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/domain/services/backup_check_in.service.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/platform/background_worker_api.g.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
@@ -39,6 +41,8 @@ class MockSyncLinkedAlbumService extends Mock implements SyncLinkedAlbumService 
 
 class MockBackgroundWorkerBgHostApi extends Mock implements BackgroundWorkerBgHostApi {}
 
+class MockBackupCheckInService extends Mock implements BackupCheckInService {}
+
 void main() {
   late BackgroundWorkerBgService sut;
   late MockSyncStreamService mockRemoteSyncService;
@@ -46,6 +50,7 @@ void main() {
   late MockForegroundUploadService mockForegroundUploadService;
   late MockSyncLinkedAlbumService mockSyncLinkedAlbumService;
   late MockBackgroundWorkerBgHostApi mockBackgroundHostApi;
+  late MockBackupCheckInService mockCheckIns;
   late int albumSteps;
   late Drift db;
 
@@ -93,6 +98,8 @@ void main() {
     when(() => mockBackgroundUploadService.whenSettled()).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.taskStatusStream).thenAnswer((_) => const Stream.empty());
     albumSteps = 0;
+    mockCheckIns = MockBackupCheckInService();
+    when(() => mockCheckIns.checkIn(any())).thenAnswer((_) async {});
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
@@ -111,6 +118,7 @@ void main() {
         foregroundUploadServiceProvider.overrideWithValue(mockForegroundUploadService),
         backgroundUploadServiceProvider.overrideWithValue(mockBackgroundUploadService),
         syncLinkedAlbumServiceProvider.overrideWithValue(mockSyncLinkedAlbumService),
+        backupCheckInServiceProvider.overrideWithValue(mockCheckIns),
       ],
     );
   });
@@ -141,6 +149,14 @@ void main() {
 
       verify(() => mockRemoteSyncService.sync()).called(2);
       expect(albumSteps, 1);
+    });
+
+    test('check-in: an Android background run checks in when it ends', () async {
+      stubUploads((_) async {});
+
+      await sut.onAndroidUpload(20);
+
+      verify(() => mockCheckIns.checkIn(UserStub.admin.id)).called(1);
     });
 
     test('adds earlier uploads to their albums when nothing was uploaded', () async {
@@ -280,6 +296,19 @@ void main() {
 
       remoteSync.complete(true);
       await upload;
+    });
+
+    test('check-in: an iOS background run checks in when it ends, not before', () async {
+      final remoteSync = Completer<bool>();
+      when(() => mockRemoteSyncService.sync()).thenAnswer((_) => remoteSync.future);
+
+      final upload = sut.onIosUpload(true, 20);
+      await pumpEventQueue();
+      verifyNever(() => mockCheckIns.checkIn(any()));
+
+      remoteSync.complete(true);
+      await upload;
+      verify(() => mockCheckIns.checkIn(UserStub.admin.id)).called(1);
     });
 
     test('adds earlier uploads to their albums after the remote sync', () async {

@@ -1391,6 +1391,36 @@ void main() {
       expect(enqueued.map((task) => task.taskId), ['net']);
     });
 
+    test('check-in: only a finished timeline URLSession upload records the time of the last upload', () async {
+      var recorded = 0;
+      runSut.dispose();
+      runSut = BackgroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockLocalAssetRepository,
+        mockBackupRepository,
+        mockAssetMediaRepository,
+        mockAssetService,
+        claims: claims,
+        onTimelineUpload: () async => recorded += 1,
+      );
+      onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
+      final locked = await queuedTask('locked', UploadVisibility.locked);
+      final net = await queuedTask('net', UploadVisibility.safetyNet);
+      final timeline = await queuedTask('t0', UploadVisibility.timeline);
+      final failed = await queuedTask('t1', UploadVisibility.timeline);
+
+      onStatus(TaskStatusUpdate(locked, TaskStatus.complete));
+      onStatus(TaskStatusUpdate(net, TaskStatus.complete));
+      onStatus(TaskStatusUpdate(failed, TaskStatus.failed));
+      await settle();
+      expect(recorded, 0);
+
+      onStatus(TaskStatusUpdate(timeline, TaskStatus.complete));
+      await settle();
+      expect(recorded, 1);
+    });
+
     test('progress: reports finished timeline uploads, never queued, locked or safety-net ones', () async {
       when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
         (_) async => [

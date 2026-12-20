@@ -20,6 +20,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -53,6 +54,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
+    onTimelineUpload: ref.watch(backupCheckInServiceProvider).recordTimelineUpload,
   );
 });
 
@@ -68,6 +70,7 @@ class ForegroundUploadService {
     this._deviceAssetFiles,
     this._failureReports,
     this._claims,
+    this._onTimelineUpload,
   });
 
   final UploadRepository _uploadRepository;
@@ -80,6 +83,7 @@ class ForegroundUploadService {
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
   final UploadClaims? _claims;
+  final Future<void> Function()? _onTimelineUpload;
   final Logger _logger = Logger('ForegroundUploadService');
 
   bool shouldAbortUpload = false;
@@ -142,7 +146,7 @@ class ForegroundUploadService {
     PrivateUploadFailures failures,
   ) {
     if (uploadVisibility == UploadVisibility.timeline) {
-      return callbacks;
+      return _recordingTimelineUploads(callbacks);
     }
     final t = StaticTranslations.instance;
     final assetNotFoundMessages = {
@@ -166,6 +170,22 @@ class ForegroundUploadService {
           failures.add(localId, uploadVisibility, reason);
         }
         callbacks.onError?.call(localId, errorMessage);
+      },
+    );
+  }
+
+  UploadCallbacks _recordingTimelineUploads(UploadCallbacks callbacks) {
+    final onTimelineUpload = _onTimelineUpload;
+    if (onTimelineUpload == null) {
+      return callbacks;
+    }
+    return UploadCallbacks(
+      onProgress: callbacks.onProgress,
+      onICloudProgress: callbacks.onICloudProgress,
+      onError: callbacks.onError,
+      onSuccess: (localId, remoteId) {
+        unawaited(onTimelineUpload());
+        callbacks.onSuccess?.call(localId, remoteId);
       },
     );
   }

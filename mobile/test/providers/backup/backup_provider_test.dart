@@ -57,6 +57,31 @@ void main() {
     return onSuccess!;
   }
 
+  test('check-in: a foreground backup run checks in when it ends, even when it fails', () async {
+    final checkedIn = <String>[];
+    notifier.dispose();
+    notifier = BackupNotifier(
+      foregroundUploadService,
+      backgroundUploadService,
+      UploadSpeedManager(),
+      isPrivateUpload: (_) => SynchronousFuture(false),
+      checkIn: (userId) async => checkedIn.add(userId),
+    );
+    mockCounts(total: 1, remainder: 1);
+    final upload = Completer<void>();
+    when(
+      () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
+    ).thenAnswer((_) => upload.future);
+
+    final run = notifier.startForegroundBackup('user-1');
+    await pumpEventQueue();
+    expect(checkedIn, isEmpty);
+
+    upload.completeError(Exception('server down'));
+    await expectLater(run, throwsException);
+    expect(checkedIn, ['user-1']);
+  });
+
   group('foreground backup counts', () {
     test('successes move one asset from remainder to backup', () async {
       mockCounts(total: 25, remainder: 25);

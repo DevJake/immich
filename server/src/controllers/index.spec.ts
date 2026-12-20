@@ -12,6 +12,7 @@ const UNAUTHENTICATED_ADMIN_ROUTES = new Set([
 
 /** Admin-only routes that live outside `admin/`, i.e. `@Authenticated({ admin: true })` */
 const ADMIN_ROUTES = new Set([
+  'GET fork/backup-check-ins',
   'DELETE libraries/:id',
   'DELETE queues/:name/jobs',
   'DELETE server/license',

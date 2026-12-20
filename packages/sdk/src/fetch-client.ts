@@ -1912,6 +1912,38 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type BackupCheckInResponseDto = {
+    /** App version that checked in */
+    appVersion: string;
+    /** Whether the phone lets the app run in the background */
+    backgroundRefreshAvailable: boolean;
+    /** When the phone last uploaded a timeline item, if ever */
+    lastUploadAt: string | null;
+    /** Whether Low Power Mode is on */
+    lowPowerMode: boolean;
+    /** Since when Low Power Mode has been reported on without a break */
+    lowPowerModeSince: string | null;
+    photoAccess: BackupPhotoAccess;
+    /** When the server received the check-in */
+    receivedAt: string;
+    /** User who checked in */
+    userId: string;
+    /** Timeline items still waiting to upload */
+    waitingCount: number;
+};
+export type BackupCheckInDto = {
+    /** App version that checked in */
+    appVersion: string;
+    /** Whether the phone lets the app run in the background */
+    backgroundRefreshAvailable: boolean;
+    /** When the phone last uploaded a timeline item, if ever */
+    lastUploadAt: string | null;
+    /** Whether Low Power Mode is on */
+    lowPowerMode: boolean;
+    photoAccess: BackupPhotoAccess;
+    /** Timeline items still waiting to upload */
+    waitingCount: number;
+};
 export type UploadFailureReportDto = {
     /** App version that made the report */
     appVersion: string;
@@ -5951,6 +5983,29 @@ export function reassignFacesById({ id, faceDto }: {
     })));
 }
 /**
+ * List backup check-ins
+ */
+export function getBackupCheckIns(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: BackupCheckInResponseDto[];
+    }>("/fork/backup-check-ins", {
+        ...opts
+    }));
+}
+/**
+ * Check in after a backup run
+ */
+export function checkInBackup({ backupCheckInDto }: {
+    backupCheckInDto: BackupCheckInDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/fork/backup-check-ins", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: backupCheckInDto
+    })));
+}
+/**
  * Report private upload failures
  */
 export function reportUploadFailures({ uploadFailureReportDto }: {
@@ -9080,6 +9135,11 @@ export enum SourceType {
     MachineLearning = "machine-learning",
     Exif = "exif",
     Manual = "manual"
+}
+export enum BackupPhotoAccess {
+    Full = "full",
+    Limited = "limited",
+    Denied = "denied"
 }
 export enum ManualJobName {
     PersonCleanup = "person-cleanup",
