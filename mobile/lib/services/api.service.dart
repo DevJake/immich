@@ -121,15 +121,15 @@ class ApiService {
       url = normalizeServerUrl(wellKnownEndpoint);
     }
 
-    if (!await _isEndpointAvailable(url)) {
+    final verifiedEndpoint = await _findAvailableEndpoint(url);
+    if (verifiedEndpoint == null) {
       throw ApiException(503, "Server is not reachable");
     }
 
-    // Otherwise, assume the URL provided is the api endpoint
-    return url;
+    return wellKnownEndpoint.isNotEmpty ? url : verifiedEndpoint;
   }
 
-  Future<bool> _isEndpointAvailable(String serverUrl) async {
+  Future<String?> _findAvailableEndpoint(String serverUrl) async {
     final endpoint = serverUrl.endsWith('/api') ? serverUrl : '$serverUrl/api';
 
     // Probe with a throwaway client so the shared client keeps pointing at the active endpoint
@@ -138,14 +138,14 @@ class ApiService {
     try {
       await ServerApi(probeClient).pingServer().timeout(const Duration(seconds: 5));
     } on TimeoutException catch (_) {
-      return false;
+      return null;
     } on SocketException catch (_) {
-      return false;
+      return null;
     } catch (error, stackTrace) {
       _log.severe("Error while checking server availability", error, stackTrace);
-      return false;
+      return null;
     }
-    return true;
+    return endpoint;
   }
 
   Future<String> _getWellKnownEndpoint(String baseUrl) async {
