@@ -11,12 +11,9 @@ import 'package:permission_handler/permission_handler.dart';
 class NotificationPermissionNotifier extends StateNotifier<PermissionStatus> {
   NotificationPermissionNotifier()
     : super(Platform.isAndroid ? PermissionStatus.granted : PermissionStatus.restricted) {
-    // Sets the initial state
     unawaited(getNotificationPermission().then((p) => state = p));
   }
 
-  /// Requests the notification permission
-  /// Note: In Android, this is always granted
   Future<PermissionStatus> requestNotificationPermission() async {
     final permission = await Permission.notification.request();
     state = permission;

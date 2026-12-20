@@ -54,7 +54,7 @@ class DownloadStatusFloatingButton extends ConsumerWidget {
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         backgroundColor: Colors.transparent,
-                        value: null, // Indeterminate progress
+                        value: null,
                       ),
                     ),
                 ],

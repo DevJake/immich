@@ -71,7 +71,7 @@ void main() {
   Future<void> respondToDialog(WidgetTester tester, {required bool confirm}) async {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(ConfirmDialog), findsOneWidget);
-    await tester.tap(find.byType(TextButton).at(confirm ? 1 : 0)); // [cancel, ok]
+    await tester.tap(find.byType(TextButton).at(confirm ? 1 : 0));
     await tester.pumpAndSettle();
   }
 
@@ -293,11 +293,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text(StaticTranslations.instance.move_to_device_trash), findsOneWidget);
-        await tester.tap(find.byType(TextButton).at(1)); // confirm
+        await tester.tap(find.byType(TextButton).at(1));
         await tester.pumpAndSettle();
 
         verify(() => cleanupService.deleteLocalAssets([asset.id])).called(1);
-        // Has to be cleared inside the body; the framework asserts on it before tearDown runs.
         debugDefaultTargetPlatformOverride = null;
       });
 

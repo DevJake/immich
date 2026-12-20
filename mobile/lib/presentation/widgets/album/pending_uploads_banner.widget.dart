@@ -9,9 +9,6 @@ import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart'
 import 'package:immich_mobile/providers/album/pending_album_uploads.provider.dart';
 import 'package:immich_mobile/providers/backup/asset_upload_progress.provider.dart';
 
-/// Pinned banner sliver that surfaces in-flight album uploads directly under
-/// the album app bar. Renders nothing while the queue is empty. Tapping the
-/// banner opens a bottom sheet with per-asset progress.
 class PendingUploadsBanner extends ConsumerWidget {
   static const double _height = 52;
 
@@ -157,7 +154,6 @@ class _PendingUploadsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pending = ref.watch(pendingAlbumUploadsProvider(albumId));
 
-    // Auto-dismiss when the queue empties.
     if (pending.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (Navigator.of(context).canPop()) {

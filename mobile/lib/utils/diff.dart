@@ -2,9 +2,6 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 
-/// Efficiently compares two sorted lists in O(n), calling the given callback
-/// for each item.
-/// Return `true` if there are any differences found, else `false`
 Future<bool> diffSortedLists<T>(
   List<T> la,
   List<T> lb, {
@@ -40,9 +37,6 @@ Future<bool> diffSortedLists<T>(
   return diff;
 }
 
-/// Efficiently compares two sorted lists in O(n), calling the given callback
-/// for each item.
-/// Return `true` if there are any differences found, else `false`
 bool diffSortedListsSync<T>(
   List<T> la,
   List<T> lb, {

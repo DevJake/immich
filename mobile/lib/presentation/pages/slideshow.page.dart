@@ -43,7 +43,6 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
   late final AnimationController _fade;
   late final Animation<double> _fadeOut;
 
-  /// While non-null, a frozen copy of this slide is fading out over the live page.
   int? _fadingSlideIndex;
 
   bool _showAppBar = false;
@@ -97,7 +96,6 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
     ref.listenManual(appConfigProvider.select((s) => s.slideshow), (previous, next) {
       _slideshow.slideDuration = Duration(seconds: next.duration);
 
-      // A new direction or repeat change can cause a different next slide
       _slideshow.recalculateNextIndex();
     });
 
@@ -137,18 +135,14 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
     };
 
     if (next < 0 || next >= widget.timeline.totalAssets) {
-      // Out of bounds
       if (!_config.repeat) {
-        // Don't wrap. End of slideshow
         return null;
       }
 
-      // Do wrap
       next = _config.direction == SlideshowDirection.forward ? 0 : widget.timeline.totalAssets - 1;
     }
 
     if (!widget.timeline.hasRange(next, 1)) {
-      // Async preload this index. We don't want to wait on it, just get it started so the asset is more likely to be ready in time
       unawaited(widget.timeline.preloadAssets(next));
     }
 
@@ -184,7 +178,6 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
   void onShowSlide(int index, int prevIndex) {
     unawaited(() async {
       if (index == prevIndex) {
-        // Showing the same slide again. Don't need to animate
         if (isVideoCompleted(index)) {
           unawaited(_videoNotifier(index)?.restart());
         }
@@ -195,18 +188,15 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
       }
 
       if (!widget.timeline.hasRange(index, 1)) {
-        // If it wasn't already loaded by [nextIndexAfter], make sure we have the new asset synchronously
         await widget.timeline.preloadAssets(index);
       }
 
       if (!mounted || _slideshow.currentIndex != prevIndex) {
-        // User triggered another slide while we waited on preload
         return;
       }
 
       _pageController.jumpToPage(index);
 
-      // didCompleteShowSlide will be called by onPageChanged, so we don't need to call it in any of these branches
       if (_disableAnimations) {
         return;
       }
@@ -233,7 +223,6 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
     });
   }
 
-  /// Zoom for the current Ken Burns cycle, moving from 0 -> 1, or 1 -> 0
   Animation<double> get _zoom {
     if (_disableAnimations) {
       return const AlwaysStoppedAnimation(0.0);
@@ -261,7 +250,6 @@ class _SlideshowPageState extends ConsumerState<SlideshowPage>
     );
   }
 
-  /// The outgoing slide, frozen in its last position
   Widget _buildFadingSlide(int index, SlideshowLook look) {
     final asset = _assetAt(index);
     if (asset == null) {

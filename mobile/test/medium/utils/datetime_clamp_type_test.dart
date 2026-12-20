@@ -32,7 +32,6 @@ void main() {
   });
 
   test('clamps a date after year 9999 to the ceiling', () async {
-    // the reporter's date from #28524
     expect(await storedCreatedAt(DateTime.utc(144769, 11, 18, 12, 38, 32)), DateTime.utc(9999, 12, 31));
   });
 

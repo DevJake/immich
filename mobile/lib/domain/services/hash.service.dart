@@ -30,8 +30,6 @@ class HashService {
     this._cancellation,
     int? batchSize,
   }) : _batchSize = batchSize ?? kBatchHashFileLimit {
-    // Stop the in-flight native hash call promptly on cancellation; the loops
-    // below also observe [isCancelled] to bail between batches.
     unawaited(_cancellation?.future.then((_) => _nativeSyncApi.cancelHashing().onError(_log.warning)));
   }
 
@@ -41,12 +39,10 @@ class HashService {
     _log.info("Starting hashing of assets");
     final Stopwatch stopwatch = Stopwatch()..start();
     try {
-      // Migrate hashes from cloud ID to local ID so we don't have to re-hash them
       await _localAssetRepository.reconcileHashesFromCloudId();
 
       await _hashHiddenAssets();
 
-      // Sorted by backupSelection followed by isCloud
       final localAlbums = await _localAlbumRepository.getBackupAlbums();
 
       for (final album in localAlbums) {
@@ -107,9 +103,6 @@ class HashService {
     }
   }
 
-  /// Processes a list of [LocalAsset]s, storing their hash and updating the assets in the DB
-  /// with hash for those that were successfully hashed. Hashes are looked up in a table
-  /// [LocalAssetHashEntity] by local id. Only missing entries are newly hashed and added to the DB.
   Future<void> _hashAssets(LocalAlbum album, List<LocalAsset> assetsToHash, {bool isTrashed = false}) async {
     final toHash = <String, LocalAsset>{};
 
@@ -129,7 +122,6 @@ class HashService {
     await _processBatch(album, toHash, isTrashed);
   }
 
-  /// Processes a batch of assets.
   Future<void> _processBatch(LocalAlbum album, Map<String, LocalAsset> toHash, bool isTrashed) async {
     if (toHash.isEmpty) {
       return;

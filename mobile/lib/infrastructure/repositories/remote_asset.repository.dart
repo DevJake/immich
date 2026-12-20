@@ -215,7 +215,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
         }
       });
 
-      // TODO: delete this after adding foreign key on stackId
       await _db.batch((batch) {
         for (final stackId in stackIds) {
           batch.update(

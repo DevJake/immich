@@ -2,8 +2,6 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// MARK: Widget Configuration
-
 struct MemoryConfigurationAppIntent: WidgetConfigurationIntent {
   static var title: LocalizedStringResource { "Memories" }
   static var description: IntentDescription {
@@ -14,12 +12,9 @@ struct MemoryConfigurationAppIntent: WidgetConfigurationIntent {
   var forceFullColor: Bool
 }
 
-// MARK: Provider
-
 struct ImmichMemoryProvider: AppIntentTimelineProvider {
   func getYearDifferenceSubtitle(assetYear: Int) -> String {
     let currentYear = Calendar.current.component(.year, from: Date.now)
-    // construct a "X years ago" subtitle
     let yearDifference = currentYear - assetYear
 
     return "\(yearDifference) year\(yearDifference == 1 ? "" : "s") ago"
@@ -58,7 +53,6 @@ struct ImmichMemoryProvider: AppIntentTimelineProvider {
       }
     }
 
-    // fallback to random image
     guard
       let randomImage = try? await api.fetchSearchResults().first,
       let imageEntry = try? await ImageEntry.build(
@@ -127,11 +121,7 @@ struct ImmichMemoryProvider: AppIntentTimelineProvider {
       return ImageEntry.handleError(for: cacheKey)
     }
 
-    // If we didn't add any memory images (some failure occurred or no images in memory),
-    // default to 12 hours of random photos
     if entries.count == 0 {
-      // this must be a do/catch since we need to
-      // distinguish between a network fail and an empty search
       do {
         let search = try await generateRandomEntries(
           api: api,
@@ -140,7 +130,6 @@ struct ImmichMemoryProvider: AppIntentTimelineProvider {
           forceFullColor: configuration.forceFullColor
         )
 
-        // Load or save a cached asset for when network conditions are bad
         if search.count == 0 {
           return ImageEntry.handleError(for: cacheKey, error: .noAssetsAvailable)
         }
@@ -151,7 +140,6 @@ struct ImmichMemoryProvider: AppIntentTimelineProvider {
       }
     }
 
-    // cache the last image
     try? entries.last!.cache(for: cacheKey)
 
     return Timeline(entries: entries, policy: .atEnd)
@@ -170,10 +158,8 @@ struct ImmichMemoryWidget: Widget {
       ImmichWidgetView(entry: entry)
         .containerBackground(.regularMaterial, for: .widget)
     }
-    // allow image to take up entire widget
     .contentMarginsDisabled()
 
-    // widget picker info
     .configurationDisplayName("Memories")
     .description("See memories from Immich.")
   }

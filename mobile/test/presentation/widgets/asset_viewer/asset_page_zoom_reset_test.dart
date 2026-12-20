@@ -16,7 +16,6 @@ import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import '../../../fixtures/asset.stub.dart';
 import '../../../unit/presentation/presentation_context.dart';
 
-/// Timeline displaying a single asset that we can swap
 class _SwappableTimelineService extends TimelineService {
   BaseAsset asset;
   _SwappableTimelineService(this.asset)
@@ -88,7 +87,6 @@ void main() {
 
     expect(container.read(assetViewerProvider).isZoomed, isTrue);
 
-    // Swap the asset, simulating a delete
     timeline.asset = LocalAssetStub.image2;
     EventStream.shared.emit(const TimelineReloadEvent());
 

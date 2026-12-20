@@ -11,7 +11,6 @@ import java.nio.ByteOrder
 fun readOrientation(input: InputStream): Int =
   ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
 
-// Reads the EXIF orientation (TIFF tag 0x0112) from a raw file's IFD0.
 fun readRawOrientation(buffer: ByteBuffer, len: Int): Int {
   try {
     if (len < 8) return ExifInterface.ORIENTATION_NORMAL
@@ -27,7 +26,6 @@ fun readRawOrientation(buffer: ByteBuffer, len: Int): Int {
     val start = ifd0.toInt()
     val entries = buffer.getShort(start).toInt() and 0xFFFF
     if (entries <= 0 || entries > 512) return ExifInterface.ORIENTATION_NORMAL
-    // Each IFD entry is 12 bytes: tag(2) type(2) count(4) value(4); orientation is a SHORT in value.
     for (i in 0 until entries) {
       val p = start + 2 + i * 12
       if (p + 12 > len) return ExifInterface.ORIENTATION_NORMAL
@@ -49,7 +47,6 @@ fun Bitmap.toArgb8888(): Bitmap {
   return converted ?: throw IOException("could not convert bitmap to ARGB_8888")
 }
 
-// Force ARGB_8888 first: the native rotate needs a lockable 8888 buffer and allocates w*h*4.
 fun rotateToNativeBuffer(bitmap: Bitmap, orientation: Int): Map<String, Long> {
   val src = bitmap.toArgb8888()
   try {

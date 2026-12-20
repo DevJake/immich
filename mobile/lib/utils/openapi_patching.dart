@@ -102,7 +102,6 @@ void upgradeDto(dynamic value, String targetType) {
 }
 
 void addDefault(dynamic value, String keys, dynamic defaultValue) {
-  // Loop through the keys and assign the default value if the key is not present
   final List<String> keyList = keys.split('.');
   dynamic current = value;
 

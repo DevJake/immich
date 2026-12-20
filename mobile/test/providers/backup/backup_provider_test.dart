@@ -44,7 +44,6 @@ void main() {
     ).thenAnswer((_) async => (total: total, remainder: remainder, processing: processing));
   }
 
-  // Drives a backup run so we can grab the onSuccess callback the notifier wires up.
   Future<void Function(String, String)> startAndCaptureOnSuccess() async {
     void Function(String, String)? onSuccess;
     when(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks'))).thenAnswer((
@@ -71,10 +70,6 @@ void main() {
     });
 
     test('a duplicate success after pause and resume cannot go below zero', () async {
-      // #26215: app pauses mid-backup, sync has not recorded the upload yet, so the
-      // resumed run re-uploads the same asset and the server answers 200 duplicate.
-      // The start of each run re-baselines the counters from the DB, so the duplicate
-      // success is counted against a baseline that includes the asset again.
       mockCounts(total: 1, remainder: 1);
 
       final firstRun = await startAndCaptureOnSuccess();

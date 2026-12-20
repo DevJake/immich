@@ -3,8 +3,6 @@ import 'package:immich_mobile/services/api.service.dart';
 import 'package:logging/logging.dart';
 import 'package:openapi/api.dart';
 
-// Redirect URL = app.immich:///oauth-callback
-
 class OAuthService {
   final ApiService _apiService;
   final callbackUrlScheme = 'app.immich';
@@ -12,7 +10,6 @@ class OAuthService {
   OAuthService(this._apiService);
 
   Future<String?> getOAuthServerUrl(String serverUrl, String state, String codeChallenge) async {
-    // Resolve API server endpoint from user provided serverUrl
     await _apiService.resolveAndSetEndpoint(serverUrl);
     final redirectUri = '$callbackUrlScheme:///oauth-callback';
     log.info("Starting OAuth flow with redirect URI: $redirectUri");

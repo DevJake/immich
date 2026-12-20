@@ -7,7 +7,6 @@ abstract final class DynamicTheme {
   const DynamicTheme._();
 
   static ImmichTheme? _theme;
-  // Method to fetch dynamic system colors
   static Future<void> fetchSystemPalette() async {
     try {
       final corePalette = await DynamicColorPlugin.getCorePalette();
@@ -15,8 +14,6 @@ abstract final class DynamicTheme {
         final primaryColor = corePalette.toColorScheme().primary;
         dPrint(() => 'dynamic_color: Core palette detected.');
 
-        // Some palettes do not generate surface container colors accurately,
-        // so we regenerate all colors using the primary color
         _theme = ImmichTheme(
           light: ColorScheme.fromSeed(
             seedColor: primaryColor,

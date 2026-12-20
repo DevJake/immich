@@ -32,24 +32,14 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
   ListenableWorker(context, params), BackgroundWorkerBgHostApi {
   private val ctx: Context = context.applicationContext
 
-  /// The Flutter loader that loads the native Flutter library and resources.
-  /// This must be initialized before starting the Flutter engine.
   private var loader: FlutterLoader = FlutterInjector.instance().flutterLoader()
 
-  /// The Flutter engine created specifically for background execution.
-  /// This is a separate instance from the main Flutter engine that handles the UI.
-  /// It operates in its own isolate and doesn't share memory with the main engine.
-  /// Must be properly started, registered, and torn down during background execution.
   private var engine: FlutterEngine? = null
 
-  // Used to call methods on the flutter side
   private var flutterApi: BackgroundWorkerFlutterApi? = null
 
-  /// Result returned when the background task completes. This is used to signal
-  /// to the WorkManager that the task has finished, either successfully or with failure.
   private val completionHandler: SettableFuture<Result> = SettableFuture.create()
 
-  /// Flag to track whether the background task has completed to prevent duplicate completions
   private var isComplete = false
 
   private val notificationManager =
@@ -99,7 +89,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
         engine = FlutterEngine(ctx)
         FlutterEngineCache.getInstance().put(BackgroundWorkerApiImpl.ENGINE_CACHE_KEY, engine!!)
 
-        // Register custom plugins
         MainActivity.registerPlugins(ctx, engine!!)
         flutterApi =
           BackgroundWorkerFlutterApi(binaryMessenger = engine!!.dartExecutor.binaryMessenger)
@@ -124,16 +113,10 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     }
   }
 
-  /**
-   * Called by the Flutter side when it has finished initialization and is ready to receive commands.
-   * Routes the appropriate task type (refresh or processing) to the corresponding Flutter method.
-   * This method acts as a bridge between the native Android background task system and Flutter.
-   */
   override fun onInitialized() {
     flutterApi?.onAndroidUpload(maxMinutesArg = 20) { handleHostResult(it) }
   }
 
-  // TODO: Move this to a separate NotificationManager class
   private fun showNotification(title: String, content: String) {
     val notification = NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
       .setSmallIcon(R.drawable.notification_icon)
@@ -187,11 +170,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     }, 5000)
   }
 
-  /**
-   * Called when the system has to stop this worker because constraints are
-   * no longer met or the system needs resources for more important tasks
-   * This is also called when the worker has been explicitly cancelled or replaced
-   */
   override fun onStopped() {
     Log.d(TAG, "About to stop BackupWorker")
     close()
@@ -204,7 +182,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
 
     result.fold(
       onSuccess = { needsRetry ->
-        // The connected worker cannot enqueue itself while it is running, so it retries in place
         if (needsRetry && !tags.contains(BackgroundWorkerApiImpl.RETRY_TAG)) {
           BackgroundWorkerApiImpl.enqueueBackgroundWorkerWhenConnected(ctx)
           complete(Result.success())
@@ -216,14 +193,6 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     )
   }
 
-  /**
-   * Cleans up resources by destroying the Flutter engine context and invokes the completion handler.
-   * This method ensures that the background task is marked as complete, releases the Flutter engine,
-   * and notifies the caller of the task's success or failure. This is the final step in the
-   * background task lifecycle and should only be called once per task instance.
-   *
-   * - Parameter success: Indicates whether the background task completed successfully
-   */
   private fun complete(success: Result) {
     Log.d(TAG, "About to complete BackupWorker with result: $success")
     isComplete = true
@@ -240,26 +209,17 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     completionHandler.set(success)
   }
 
-  /**
-   * Returns `true` if the app is ignoring battery optimizations
-   */
   private fun isIgnoringBatteryOptimizations(): Boolean {
     val powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
     return powerManager.isIgnoringBatteryOptimizations(ctx.packageName)
   }
 
-  /**
-   *  Calls to setForegroundAsync() that do not complete before completion of a ListenableWorker will signal an IllegalStateException
-   * https://android-review.googlesource.com/c/platform/frameworks/support/+/1262743
-   * Wait for a short period of time for the foreground promotion to complete before completing the worker
-   */
   private fun waitForForegroundPromotion() {
     val foregroundFuture = this.foregroundFuture
     if (foregroundFuture != null && !foregroundFuture.isCancelled && !foregroundFuture.isDone) {
       try {
         foregroundFuture.get(500, TimeUnit.MILLISECONDS)
       } catch (e: Exception) {
-        // ignored, there is nothing to be done
       }
     }
   }

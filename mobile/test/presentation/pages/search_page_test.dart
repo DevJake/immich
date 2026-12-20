@@ -5,7 +5,6 @@ import 'package:immich_mobile/providers/server_info.provider.dart';
 
 import '../../unit/presentation/presentation_context.dart';
 
-/// Server info whose features arrive after the page is built, like on a slow or late connection
 class DelayedServerInfoNotifier extends ServerInfoNotifier {
   DelayedServerInfoNotifier(super.serverInfoService);
 

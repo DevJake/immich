@@ -17,7 +17,6 @@ class FolderService {
   Future<RootFolder> getFolderStructure(SortOrder order) async {
     final paths = await _folderApiRepository.getAllUniquePaths();
 
-    // Create folder structure
     final Map<String, List<RecursiveFolder>> folderMap = {};
 
     for (String fullPath in paths) {
@@ -25,7 +24,6 @@ class FolderService {
         continue;
       }
 
-      // Ensure the path starts with a slash
       if (!fullPath.startsWith('/')) {
         fullPath = '/$fullPath';
       }
@@ -46,7 +44,6 @@ class FolderService {
           folderMap[parentPath]!.add(
             RecursiveFolder(path: parentPath == '_root_' ? '' : parentPath, name: segments[i], subfolders: []),
           );
-          // Sort folders based on order parameter
           folderMap[parentPath]!.sort(
             (a, b) => order == SortOrder.desc ? b.name.compareTo(a.name) : a.name.compareTo(b.name),
           );
@@ -59,7 +56,6 @@ class FolderService {
 
       if (folderMap.containsKey(fullPath)) {
         folder.subfolders.addAll(folderMap[fullPath]!);
-        // Sort subfolders based on order parameter
         folder.subfolders.sort((a, b) => order == SortOrder.desc ? b.name.compareTo(a.name) : a.name.compareTo(b.name));
         for (var subfolder in folder.subfolders) {
           attachSubfolders(subfolder);
@@ -68,7 +64,6 @@ class FolderService {
     }
 
     final List<RecursiveFolder> rootSubfolders = folderMap['_root_'] ?? [];
-    // Sort root subfolders based on order parameter
     rootSubfolders.sort((a, b) => order == SortOrder.desc ? b.name.compareTo(a.name) : a.name.compareTo(b.name));
 
     for (var folder in rootSubfolders) {

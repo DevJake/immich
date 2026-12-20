@@ -32,7 +32,6 @@ class EntityCountTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Icon and Label
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -46,7 +45,6 @@ class EntityCountTile extends StatelessWidget {
               ),
             ],
           ),
-          // Number
           const Spacer(),
           Padding(
             padding: const EdgeInsets.only(top: 8.0),

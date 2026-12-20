@@ -11,7 +11,6 @@ data class DropdownItem (
   val id: String,
 )
 
-// Creating a composable to display a drop down menu
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Dropdown(items: List<DropdownItem>,

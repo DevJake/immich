@@ -45,7 +45,6 @@ class ServerInfoNotifier extends StateNotifier<ServerInfo> {
     try {
       final serverVersion = await _serverInfoService.getServerVersion();
 
-      // using isClientOutOfDate since that will show to users regardless of if they are an admin
       if (serverVersion == null) {
         state = state.copyWith(versionStatus: VersionStatus.error);
         return;
@@ -79,7 +78,6 @@ class ServerInfoNotifier extends StateNotifier<ServerInfo> {
   }
 
   void handleReleaseInfo(ServerVersion serverVersion, ServerVersion? latestVersion) {
-    // Update local server version
     unawaited(_checkServerVersionMismatch(serverVersion, latestVersion: latestVersion));
   }
 

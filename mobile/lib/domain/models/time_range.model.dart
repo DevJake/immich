@@ -3,7 +3,6 @@ import 'package:immich_mobile/utils/option.dart';
 
 part 'time_range.model.freezed.dart';
 
-// copyWith is hand-written so that fields can be cleared via optionals
 @Freezed(copyWith: false, fromJson: false, toJson: false)
 abstract class TimeRange with _$TimeRange {
   const TimeRange._();

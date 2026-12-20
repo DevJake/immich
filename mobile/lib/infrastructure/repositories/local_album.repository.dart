@@ -90,9 +90,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
   }
 
   Future<void> deleteAlbum(String albumId) => transaction(() async {
-    // Remove all assets that are only in this particular album
-    // We cannot remove all assets in the album because they might be in other albums in iOS
-    // That is not the case on Android since asset <-> album has one:one mapping
     final assetsToDelete = CurrentPlatform.isIOS ? await _getUniqueAssetsInAlbum(albumId) : await getAssetIds(albumId);
     await _deleteAssets(assetsToDelete);
 
@@ -217,9 +214,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       });
 
       if (CurrentPlatform.isAndroid) {
-        // On Android, an asset can only be in one album
-        // So, get the albums that are marked for deletion
-        // and delete all the assets that are in those albums
         final deleteSmt = _db.localAssetEntity.delete();
         deleteSmt.where((localAsset) {
           final subQuery = _db.localAlbumAssetEntity.selectOnly()
@@ -233,7 +227,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         await deleteSmt.go();
       }
 
-      // Only remove albums that are not explicitly selected or excluded from backups
       await _db.localAlbumEntity.deleteWhere(
         (f) => f.marker_.isNotNull() & f.backupSelection.equalsValue(BackupSelection.none),
       );
@@ -268,25 +261,16 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
       await _upsertAssets(updates);
       await _writePrivacy(privacy);
-      // A changed asset may have a new file type, so let backup check it again
       for (final slice in updates.map((asset) => asset.id).slices(kDriftMaxChunk)) {
         await _db.managers.localAssetEntity
             .filter((row) => row.id.isIn(slice) & row.unsupported.equals(true))
             .update((o) => o(unsupported: const Value(false)));
       }
-      // Drop every existing album link for each changed asset before re-adding the
-      // ones the native side reports. A moved asset only reports its new album here,
-      // so leaving the old link around makes the per-album delete sweep wipe the
-      // asset entirely (it is still linked to a bucket it no longer lives in).
       await _db.batch((batch) async {
         for (final assetId in assetAlbums.keys) {
           batch.deleteWhere(_db.localAlbumAssetEntity, (f) => f.assetId.equals(assetId));
         }
       });
-      // The ugly casting below is required for now because the generated code
-      // casts the returned values from the platform during decoding them
-      // and iterating over them causes the type to be List<Object?> instead of
-      // List<String>
       await _db.batch((batch) async {
         assetAlbums.cast<String, List<Object?>>().forEach((assetId, albumIds) {
           batch.insertAll(
@@ -374,7 +358,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       return Future.value();
     }
 
-    // Reset checksum if asset changed
     await _db.batch((batch) async {
       for (final asset in localAssets) {
         final companion = LocalAssetEntityCompanion.custom(
@@ -444,7 +427,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           _db.localAssetEntity,
           companion,
           onConflict: DoUpdate(
-            // SET reads the existing row, so this keeps the checksum being cleared
             (_) => RawValuesInsertable({
               ...companion.toColumns(true),
               'previous_checksum': coalesce([_db.localAssetEntity.previousChecksum, _db.localAssetEntity.checksum]),
@@ -472,7 +454,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     if (uniqueAssets.isEmpty) {
       assetsToUnLink = assetIds.toList();
     } else {
-      // Delete unique assets and unlink others
       final uniqueSet = uniqueAssets.toSet();
 
       for (final assetId in assetIds) {
@@ -500,8 +481,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     });
   }
 
-  /// Get all asset ids that are only in this album and not in other albums.
-  /// This is useful in cases where the album is a smart album or a user-created album, especially on iOS
   Future<List<String>> _getUniqueAssetsInAlbum(String albumId) {
     final assetId = _db.localAlbumAssetEntity.assetId;
     final query = _db.localAlbumAssetEntity.selectOnly()

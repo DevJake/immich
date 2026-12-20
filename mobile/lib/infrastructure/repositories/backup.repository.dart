@@ -34,15 +34,6 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       ..where(_db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.excluded));
   }
 
-  /// Returns all backup-related counts in a single query.
-  ///
-  /// - total:     number of distinct assets in selected albums, excluding those that are also in excluded albums
-  /// - backup:    number of those assets that already exist on the server for [userId]
-  /// - remainder: number of those assets that do not yet exist on the server for [userId]
-  ///              (includes processing)
-  /// - processing: number of those assets that are still preparing/have a null checksum
-  ///
-  /// Unsupported assets that are not on the server are left out.
   Future<({int total, int remainder, int processing})> getAllCounts(String userId) async {
     const sql = '''
         SELECT
@@ -201,7 +192,6 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   }
 
   Future<bool> markIfUnsupported(String assetId, String extension) async {
-    // TODO: Move to a base backup service once the upload services are refactored
     final supported = SettingsRepository.instance.appConfig.supportedFileExtensions;
     if (supported == null || supported.contains(extension.toLowerCase())) {
       return false;

@@ -28,7 +28,6 @@ class ActionService {
   }
 
   Future<bool> updateDescription(String assetId, String description) async {
-    // update remote first, then local to ensure consistency
     await _assetApiRepository.updateDescription(assetId, description);
     await _remoteAssetRepository.updateDescription(assetId, description);
 
@@ -36,7 +35,6 @@ class ActionService {
   }
 
   Future<bool> updateRating(String assetId, int? rating) async {
-    // update remote first, then local to ensure consistency
     await _assetApiRepository.updateRating(assetId, rating);
     await _remoteAssetRepository.updateRating(assetId, rating);
 

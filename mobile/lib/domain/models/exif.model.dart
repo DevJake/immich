@@ -19,14 +19,12 @@ abstract class ExifInfo with _$ExifInfo {
     int? width,
     int? height,
 
-    // GPS
     double? latitude,
     double? longitude,
     String? city,
     String? state,
     String? country,
 
-    // Camera related
     String? make,
     String? model,
     String? lens,

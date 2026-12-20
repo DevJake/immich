@@ -8,9 +8,6 @@ import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 
-/// Displays the number of timeline items in this view
-///
-/// Intended for use in Album style views
 class ItemCountText extends ConsumerStatefulWidget {
   final TextStyle style;
 

@@ -159,7 +159,6 @@ void main() {
 
         final logger = Logger(_kInfoLog.logger!);
         logger.info(_kInfoLog.message);
-        // Ensure nothing gets buffer. This works because we mock log repo getAll to return nothing
         expect(await sut.getMessages(), isEmpty);
 
         final insert = verify(() => mockLogRepo.insert(captureAny()));
@@ -194,10 +193,9 @@ void main() {
 
         final logger = Logger(_kWarnLog.logger!);
         logger.warning(_kWarnLog.message);
-        expect(await sut.getMessages(), hasLength(2)); // 1 - DB, 1 - Buff
+        expect(await sut.getMessages(), hasLength(2));
 
         final messages = await sut.getMessages();
-        // Logged time is assigned in the service for messages in the buffer, so compare manually
         expect(messages.firstOrNull?.message, _kWarnLog.message);
         expect(messages.firstOrNull?.logger, _kWarnLog.logger);
 
@@ -327,7 +325,6 @@ void main() {
       );
 
       Logger('Test').info('Resuming session at https://immich.example.com/api with $accessToken');
-      // the store and settings changes of AuthService.clearLocalData
       await StoreService.I.delete(StoreKey.accessToken);
       await settings.clear(const [
         .networkAutoEndpointSwitching,

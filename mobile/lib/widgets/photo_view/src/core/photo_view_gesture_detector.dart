@@ -2,8 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/widgets/photo_view/src/core/photo_view_hit_corners.dart';
 
-/// Credit to [eduribas](https://github.com/eduribas/photo_view/commit/508d9b77dafbcf88045b4a7fee737eed4064ea2c)
-/// for the gist
 class PhotoViewGestureDetector extends StatelessWidget {
   const PhotoViewGestureDetector({
     super.key,
@@ -171,7 +169,6 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
       _updateDistances();
 
       if (didChangeConfiguration) {
-        // cf super._reconfigure
         _initialFocalPoint = _currentFocalPoint;
         _initialSpan = _currentSpan;
       }
@@ -182,19 +179,14 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
   }
 
   void _updateDistances() {
-    // cf super._update
     final int count = _pointerLocations.keys.length;
 
-    // Compute the focal point
     Offset focalPoint = Offset.zero;
     for (final int pointer in _pointerLocations.keys) {
       focalPoint += _pointerLocations[pointer]!;
     }
     _currentFocalPoint = count > 0 ? focalPoint / count.toDouble() : Offset.zero;
 
-    // Span is the average deviation from focal point. Horizontal and vertical
-    // spans are the average deviations from the focal point's horizontal and
-    // vertical coordinates, respectively.
     double totalDeviation = 0.0;
     for (final int pointer in _pointerLocations.keys) {
       totalDeviation += (_currentFocalPoint! - _pointerLocations[pointer]!).distance;
@@ -205,7 +197,6 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
   void _decideIfWeAcceptEvent(PointerEvent event) {
     final move = _initialFocalPoint! - _currentFocalPoint!;
 
-    // Accept gesture if movement is possible in the direction the user is swiping
     final bool isHorizontalGesture = move.dx.abs() > move.dy.abs();
     final bool shouldMove = isHorizontalGesture
         ? hitDetector!.shouldMove(move, Axis.horizontal)
@@ -214,11 +205,6 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
     if (shouldMove || _pointerLocations.keys.length > 1) {
       final double spanDelta = (_currentSpan! - _initialSpan!).abs();
       final double focalPointDelta = (_currentFocalPoint! - _initialFocalPoint!).distance;
-      // warning: do not compare `focalPointDelta` to `kPanSlop`
-      // `ScaleGestureRecognizer` uses `kPanSlop`, but `HorizontalDragGestureRecognizer` uses `kTouchSlop`
-      // and PhotoView recognizer may compete with the `HorizontalDragGestureRecognizer` from a containing `PageView`
-      // setting `touchSlopFactor` to 2 restores default `ScaleGestureRecognizer` behaviour as `kPanSlop = kTouchSlop * 2.0`
-      // setting `touchSlopFactor` in [0, 1] will allow this recognizer to accept the gesture before the one from `PageView`
       if (spanDelta > kScaleSlop || focalPointDelta > kTouchSlop * touchSlopFactor) {
         acceptGesture(event.pointer);
       }
@@ -226,23 +212,6 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
   }
 }
 
-/// An [InheritedWidget] responsible to give a axis aware scope to [PhotoViewGestureRecognizer].
-///
-/// When using this, PhotoView will test if the content zoomed has hit edge every time user pinches,
-/// if so, it will let parent gesture detectors win the gesture arena
-///
-/// Useful when placing PhotoView inside a gesture sensitive context,
-/// such as [PageView], [Dismissible], [BottomSheet].
-///
-/// Usage example:
-/// ```
-/// PhotoViewGestureDetectorScope(
-///   axis: Axis.vertical,
-///   child: PhotoView(
-///     imageProvider: AssetImage("assets/pudim.jpg"),
-///   ),
-/// );
-/// ```
 class PhotoViewGestureDetectorScope extends InheritedWidget {
   const PhotoViewGestureDetectorScope({super.key, this.axis, this.touchSlopFactor = .2, required super.child});
 
@@ -254,10 +223,6 @@ class PhotoViewGestureDetectorScope extends InheritedWidget {
 
   final Axis? axis;
 
-  // in [0, 1[
-  // 0: most reactive but will not let tap recognizers accept gestures
-  // <1: less reactive but gives the most leeway to other recognizers
-  // 1: will not be able to compete with a `HorizontalDragGestureRecognizer` up the widget tree
   final double touchSlopFactor;
 
   @override
@@ -266,16 +231,9 @@ class PhotoViewGestureDetectorScope extends InheritedWidget {
   }
 }
 
-// `PageView` contains a `Scrollable` which sets up a `HorizontalDragGestureRecognizer`
-// this recognizer will win in the gesture arena when the drag distance reaches `kTouchSlop`
-// we cannot change that, but we can prevent the scrollable from panning until this threshold is reached
-// and let other recognizers accept the gesture instead
 class PhotoViewPageViewScrollPhysics extends ScrollPhysics {
   const PhotoViewPageViewScrollPhysics({this.touchSlopFactor = 0.1, super.parent});
 
-  // in [0, 1]
-  // 0: most reactive but will not let PhotoView recognizers accept gestures
-  // 1: less reactive but gives the most leeway to PhotoView recognizers
   final double touchSlopFactor;
 
   @override

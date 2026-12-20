@@ -3,14 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'local_album.model.freezed.dart';
 
-enum BackupSelection {
-  // Used to sort albums based on the backupSelection
-  // selected -> none -> excluded
-  // Do not change the order of these values
-  selected,
-  none,
-  excluded,
-}
+enum BackupSelection { selected, none, excluded }
 
 enum LocalAlbumKind { user, smart, cloudShared, hidden }
 

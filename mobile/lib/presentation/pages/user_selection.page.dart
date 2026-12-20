@@ -14,7 +14,6 @@ import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dar
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/common/user_circle_avatar.dart';
 
-// TODO: Refactor this provider when we have user provider/service/repository pattern in place
 final usersProvider = FutureProvider.autoDispose<List<UserDto>>((ref) async {
   final drift = ref.watch(driftProvider);
   final currentUser = ref.watch(currentUserProvider);
@@ -139,7 +138,6 @@ class UserSelectionPage extends HookConsumerWidget {
         onData: (users) {
           return sharedUsers.when(
             data: (albumSharedUsers) {
-              // Filter out users that are already shared with this album and the owner
               final filteredUsers = users.where((user) {
                 return !albumSharedUsers.any((sharedUser) => sharedUser.id == user.id) && user.id != album.ownerId;
               }).toList();
@@ -148,7 +146,6 @@ class UserSelectionPage extends HookConsumerWidget {
             },
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, stack) {
-              // If we can't load shared users, just filter out the owner
               final filteredUsers = users.where((user) => user.id != album.ownerId).toList();
               return buildUserList(filteredUsers);
             },

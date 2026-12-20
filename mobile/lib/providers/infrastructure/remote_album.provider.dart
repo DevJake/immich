@@ -25,7 +25,6 @@ abstract class RemoteAlbumState with _$RemoteAlbumState {
 
   const factory RemoteAlbumState({required List<RemoteAlbum> albums}) = _RemoteAlbumState;
 
-  // Explicitly don't log albums
   @override
   String toString() => 'RemoteAlbumState(albums: ${albums.length})';
 }
@@ -99,9 +98,6 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     }
   }
 
-  /// Creates an album from a heterogeneous asset selection. Already-remote
-  /// assets seed the album immediately; local-only assets are uploaded in the
-  /// background and linked one-by-one as each upload completes.
   Future<RemoteAlbum?> createAlbumWithAssets({
     required String title,
     String? description,
@@ -199,9 +195,6 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return result;
   }
 
-  /// Links a freshly-uploaded local asset to an album using its new remote ID,
-  /// upserting a placeholder remote asset row so the local DB join survives
-  /// until the next sync catches up.
   Future<int> linkUploadedAssetToAlbum(String albumId, LocalAsset source, String remoteId) async {
     final currentUser = ref.read(currentUserProvider);
     if (currentUser == null) {
@@ -215,10 +208,6 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     return added;
   }
 
-  /// Adds a heterogeneous asset selection to an album. Already-remote assets
-  /// are linked immediately; local-only assets are queued in
-  /// [pendingAlbumUploadsProvider] (so the album page can show them with
-  /// progress indicators), uploaded, and linked one-by-one as each finishes.
   Future<int> addAssetsToAlbum(String albumId, Iterable<BaseAsset> assets) async {
     final currentUser = ref.read(currentUserProvider);
     if (currentUser == null) {
@@ -272,9 +261,6 @@ class RemoteAlbumNotifier extends Notifier<RemoteAlbumState> {
     }
   }
 
-  /// Re-reads a single album from the local DB and replaces it in [state] so
-  /// that views bound to the album list (counts, thumbnails) reflect the
-  /// latest junction-table changes without a full `refresh()`.
   Future<void> _refreshAlbumInState(String albumId) async {
     final updated = await _remoteAlbumService.get(albumId);
     if (updated == null) {

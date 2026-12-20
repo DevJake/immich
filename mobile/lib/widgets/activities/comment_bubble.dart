@@ -51,18 +51,14 @@ class CommentBubble extends ConsumerWidget {
     Future<void> delete() async {
       try {
         await ref.read(Store.activity).remove(activity);
-      } catch (e) {
-        // TODO(rewrite): Actually handle this
-      }
+      } catch (e) {}
     }
 
-    // avatar (hidden for own messages)
     Widget avatar = const SizedBox.shrink();
     if (!isOwn) {
       avatar = UserCircleAvatar(user: activity.user, size: 28);
     }
 
-    // Thumbnail with tappable behavior and optional heart overlay
     Widget? thumbnail;
     if (showThumbnail) {
       thumbnail = ConstrainedBox(
@@ -94,7 +90,6 @@ class CommentBubble extends ConsumerWidget {
       );
     }
 
-    // Likes widget
     Widget? likes;
     if (isLike && !showThumbnail) {
       likes = Container(
@@ -104,7 +99,6 @@ class CommentBubble extends ConsumerWidget {
       );
     }
 
-    // Comment bubble, comment-only
     Widget? commentBubble;
     if (activity.comment != null && activity.comment!.isNotEmpty) {
       commentBubble = ConstrainedBox(
@@ -120,7 +114,6 @@ class CommentBubble extends ConsumerWidget {
       );
     }
 
-    // Combined content widgets
     final List<Widget> contentChildren = [thumbnail, likes, commentBubble].whereType<Widget>().toList();
 
     return DismissibleActivity(
@@ -137,7 +130,6 @@ class CommentBubble extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!isOwn) ...[avatar, const SizedBox(width: 8)],
-                // Content column
                 Column(
                   crossAxisAlignment: isOwn ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                   children: [

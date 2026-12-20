@@ -38,8 +38,6 @@ class _ProfilePictureCropPageState extends ConsumerState<ProfilePictureCropPage>
     super.initState();
     _cropController = CropController(defaultCrop: const Rect.fromLTRB(0, 0, 1, 1));
 
-    // Lock aspect ratio to 1:1 for circular/square crop
-    // CropController depends on CropImage initializing its bitmap size.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _didInitCropController) {
         return;
@@ -129,7 +127,6 @@ class _ProfilePictureCropPageState extends ConsumerState<ProfilePictureCropPage>
 
   @override
   Widget build(BuildContext context) {
-    // Create Image widget from asset
     final image = Image(image: getFullImageProvider(widget.asset));
 
     return Scaffold(

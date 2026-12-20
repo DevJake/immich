@@ -8,36 +8,6 @@ class FormattedSpan {
   const FormattedSpan({this.style, this.onTap});
 }
 
-/// A widget that renders text with optional HTML-style formatting.
-///
-/// Supports the following tags:
-/// - `<b>` for bold text
-/// - `<link>` or any tag ending with `-link` for tappable links
-///
-/// Tags must not be nested. Each tag is matched independently left-to-right.
-///
-/// By default, `<b>` renders as [FontWeight.bold] and link tags render with an
-/// underline and no tap handler. Provide [spanBuilder] to attach tap callbacks
-/// or override styles per tag.
-///
-/// Bold-only example (no [spanBuilder] needed):
-/// ```dart
-/// ImmichFormattedText('Delete <b>{count}</b> items?')
-/// ```
-///
-/// Link example:
-/// ```dart
-/// ImmichFormattedText(
-///   'Refer to <docs-link>docs</docs-link> and <other-link>other</other-link>',
-///   spanBuilder: (tag) => FormattedSpan(
-///     onTap: switch (tag) {
-///       'docs-link'  => () => launchUrl(docsUrl),
-///       'other-link' => () => launchUrl(otherUrl),
-///       _            => null,
-///     },
-///   ),
-/// )
-/// ```
 class ImmichFormattedText extends StatefulWidget {
   final String text;
   final TextStyle? style;
@@ -65,7 +35,6 @@ class ImmichFormattedText extends StatefulWidget {
 class _ImmichFormattedTextState extends State<ImmichFormattedText> {
   final _recognizers = <GestureRecognizer>[];
 
-  // Matches <b>, <link>, or any *-link tag and its content.
   static final _tagPattern = RegExp(r'<(b|link|[\w]+-link)>(.*?)</\1>', caseSensitive: false, dotAll: true);
 
   @override

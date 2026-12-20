@@ -46,7 +46,6 @@ class LockedGuard extends AutoRouteGuard {
 
     final method = LockedFolderUnlockService.methodFor(authStatus);
 
-    /// Check if a pincode has been created but this user. Show the form to create if not exist
     if (method == LockedFolderUnlockMethod.pin && !authStatus.hasPinCode) {
       unawaited(router.push(PinAuthRoute(createPinCode: true)));
     }
@@ -56,8 +55,6 @@ class LockedGuard extends AutoRouteGuard {
       return;
     }
 
-    /// Check if the user has the pincode saved in secure storage, meaning
-    /// the user has enabled the biometric authentication
     final storedSecret = await _readStoredSecret(method);
     if (storedSecret == null) {
       unawaited(router.push(PinAuthRoute()));
@@ -82,7 +79,6 @@ class LockedGuard extends AutoRouteGuard {
         return;
       }
 
-      // PIN code has changed, need to re-enter to access
       await _secureStorageService.delete(kSecuredLockedFolderSecret);
       unawaited(router.push(PinAuthRoute()));
     } on PlatformException catch (error) {

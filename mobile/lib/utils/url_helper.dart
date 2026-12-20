@@ -2,24 +2,19 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:punycode/punycode.dart';
 
-/// Normalizes a server URL, guaranteeing that it has a schema and no trailing slashes
 String normalizeServerUrl(String url) {
   final trimmedUrl = url.trim();
 
-  // Add schema if none is set
   final urlWithSchema = trimmedUrl.contains('://') ? trimmedUrl : "https://$trimmedUrl";
 
-  // Remove trailing slash(es)
   return urlWithSchema.replaceFirst(RegExp(r"/+$"), "");
 }
 
-/// Validates a user-entered server URL
 bool _validateServerUrl(String url) {
   final parsedUrl = Uri.tryParse(url);
   return parsedUrl != null && parsedUrl.scheme.startsWith(RegExp(r'^https?$')) && parsedUrl.host.isNotEmpty;
 }
 
-/// Normalizes and validates that a server URL is supported
 bool normalizeAndValidateServerUrl(String? url) {
   if (url == null || url.isEmpty) {
     return true;
@@ -54,22 +49,6 @@ String? buildSharedLinkUrl({required String? baseUrl, required String key, Strin
   return '$normalizedBaseUrl$path';
 }
 
-/// Converts a Unicode URL to its ASCII-compatible encoding (Punycode).
-///
-/// This is especially useful for internationalized domain names (IDNs),
-/// where parts of the URL (typically the host) contain non-ASCII characters.
-///
-/// Example:
-/// ```dart
-/// final encodedUrl = punycodeEncodeUrl('https://bücher.de');
-/// print(encodedUrl); // Outputs: https://xn--bcher-kva.de
-/// ```
-///
-/// Notes:
-/// - If the input URL is invalid, an empty string is returned.
-/// - Only the host part of the URL is converted to Punycode; the scheme,
-///   path, and port remain unchanged.
-///
 String punycodeEncodeUrl(String serverUrl) {
   final serverUri = Uri.tryParse(serverUrl);
   if (serverUri == null || serverUri.host.isEmpty) {
@@ -79,7 +58,6 @@ String punycodeEncodeUrl(String serverUrl) {
   final encodedHost = Uri.decodeComponent(serverUri.host)
       .split('.')
       .map((segment) {
-        // If segment is already ASCII, then return as it is.
         if (segment.runes.every((c) => c < 0x80)) {
           return segment;
         }
@@ -90,23 +68,6 @@ String punycodeEncodeUrl(String serverUrl) {
   return serverUri.replace(host: encodedHost).toString();
 }
 
-/// Decodes an ASCII-compatible (Punycode) URL back to its original Unicode representation.
-///
-/// This method is useful for converting internationalized domain names (IDNs)
-/// that were previously encoded with Punycode back to their human-readable Unicode form.
-///
-/// Example:
-/// ```dart
-/// final decodedUrl = punycodeDecodeUrl('https://xn--bcher-kva.de');
-/// print(decodedUrl); // Outputs: https://bücher.de
-/// ```
-///
-/// Notes:
-/// - If the input URL is invalid the method returns `null`.
-/// - Only the host part of the URL is decoded. The scheme and port (if any) are preserved.
-/// - The method assumes that the input URL only contains: scheme, host, port (optional).
-/// - Query parameters, fragments, and user info are not handled (by design, as per constraints).
-///
 String? punycodeDecodeUrl(String? serverUrl) {
   final serverUri = serverUrl != null ? Uri.tryParse(serverUrl) : null;
   if (serverUri == null || serverUri.host.isEmpty) {
@@ -119,7 +80,6 @@ String? punycodeDecodeUrl(String? serverUrl) {
         if (segment.toLowerCase().startsWith('xn--')) {
           return punycodeDecode(segment.substring(4));
         }
-        // If segment is not punycode encoded, then return as it is.
         return segment;
       })
       .join('.');

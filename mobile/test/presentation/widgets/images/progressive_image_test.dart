@@ -20,8 +20,6 @@ class _ProgressiveProvider extends ImageProvider<_ProgressiveProvider> {
 }
 
 void main() {
-  // Issue https://github.com/immich-app/immich/issues/29727: [Image] stops iterating through [ImageProvider] while Android's "Remove animations" is enabled
-  // This caused us to get stuck rendering a low quality image
   for (final disableAnimations in [false, true]) {
     final state = disableAnimations ? 'disabled' : 'enabled';
 

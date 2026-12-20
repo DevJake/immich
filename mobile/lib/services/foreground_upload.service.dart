@@ -29,7 +29,6 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_manager/photo_manager.dart' show PMProgressHandler;
 
-/// Callbacks for upload progress and status updates
 class UploadCallbacks {
   final void Function(String id, String filename, int bytes, int totalBytes)? onProgress;
   final void Function(String localId, String remoteId)? onSuccess;
@@ -54,11 +53,6 @@ final foregroundUploadServiceProvider = Provider((ref) {
   );
 });
 
-/// Service for handling foreground HTTP uploads
-///
-/// This service handles synchronous uploads using HTTP client with
-/// concurrent worker pools. Used for manual backups, auto backups
-/// (foreground mode), and share intent uploads.
 class ForegroundUploadService {
   ForegroundUploadService(
     this._uploadRepository,
@@ -94,7 +88,6 @@ class ForegroundUploadService {
     return candidates.map((candidate) => candidate.asset).toList();
   }
 
-  /// Bulk upload of backup candidates from selected albums
   Future<void> uploadCandidates(
     String userId,
     Completer<void> cancelToken, {
@@ -175,7 +168,6 @@ class ForegroundUploadService {
     );
   }
 
-  /// Sequential upload - used for background isolate where concurrent HTTP clients may cause issues
   Future<void> _uploadSequentially({
     required List<BackupCandidate> items,
     required Completer<void> cancelToken,
@@ -206,7 +198,6 @@ class ForegroundUploadService {
     }
   }
 
-  /// Manually upload picked local assets
   Future<void> uploadManual(
     List<LocalAsset> localAssets, {
     Completer<void>? cancelToken,
@@ -223,7 +214,6 @@ class ForegroundUploadService {
     );
   }
 
-  /// Upload files from shared intent
   Future<void> uploadShareIntent(
     List<File> files, {
     Completer<void>? cancelToken,
@@ -261,13 +251,6 @@ class ForegroundUploadService {
     shouldAbortUpload = true;
   }
 
-  /// Generic worker pool for concurrent uploads
-  ///
-  /// [items] - List of items to process
-  /// [cancelToken] - Token to cancel the operation
-  /// [processItem] - Function to process each item with an HTTP client
-  /// [shouldSkip] - Optional function to skip items (e.g., WiFi requirement check)
-  /// [concurrentWorkers] - Number of concurrent workers (default: 3)
   Future<void> _executeWithWorkerPool<T>({
     required List<T> items,
     required Completer<void>? cancelToken,
@@ -348,7 +331,6 @@ class ForegroundUploadService {
       } else if (CurrentPlatform.isIOS && !await _storageRepository.isAssetAvailableLocally(asset.id)) {
         _logger.info("Loading iCloud asset ${asset.id} - ${asset.name}");
 
-        // Create progress handler for iCloud download
         PMProgressHandler? progressHandler;
         StreamSubscription? progressSubscription;
 
@@ -369,7 +351,6 @@ class ForegroundUploadService {
           await progressSubscription.cancel();
         }
       } else {
-        // Get files locally
         file = await _storageRepository.getFileForAsset(asset.id);
         if (file == null) {
           _logger.warning("Failed to get file ${asset.id} - ${asset.name}");
@@ -377,7 +358,6 @@ class ForegroundUploadService {
           return;
         }
 
-        // For live photos, get the motion video file
         if (isLivePhoto) {
           livePhotoFile = await _storageRepository.getMotionFileForAsset(asset);
           if (livePhotoFile == null) {
@@ -394,7 +374,6 @@ class ForegroundUploadService {
       }
 
       final fileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
-      // Some apps (e.g. DJI/Fusion) return names without an extension; fall back to the asset name for those.
       final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
       final originalFileName = p.setExtension(fileName, extension);
       if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
@@ -411,7 +390,6 @@ class ForegroundUploadService {
         ...uploadVisibility.uploadFields,
       };
 
-      // Upload live photo video first if available
       String? livePhotoVideoId;
       if (isLivePhoto && livePhotoFile != null) {
         final livePhotoTitle = p.setExtension(originalFileName, p.extension(livePhotoFile.path));
@@ -420,7 +398,6 @@ class ForegroundUploadService {
         final livePhotoResult = await _uploadRepository.uploadFile(
           file: livePhotoFile,
           originalFileName: livePhotoTitle,
-          // Visibility hidden on upload to prevent the server from running regular jobs on the live photo asset
           fields: {
             ...fields,
             'visibility': uploadVisibility.motionPartVisibility.name,
@@ -442,7 +419,6 @@ class ForegroundUploadService {
         fields['livePhotoVideoId'] = livePhotoVideoId;
       }
 
-      // Add cloudId metadata only to the still image, not the motion video, becasue when the sync id happens, the motion video can get associated with the wrong still image.
       fields.addAll(
         uploadMetadataField([
           if (CurrentPlatform.isIOS && asset.cloudId != null)

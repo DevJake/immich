@@ -66,12 +66,10 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     guard #available(iOS 16, *),
           PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
           let storedToken = getChangeToken() else {
-      // When we do not have access to photo library, older iOS version or No token available, fallback to full sync
       return true
     }
     
     guard let _ = try? PHPhotoLibrary.shared().fetchPersistentChanges(since: storedToken) else {
-      // Cannot fetch persistent changes
       return true
     }
     
@@ -91,7 +89,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
         try Task.checkCancellation()
         let album = collections.object(at: i)
         
-        // Ignore recovered album
         if(album.assetCollectionSubtype.rawValue == self.recoveredAlbumSubType) {
           continue;
         }
@@ -135,7 +132,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     }
     
     guard let storedToken = getChangeToken() else {
-      // No token exists, definitely need a full sync
       print("MediaManager::getMediaChanges: No token found")
       throw PigeonError(code: "NO_TOKEN", message: "No stored change token", details: nil)
     }
@@ -405,7 +401,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   }
   
   private func getAssetsFromAlbum(in album: PHAssetCollection, options: PHFetchOptions) -> PHFetchResult<PHAsset> {
-    // Ensure to actually getting all assets for the Recents album
     if album.syncFetchPolicy.fetchesWholeLibrary {
       return PHAsset.fetchAssets(with: options)
     } else {
@@ -446,7 +441,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
       switch value {
       case .success(let cloudIdentifier):
         let cloudId = cloudIdentifier.stringValue
-        // Ignores invalid cloud ids of the format "GUID:ID:". Valid Ids are of the form "GUID:ID:HASH"
         if !cloudId.hasSuffix(":") {
           mappings.append(CloudIdResult(assetId: key, cloudId: cloudId))
         } else {

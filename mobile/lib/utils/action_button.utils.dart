@@ -86,55 +86,29 @@ enum ActionButtonType {
     return switch (this) {
       ActionButtonType.advancedInfo => context.advancedTroubleshooting,
       ActionButtonType.share => true,
-      ActionButtonType.shareLink =>
-        !context.isInLockedView && //
-            context.asset.hasRemote,
+      ActionButtonType.shareLink => !context.isInLockedView && context.asset.hasRemote,
       ActionButtonType.archive =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote && //
-            !context.isArchived,
+        context.isOwner && !context.isInLockedView && context.asset.hasRemote && !context.isArchived,
       ActionButtonType.unarchive =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote && //
-            context.isArchived,
-      ActionButtonType.download =>
-        !context.isInLockedView && //
-            context.asset.hasRemote && //
-            !context.asset.hasLocal,
+        context.isOwner && !context.isInLockedView && context.asset.hasRemote && context.isArchived,
+      ActionButtonType.download => !context.isInLockedView && context.asset.hasRemote && !context.asset.hasLocal,
       ActionButtonType.restoreTrash =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote && //
+        context.isOwner &&
+            !context.isInLockedView &&
+            context.asset.hasRemote &&
             context.timelineOrigin == TimelineOrigin.trash,
       ActionButtonType.delete => true,
-      ActionButtonType.moveToLockFolder =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.asset.hasRemote,
-      ActionButtonType.removeFromLockFolder =>
-        context.isOwner && //
-            context.isInLockedView && //
-            context.asset.hasRemote,
-      ActionButtonType.deleteLocal =>
-        !context.isInLockedView && //
-            context.asset.isMerged,
-      ActionButtonType.upload =>
-        !context.isInLockedView && //
-            context.asset.storage == AssetState.local,
-      ActionButtonType.removeFromAlbum =>
-        context.isOwner && //
-            !context.isInLockedView && //
-            context.currentAlbum != null,
+      ActionButtonType.moveToLockFolder => context.isOwner && !context.isInLockedView && context.asset.hasRemote,
+      ActionButtonType.removeFromLockFolder => context.isOwner && context.isInLockedView && context.asset.hasRemote,
+      ActionButtonType.deleteLocal => !context.isInLockedView && context.asset.isMerged,
+      ActionButtonType.upload => !context.isInLockedView && context.asset.storage == AssetState.local,
+      ActionButtonType.removeFromAlbum => context.isOwner && !context.isInLockedView && context.currentAlbum != null,
       ActionButtonType.setAlbumCover =>
-        !context.isInLockedView && //
-            context.currentAlbum != null && //
-            context.selectedCount == 1,
+        !context.isInLockedView && context.currentAlbum != null && context.selectedCount == 1,
       ActionButtonType.unstack =>
-        context.isOwner && //
+        context.isOwner &&
             context.timelineOrigin != TimelineOrigin.trash &&
-            !context.isInLockedView && //
+            !context.isInLockedView &&
             context.isStacked,
       ActionButtonType.openInBrowser => context.asset.hasRemote && !context.isInLockedView,
       ActionButtonType.likeActivity =>
@@ -142,13 +116,8 @@ enum ActionButtonType {
             context.currentAlbum != null &&
             context.currentAlbum!.isActivityEnabled &&
             context.currentAlbum!.isShared,
-      ActionButtonType.similarPhotos =>
-        !context.isInLockedView && //
-            context.asset is RemoteAsset,
-      ActionButtonType.setProfilePicture =>
-        !context.isInLockedView && //
-            context.asset is RemoteAsset && //
-            context.isOwner,
+      ActionButtonType.similarPhotos => !context.isInLockedView && context.asset is RemoteAsset,
+      ActionButtonType.setProfilePicture => !context.isInLockedView && context.asset is RemoteAsset && context.isOwner,
       ActionButtonType.openInfo => true,
       ActionButtonType.viewInTimeline =>
         context.timelineOrigin != TimelineOrigin.main &&
@@ -221,13 +190,8 @@ enum ActionButtonType {
     };
   }
 
-  /// Defines which group each button belongs to for kebab menu.
-  /// Buttons in the same group will be displayed together,
-  /// with dividers separating different groups.
   int get kebabMenuGroup => switch (this) {
-    // 0: info
     ActionButtonType.openInfo => 0,
-    // 10: move, remove, and delete
     ActionButtonType.removeFromLockFolder => 10,
     ActionButtonType.removeFromAlbum => 10,
     ActionButtonType.unstack => 10,
@@ -237,9 +201,7 @@ enum ActionButtonType {
     ActionButtonType.deleteLocal => 10,
     ActionButtonType.delete => 10,
     ActionButtonType.restoreTrash => 10,
-    // 90: advancedInfo
     ActionButtonType.advancedInfo => 90,
-    // 1: others
     _ => 1,
   };
 }

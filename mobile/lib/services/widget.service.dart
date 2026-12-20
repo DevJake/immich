@@ -20,7 +20,6 @@ class WidgetService {
       await _repository.saveData(kWidgetCustomHeaders, customHeaders);
     }
 
-    // wait 3 seconds to ensure the widget is updated, dont block
     Future.delayed(const Duration(seconds: 3), refreshWidgets);
   }
 
@@ -30,7 +29,6 @@ class WidgetService {
     await _repository.saveData(kWidgetAuthToken, "");
     await _repository.saveData(kWidgetCustomHeaders, "");
 
-    // wait 3 seconds to ensure the widget is updated, dont block
     Future.delayed(const Duration(seconds: 3), refreshWidgets);
   }
 

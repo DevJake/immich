@@ -10,7 +10,6 @@ class ConnectivityApiImpl: ConnectivityApi {
       self?.currentPath = path
     }
     monitor.start(queue: queue)
-    // Get initial state synchronously
     currentPath = monitor.currentPath
   }
   
@@ -37,19 +36,10 @@ class ConnectivityApiImpl: ConnectivityApi {
       capabilities.append(.cellular)
     }
     
-    // Check for VPN - iOS reports VPN as .other interface type in many cases
-    // or through the path's expensive property when on cellular with VPN
     if path.usesInterfaceType(.other) {
       capabilities.append(.vpn)
     }
     
-    // Determine if connection is unmetered from the OS metered flags rather than
-    // the interface type, so wired ethernet (iPhone USB adapters, Apple Silicon
-    // Macs) is treated as unmetered like Wi-Fi:
-    // - Not on cellular
-    // - Not expensive (also rules out cellular and personal hotspot)
-    // - Not constrained (Low Data Mode)
-    // Note: VPN over cellular stays metered because the path is still expensive.
     let isOnCellular = path.usesInterfaceType(.cellular)
 
     if !isOnCellular && !path.isExpensive && !path.isConstrained {

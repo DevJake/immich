@@ -16,11 +16,7 @@ sealed class ValueCodec<T> {
     ..._register<DateTime>(const DateTimeCodec()),
   };
 
-  static Map<Type, ValueCodec<Object>> _register<T>(ValueCodec<Object> codec) => {
-    T: codec,
-    // Reifies the nullable type T so it can be used as a key in the _primitives map
-    _typeOf<T?>(): codec,
-  };
+  static Map<Type, ValueCodec<Object>> _register<T>(ValueCodec<Object> codec) => {T: codec, _typeOf<T?>(): codec};
 
   static Type _typeOf<T>() => T;
 

@@ -107,7 +107,6 @@ void main() {
             ),
           );
 
-      // Cache hasn't seen this row yet — view still returns the default.
       expect(sut.appConfig.theme.mode, ThemeMode.system);
 
       await SettingsRepository.instance.refresh();
@@ -116,7 +115,6 @@ void main() {
 
     test('drops cached values for rows that were deleted out from under the repo', () async {
       await sut.write(.themeMode, ThemeMode.dark);
-      // Wipe the row directly. Cache still holds the old value.
       await ctx.db.delete(ctx.db.settingsEntity).go();
       expect(sut.appConfig.theme.mode, ThemeMode.dark);
 

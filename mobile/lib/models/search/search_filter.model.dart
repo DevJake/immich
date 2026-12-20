@@ -31,8 +31,6 @@ abstract class SearchDateFilter with _$SearchDateFilter {
 abstract class SearchRatingFilter with _$SearchRatingFilter {
   const SearchRatingFilter._();
 
-  /// [rating]: none = no filter; some(null) = filter for unrated; some(1-5) = filter for that rating
-  // TODO(agg23): Switch to enum
   const factory SearchRatingFilter({@Default(Option.none()) Option<int?> rating}) = _SearchRatingFilter;
 }
 

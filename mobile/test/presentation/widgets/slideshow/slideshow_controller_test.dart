@@ -18,11 +18,9 @@ class FakeSlideshow implements SlideshowDelegate {
 
   int? Function(int index) nextIndex;
 
-  /// Video slide index -> playback position. Image slides do not appear in this map at all
   final videos = <int, Duration>{};
   final completedVideos = <int>{};
 
-  /// Test action log
   final events = <String>[];
 
   late final SlideshowController controller;
@@ -47,7 +45,6 @@ class FakeSlideshow implements SlideshowDelegate {
   }
 }
 
-/// Runs [body] against a freshly started slideshow
 void slideshowTest(
   String description,
   Future<void> Function(WidgetTester tester, FakeSlideshow show) body, {
@@ -56,17 +53,13 @@ void slideshowTest(
   testWidgets(description, (tester) async {
     final show = FakeSlideshow(nextIndex: nextIndex ?? FakeSlideshow._nextInOrder);
 
-    // Go to first slide
     show.controller.goToNextSlide();
 
-    // The slideshow's ticker takes its baseline on this frame, so a test can jump the clock straight away
     await tester.pump();
 
     try {
       await body(tester, show);
     } finally {
-      // The slideshow ticks forever. All tests must stop it, otherwise it will leak into subsequent tests
-      // This cannot appear in tearDown due to invariants being called outside of "render"
       show.controller.dispose();
     }
   });
@@ -110,10 +103,8 @@ void main() {
     show.controller.pause();
     show.controller.resume();
 
-    // Resuming restarts the ticker, so this frame is its new baseline and elapses nothing
     await tester.pump();
 
-    // A quarter of the slide is left
     await tester.pump(slideDuration * 0.25 - tick);
     expect(show.events, ['show 0', 'pause', 'play']);
 
@@ -125,7 +116,6 @@ void main() {
     show.videos[0] = Duration.zero;
 
     for (var i = 1; i <= 3; i++) {
-      // Simulate progress
       show.videos[0] = slideDuration * i;
 
       await tester.pump(slideDuration + tick);
@@ -176,13 +166,10 @@ void main() {
   slideshowTest('should restart the timer on manual navigation to another slide', (tester, show) async {
     await tester.pump(slideDuration * 0.60);
 
-    // Widget informs us of a slide change
     show.controller.didCompleteShowSlide(2);
 
-    // A new slide restarts the ticker, so this frame is its new baseline and elapses nothing
     await tester.pump();
 
-    // The new slide gets a full slide duration
     await tester.pump(slideDuration - tick);
     expect(show.events, ['show 0']);
 

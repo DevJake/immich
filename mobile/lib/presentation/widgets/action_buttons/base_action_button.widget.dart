@@ -21,10 +21,8 @@ class BaseActionButton extends StatelessWidget {
   final double maxWidth;
   final double? minWidth;
 
-  /// When true, renders only an IconButton without text label
   final bool iconOnly;
 
-  /// When true, renders as a MenuItemButton for use in MenuAnchor menus
   final bool menuItem;
   final void Function()? onPressed;
   final void Function()? onLongPressed;

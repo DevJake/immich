@@ -30,7 +30,6 @@ class ImmichTestHelper {
     final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
     binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-    // Load hive, localization...
     await app.initApp();
 
     return binding;
@@ -38,17 +37,14 @@ class ImmichTestHelper {
 
   static Future<void> loadApp(WidgetTester tester) async {
     await EasyLocalization.ensureInitialized();
-    // Clear all data from Isar (reuse existing instance if available)
     final (dataController, apiService) = await Bootstrap.initDomain();
     await dbStore.Store.clear();
-    // Load main Widget
     await tester.pumpWidget(
       ProviderScope(
         overrides: Store.overrideWith(dataController: dataController, apiService: apiService),
         child: const app.MainWidget(),
       ),
     );
-    // Post run tasks
     await EasyLocalization.ensureInitialized();
   }
 }

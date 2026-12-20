@@ -33,10 +33,8 @@ data class Request(
   val callback: (Result<Map<String, Long>?>) -> Unit
 )
 
-// Impeller shrinks each side to the GPU texture limit on its own, which squishes long images.
 const val MAX_PIXEL_SIZE = 16384
 
-/** Set [exactSize] to decode at the smallest size that covers [target] without upscaling. */
 @RequiresApi(Build.VERSION_CODES.Q)
 inline fun ImageDecoder.Source.decodeBitmap(target: Size = Size(0, 0), exactSize: Boolean = false): Bitmap {
   return ImageDecoder.decodeBitmap(this) { decoder, info, _ ->
@@ -74,9 +72,6 @@ inline fun ImageDecoder.Source.decodeBitmap(target: Size = Size(0, 0), exactSize
 }
 
 fun Bitmap.toNativeBuffer(): Map<String, Long>  {
-  // Dart reads the buffer as rgba8888, but 10-bit sources decode to RGBA_1010102, which garbles
-  // colors when copied verbatim. Convert those straight into the output buffer in native code -
-  // one pass, no intermediate ARGB_8888 bitmap.
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && config == Bitmap.Config.RGBA_1010102) {
     val info = IntArray(3)
     val pointer = NativeImage.convert1010102(this, info)
@@ -89,9 +84,7 @@ fun Bitmap.toNativeBuffer(): Map<String, Long>  {
         "rowBytes" to info[2].toLong()
       )
     }
-    // native convert declined (OOM/lock) -> fall through to the Skia copy path below.
   }
-  // Other non-8888 configs (e.g. HDR F16) still need Skia's convert; 8-bit is copied as-is.
   val bitmap = toArgb8888()
   val size = bitmap.width * bitmap.height * 4
   val pointer = NativeBuffer.allocate(size)
@@ -248,17 +241,12 @@ class LocalImagesImpl(context: Context) : LocalImageApi {
           rotateToNativeBuffer(bitmap, orientation)
         }
       }
-      // Don't re-check cancellation here: res owns a malloc'd buffer, and bailing to CANCELLED would
-      // orphan it. Deliver it; Dart frees the buffer itself if the request was cancelled meanwhile.
       callback(Result.success(res))
     } catch (e: Exception) {
       callback(if (e is OperationCanceledException) CANCELLED else Result.failure(e))
     }
   }
 
-  // Returns the decoded bitmap plus the EXIF orientation that still needs applying. Only Q+ raw
-  // decodes come back unrotated (ImageDecoder / loadThumbnail skip EXIF for raw like DNG); every
-  // other path already orients itself, so it reports ORIENTATION_NORMAL.
   private fun decodeImage(id: Long, size: Size, signal: CancellationSignal): Pair<Bitmap, Int> {
     signal.throwIfCanceled()
     val uri = ContentUris.withAppendedId(Images.Media.EXTERNAL_CONTENT_URI, id)
@@ -266,7 +254,6 @@ class LocalImagesImpl(context: Context) : LocalImageApi {
     val orientation = if (handleRaw) rawOrientation(uri) else ExifInterface.ORIENTATION_NORMAL
 
     if (size.width <= 0 || size.height <= 0 || size.width > 768 || size.height > 768) {
-      // A "load original" request is unsized -> a full-res decode (a sized > 768 just samples to target).
       return decodeSource(uri, size, signal) to orientation
     }
 
@@ -292,7 +279,6 @@ class LocalImagesImpl(context: Context) : LocalImageApi {
     signal.throwIfCanceled()
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val uri = ContentUris.withAppendedId(Video.Media.EXTERNAL_CONTENT_URI, id)
-      // ensure a valid resolution as the thumbnail is used for videos even when no scaling is needed
       val size = if (target.width > 0 && target.height > 0) target else Size(768, 768)
       resolver.loadThumbnail(uri, size, signal)
     } else {

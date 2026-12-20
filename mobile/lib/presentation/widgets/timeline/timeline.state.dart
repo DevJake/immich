@@ -28,8 +28,6 @@ abstract class TimelineArgs with _$TimelineArgs {
 class TimelineState {
   final bool isScrolling;
 
-  /// Indicates whether the timeline is scrolling beyond some configured "high" speed,
-  /// such as when programmatically scrolling to the top or a really fast user fling
   final bool recommendDeferredLoading;
 
   const TimelineState({this.isScrolling = false, this.recommendDeferredLoading = false});
@@ -67,10 +65,7 @@ class TimelineStateNotifier extends Notifier<TimelineState> {
   TimelineState build() => const TimelineState(isScrolling: false, recommendDeferredLoading: false);
 }
 
-// This provider watches the buckets from the timeline service & args and serves the segments.
-// It should be used only after the timeline service and timeline args provider is overridden
 final timelineSegmentProvider = StreamProvider.autoDispose<List<Segment>>((ref) async* {
-  // maxHeight is left out on purpose, a height-only change must not restart the bucket stream
   final (maxWidth, columnCount, spacing, groupByArg) = ref.watch(
     timelineArgsProvider.select((args) => (args.maxWidth, args.columnCount, args.spacing, args.groupBy)),
   );

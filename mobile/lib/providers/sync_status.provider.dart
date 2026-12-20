@@ -37,12 +37,7 @@ class SyncStatusNotifier extends Notifier<SyncStatusState> {
     );
   }
 
-  ///
-  /// Remote Sync
-  ///
-
   void setRemoteSyncStatus(SyncStatus status, [String? errorMessage]) {
-    // TODO(agg23): These error messages probably should be cleared, not preserved on null
     state = state.copyWith(
       remoteSyncStatus: status,
       errorMessage: (status == SyncStatus.error ? errorMessage : null) ?? state.errorMessage,
@@ -53,12 +48,7 @@ class SyncStatusNotifier extends Notifier<SyncStatusState> {
   void completeRemoteSync() => setRemoteSyncStatus(SyncStatus.success);
   void errorRemoteSync(String error) => setRemoteSyncStatus(SyncStatus.error, error);
 
-  ///
-  /// Local Sync
-  ///
-
   void setLocalSyncStatus(SyncStatus status, [String? errorMessage]) {
-    // TODO(agg23): These error messages probably should be cleared, not preserved on null
     state = state.copyWith(
       localSyncStatus: status,
       errorMessage: (status == SyncStatus.error ? errorMessage : null) ?? state.errorMessage,
@@ -69,12 +59,7 @@ class SyncStatusNotifier extends Notifier<SyncStatusState> {
   void completeLocalSync() => setLocalSyncStatus(SyncStatus.success);
   void errorLocalSync(String error) => setLocalSyncStatus(SyncStatus.error, error);
 
-  ///
-  /// Hash Job
-  ///
-
   void setHashJobStatus(SyncStatus status, [String? errorMessage]) {
-    // TODO(agg23): These error messages probably should be cleared, not preserved on null
     state = state.copyWith(
       hashJobStatus: status,
       errorMessage: (status == SyncStatus.error ? errorMessage : null) ?? state.errorMessage,
@@ -85,12 +70,7 @@ class SyncStatusNotifier extends Notifier<SyncStatusState> {
   void completeHashJob() => setHashJobStatus(SyncStatus.success);
   void errorHashJob(String error) => setHashJobStatus(SyncStatus.error, error);
 
-  ///
-  /// Cloud ID Sync Job
-  ///
-
   void setCloudIdSyncStatus(SyncStatus status, [String? errorMessage]) {
-    // TODO(agg23): These error messages probably should be cleared, not preserved on null
     state = state.copyWith(
       cloudIdSyncStatus: status,
       errorMessage: (status == SyncStatus.error ? errorMessage : null) ?? state.errorMessage,

@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/widgets/photo_view/photo_view.dart';
 
-// Skips the image cache, which would keep its own handle to the image and hide a leak
 class _UncachedImageProvider extends ImageProvider<_UncachedImageProvider> {
   const _UncachedImageProvider(this.image);
 
@@ -35,7 +34,6 @@ void main() {
     await tester.pumpWidget(PhotoView(imageProvider: _UncachedImageProvider(original), index: 0));
     await tester.pumpWidget(const SizedBox());
 
-    // Only the test itself still holds the images
     expect(preview.debugGetOpenHandleStackTraces(), hasLength(1));
     expect(original.debugGetOpenHandleStackTraces(), hasLength(1));
   });

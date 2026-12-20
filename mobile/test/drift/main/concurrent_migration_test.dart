@@ -38,7 +38,6 @@ void main() {
       await second.close();
     });
 
-    // Migrations are executed lazily; The below forces both instances to run the migration concurrently
     await Future.wait([first.customSelect('SELECT 1').get(), second.customSelect('SELECT 1').get()]);
 
     for (final db in [first, second]) {

@@ -42,7 +42,6 @@ class WebsocketNotifier extends StateNotifier<WebsocketState> {
     super.dispose();
   }
 
-  /// Connects websocket to server unless an active socket already exists
   void connect() {
     if (state.socket?.active == true) {
       return;
@@ -54,7 +53,6 @@ class WebsocketNotifier extends StateNotifier<WebsocketState> {
       try {
         final endpoint = Uri.parse(Store.get(StoreKey.serverEndpoint));
         dPrint(() => "Attempting to connect to websocket");
-        // Configure socket transports must be specified
         final Socket socket = io(
           endpoint.origin,
           OptionBuilder()
@@ -141,7 +139,6 @@ class WebsocketNotifier extends StateNotifier<WebsocketState> {
   }
 
   void _handleReleaseUpdates(dynamic data) {
-    // Json guard
     if (data is! Map) {
       return;
     }

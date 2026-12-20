@@ -21,11 +21,11 @@ import 'package:logging/logging.dart';
 import 'package:openapi/api.dart';
 
 enum SyncMigrationTask {
-  v20260128_ResetExifV1, // EXIF table has incorrect width and height information.
-  v20260128_CopyExifWidthHeightToAsset, // Asset table has incorrect width and height for video ratio calculations.
-  v20260128_ResetAssetV1, // Asset v2.5.0 has width and height information that were edited assets.
-  v20260597_ResetAssetV1AssetV2, // Assets didn't include the uploadedAt column.
-  v20260701_ResetAlbumsV1, // Album user migration dropped the owner. Sync fresh albums from the server to re-populate them.
+  v20260128_ResetExifV1,
+  v20260128_CopyExifWidthHeightToAsset,
+  v20260128_ResetAssetV1,
+  v20260597_ResetAssetV1AssetV2,
+  v20260701_ResetAlbumsV1,
 }
 
 class SyncStreamService {
@@ -75,7 +75,6 @@ class SyncStreamService {
       await Store.put(StoreKey.syncMigrationStatus, jsonEncode(migrations));
     }
 
-    // Start the sync stream and handle events
     bool shouldReset = false;
     await _syncApiRepository.streamChanges(
       _handleEvents,
@@ -282,15 +281,10 @@ class SyncStreamService {
         return _syncStreamRepository.updateAlbumToAssetsV1(data.cast(), debugLabel: 'backfill');
       case SyncEntityType.albumToAssetDeleteV1:
         return _syncStreamRepository.deleteAlbumToAssetsV1(data.cast());
-      // No-op. SyncAckV1 entities are checkpoints in the sync stream
-      // to acknowledge that the client has processed all the backfill events
       case SyncEntityType.syncAckV1:
         return;
-      // SyncCompleteV1 is used to signal the completion of the sync process. Cleanup stale assets and signal completion
       case SyncEntityType.syncCompleteV1:
         return;
-      // return _syncStreamRepository.pruneAssets();
-      // Request to reset the client state. Clear everything related to remote entities
       case SyncEntityType.syncResetV1:
         return _syncStreamRepository.reset();
       case SyncEntityType.syncPendingResetV1:
@@ -451,7 +445,6 @@ class SyncStreamService {
 
       List<SyncAssetEditV1> assetEdits = [];
 
-      // Edits are only send on v2.6.0+
       if (payload['edit'] != null && payload['edit'] is List<dynamic>) {
         assetEdits = (payload['edit'] as List<dynamic>)
             .map((e) => SyncAssetEditV1.fromJson(e))

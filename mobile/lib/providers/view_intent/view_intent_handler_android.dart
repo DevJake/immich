@@ -30,7 +30,6 @@ class AndroidViewIntentHandler implements ViewIntentHandler {
 
   @override
   void init() {
-    // Covers cold start from a view intent before the first lifecycle "resumed".
     unawaited(onAppResumed());
   }
 

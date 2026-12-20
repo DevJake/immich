@@ -99,11 +99,9 @@ dependencies {
   ksp libs.glide.ksp
   coreLibraryDesugaring libs.desugar.jdk.libs
 
-  //Glance Widget
   implementation libs.glance.appwidget
   implementation libs.gson
 
-  // Glance Configure
   implementation libs.activity.compose
   implementation libs.compose.ui
   implementation libs.compose.ui.tooling
@@ -111,8 +109,3 @@ dependencies {
   implementation libs.lifecycle.runtime.ktx
   implementation libs.material
 }
-
-// This is uncommented in F-Droid build script
-//f configurations.all {
-//f     exclude group: 'com.google.android.gms'
-//f }

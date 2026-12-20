@@ -25,7 +25,6 @@ void main() {
     setUp(() async {
       final user = await ctx.newUser();
       userId = user.id;
-      // Owner-scoped queries resolve the current user via authUserEntity.
       await ctx.newAuthUser(id: userId);
     });
 
@@ -40,12 +39,10 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!.id, local.id);
-      // We must explicitly get OUR asset, not the partner's
       expect(result.remoteId, mine.id);
     });
 
     test('reports local-only when only a partner has a remote copy (#29973)', () async {
-      // The current user has NOT uploaded this file; only a partner owns an identical-checksum remote asset
       const checksum = 'partner-only';
       final partner = await ctx.newUser();
       await ctx.newRemoteAsset(ownerId: partner.id, checksum: checksum);
@@ -59,7 +56,6 @@ void main() {
     });
 
     test('allows the current user to have access to multiple remote rows for one checksum (#29973)', () async {
-      // A single user can have their own remote asset, a partner's remote asset, and a local asset all with the same checksum
       const checksum = 'multi-library';
       final partner = await ctx.newUser();
       await ctx.newRemoteAsset(ownerId: partner.id, checksum: checksum);
@@ -100,25 +96,19 @@ void main() {
     test('returns only assets that match all criteria', () async {
       final otherUser = await ctx.newUser();
 
-      // Asset 1: Should be included - backed up, before cutoff, correct owner, not deleted, not favorite
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final includedAsset = await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
 
-      // Asset 2: Should NOT be included - not backed up (no remote asset)
       await ctx.newLocalAsset(createdAt: beforeCutoff);
 
-      // Asset 3: Should NOT be included - after cutoff date
       await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: afterCutoff);
 
-      // Asset 4: Should NOT be included - different owner
       final otherRemoteAsset = await ctx.newRemoteAsset(ownerId: otherUser.id);
       await ctx.newLocalAsset(checksum: otherRemoteAsset.checksum, createdAt: beforeCutoff);
 
-      // Asset 5: Should NOT be included - remote asset is deleted
       final deletedAsset = await ctx.newRemoteAsset(ownerId: userId, deletedAt: DateTime(2024, 1, 1));
       await ctx.newLocalAsset(checksum: deletedAsset.checksum, createdAt: beforeCutoff);
 
-      // Asset 6: Should NOT be included - is favorite (when keepFavorites=true)
       final favoriteAsset = await ctx.newRemoteAsset(ownerId: userId, isFavorite: true);
       await ctx.newLocalAsset(checksum: favoriteAsset.checksum, createdAt: beforeCutoff, isFavorite: true);
 
@@ -176,11 +166,9 @@ void main() {
 
     test('keepMediaType photosOnly returns only videos for deletion', () async {
       final photoAsset = await ctx.newRemoteAsset(ownerId: userId);
-      // Photo - should be kept
       await ctx.newLocalAsset(checksum: photoAsset.checksum, createdAt: beforeCutoff);
 
       final videoRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
-      // Video - should be deleted
       final videoLocalAsset = await ctx.newLocalAsset(
         checksum: videoRemoteAsset.checksum,
         createdAt: beforeCutoff,
@@ -194,11 +182,9 @@ void main() {
     });
 
     test('keepMediaType videosOnly returns only photos for deletion', () async {
-      // Photo - should be deleted
       final photoRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final photoAsset = await ctx.newLocalAsset(checksum: photoRemoteAsset.checksum, createdAt: beforeCutoff);
 
-      // Video - should be kept
       final videoRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       await ctx.newLocalAsset(checksum: videoRemoteAsset.checksum, createdAt: beforeCutoff, type: AssetType.video);
 
@@ -209,11 +195,9 @@ void main() {
     });
 
     test('returns both photos and videos with keepMediaType.all', () async {
-      // Photo
       final photoRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final photoAsset = await ctx.newLocalAsset(checksum: photoRemoteAsset.checksum, createdAt: beforeCutoff);
 
-      // Video
       final videoRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final videoAsset = await ctx.newLocalAsset(
         checksum: videoRemoteAsset.checksum,
@@ -228,18 +212,14 @@ void main() {
     });
 
     test('excludes assets in iOS shared albums', () async {
-      // Regular album
       final regularAlbum = await ctx.newLocalAlbum();
 
-      // iOS shared album
       final sharedAlbum = await ctx.newLocalAlbum(isIosSharedAlbum: true);
 
-      // Asset in regular album (should be included)
       final regularRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final regularAsset = await ctx.newLocalAsset(checksum: regularRemoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: regularAlbum.id, assetId: regularAsset.id);
 
-      // Asset in iOS shared album (should be excluded)
       final sharedRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final sharedAsset = await ctx.newLocalAsset(checksum: sharedRemoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: sharedAlbum.id, assetId: sharedAsset.id);
@@ -259,7 +239,6 @@ void main() {
     });
 
     test('returns empty list when no assets match criteria', () async {
-      // Only assets after cutoff
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: afterCutoff);
 
@@ -268,7 +247,6 @@ void main() {
     });
 
     test('handles multiple assets with same checksum', () async {
-      // Two local assets with same checksum (edge case, but should handle it)
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
@@ -279,7 +257,6 @@ void main() {
     });
 
     test('includes assets not in any album', () async {
-      // Asset not in any album should be included
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final localAsset = await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
 
@@ -289,13 +266,10 @@ void main() {
     });
 
     test('excludes asset that is in both regular and iOS shared album', () async {
-      // Regular album
       final regularAlbum = await ctx.newLocalAlbum();
 
-      // iOS shared album
       final sharedAlbum = await ctx.newLocalAlbum(isIosSharedAlbum: true);
 
-      // Asset in BOTH albums - should be excluded because it's in an iOS shared album
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final localAsset = await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: regularAlbum.id, assetId: localAsset.id);
@@ -306,7 +280,6 @@ void main() {
     });
 
     test('excludes assets with null checksum (not backed up)', () async {
-      // Asset with null checksum cannot be matched to remote asset
       await ctx.newLocalAsset(checksumOption: const Option.none());
 
       final result = await sut.getRemovalCandidates(userId, cutoffDate);
@@ -314,16 +287,13 @@ void main() {
     });
 
     test('excludes assets in user-excluded albums', () async {
-      // Create two regular albums
       final includeAlbum = await ctx.newLocalAlbum();
       final excludeAlbum = await ctx.newLocalAlbum();
 
-      // Asset in included album - should be included
       final includedRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final includedAsset = await ctx.newLocalAsset(checksum: includedRemoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: includeAlbum.id, assetId: includedAsset.id);
 
-      // Asset in excluded album - should NOT be included
       final excludedRemoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final excludedAsset = await ctx.newLocalAsset(checksum: excludedRemoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: excludeAlbum.id, assetId: excludedAsset.id);
@@ -335,22 +305,18 @@ void main() {
     });
 
     test('excludes assets that are in any of multiple excluded albums', () async {
-      // Create multiple albums
       final album1 = await ctx.newLocalAlbum();
       final album2 = await ctx.newLocalAlbum();
       final album3 = await ctx.newLocalAlbum();
 
-      // Asset in album-1 (excluded) - should NOT be included
       final remote1 = await ctx.newRemoteAsset(ownerId: userId);
       final local1 = await ctx.newLocalAsset(checksum: remote1.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: album1.id, assetId: local1.id);
 
-      // Asset in album-2 (excluded) - should NOT be included
       final remote2 = await ctx.newRemoteAsset(ownerId: userId);
       final local2 = await ctx.newLocalAsset(checksum: remote2.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: album2.id, assetId: local2.id);
 
-      // Asset in album-3 (not excluded) - should be included
       final remote3 = await ctx.newRemoteAsset(ownerId: userId);
       final local3 = await ctx.newLocalAsset(checksum: remote3.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: album3.id, assetId: local3.id);
@@ -364,7 +330,6 @@ void main() {
       final includedAlbum = await ctx.newLocalAlbum();
       final excludedAlbum = await ctx.newLocalAlbum();
 
-      // Asset in BOTH albums - should be excluded because it's in an excluded album
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final localAsset = await ctx.newLocalAsset(checksum: remoteAsset.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: includedAlbum.id, assetId: localAsset.id);
@@ -384,7 +349,6 @@ void main() {
       final remote2 = await ctx.newRemoteAsset(ownerId: userId);
       await ctx.newLocalAsset(checksum: remote2.checksum, createdAt: beforeCutoff);
 
-      // Empty excludedAlbumIds should include all eligible assets
       final result = await sut.getRemovalCandidates(userId, cutoffDate, keepAlbumIds: {});
       expect(result.assets.length, 2);
     });
@@ -392,11 +356,9 @@ void main() {
     test('excludes asset not in any album when album is excluded', () async {
       final excludedAlbum = await ctx.newLocalAlbum();
 
-      // Asset NOT in any album - should be included
       final noAlbumRemote = await ctx.newRemoteAsset(ownerId: userId);
       final noAlbumAsset = await ctx.newLocalAsset(checksum: noAlbumRemote.checksum, createdAt: beforeCutoff);
 
-      // Asset in excluded album - should NOT be included
       final excludedRemote = await ctx.newRemoteAsset(ownerId: userId);
       final excludedAsset = await ctx.newLocalAsset(checksum: excludedRemote.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: excludedAlbum.id, assetId: excludedAsset.id);
@@ -410,7 +372,6 @@ void main() {
       final excludedAlbum = await ctx.newLocalAlbum();
       final regularAlbum = await ctx.newLocalAlbum();
 
-      // Photo in excluded album - should NOT be included (album excluded)
       final photoExcludedRemote = await ctx.newRemoteAsset(ownerId: userId);
       final photoExcludedAsset = await ctx.newLocalAsset(
         checksum: photoExcludedRemote.checksum,
@@ -418,7 +379,6 @@ void main() {
       );
       await ctx.newLocalAlbumAsset(albumId: excludedAlbum.id, assetId: photoExcludedAsset.id);
 
-      // Video in regular album - should be included (keepMediaType photosOnly = delete videos)
       final videoRemote = await ctx.newRemoteAsset(ownerId: userId);
       final videoAsset = await ctx.newLocalAsset(
         checksum: videoRemote.checksum,
@@ -427,7 +387,6 @@ void main() {
       );
       await ctx.newLocalAlbumAsset(albumId: regularAlbum.id, assetId: videoAsset.id);
 
-      // Photo in regular album - should NOT be included (keepMediaType photosOnly = keep photos)
       final photoRegularRemote = await ctx.newRemoteAsset(ownerId: userId);
       final photoRegularAsset = await ctx.newLocalAsset(checksum: photoRegularRemote.checksum, createdAt: beforeCutoff);
       await ctx.newLocalAlbumAsset(albumId: regularAlbum.id, assetId: photoRegularAsset.id);

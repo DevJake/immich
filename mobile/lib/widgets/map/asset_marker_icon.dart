@@ -18,7 +18,6 @@ class AssetMarkerIcon extends StatelessWidget {
         return SizedOverflowBox(
           size: Size(pinWidth, pinHeight),
           child: Stack(
-            // alignment: AlignmentGeometry.center,
             children: [
               Positioned(
                 bottom: 0,
@@ -84,7 +83,6 @@ class _PinPainter extends CustomPainter {
     canvas.drawCircle(Offset(size.width / 2, size.height), primaryRadius, primaryBrush);
     canvas.drawCircle(Offset(size.width / 2, size.height), secondaryRadius, secondaryBrush);
     canvas.drawPath(getTrianglePath(size.width, size.height), primaryBrush);
-    // The line is to make the above triangluar path more prominent since it has a slight curve
     canvas.drawLine(Offset(size.width / 2, 0), Offset(size.width / 2, size.height), lineBrush);
   }
 

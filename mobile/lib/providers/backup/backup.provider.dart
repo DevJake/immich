@@ -111,7 +111,6 @@ class BackupNotifier extends StateNotifier<BackupState> {
     );
   }
 
-  /// Remove upload item from state
   void _removeUploadItem(String taskId) {
     if (!mounted) {
       _logger.warning("Skip _removeUploadItem: notifier disposed");
@@ -156,26 +155,20 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   Future<void> startForegroundBackup(String userId) async {
-    // Cancel any existing backup before starting a new one
     if (_cancelToken != null) {
       stopForegroundBackup(reason: "restarting the backup");
     }
 
     state = state.copyWith(error: BackupError.none);
 
-    // A pause during the recount below nulls _cancelToken, so the run keeps its own reference.
     final cancelToken = Completer<void>();
     _cancelToken = cancelToken;
     _privateUploads.clear();
 
-    // TODO: Once the tmp cleanup is fixed, revert this and handle it differently.
-    // Since we clean up tmp files whenever a foreground upload starts, we need to cancel ongoing background uploads.
     if (CurrentPlatform.isIOS) {
       await _backgroundUploadService.cancel();
     }
 
-    // Re-baseline the counters against the same DB read that feeds this run's candidate list,
-    // otherwise a resume counts duplicate successes against the old baseline (#26215).
     await getBackupStatus(userId);
 
     return _foregroundUploadService.uploadCandidates(

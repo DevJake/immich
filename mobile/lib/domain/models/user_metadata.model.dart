@@ -4,12 +4,7 @@ import 'package:immich_mobile/domain/models/user.model.dart';
 
 part 'user_metadata.model.freezed.dart';
 
-enum UserMetadataKey {
-  // do not change this order!
-  onboarding,
-  preferences,
-  license,
-}
+enum UserMetadataKey { onboarding, preferences, license }
 
 @freezed
 abstract class Onboarding with _$Onboarding {
@@ -72,7 +67,6 @@ abstract class License with _$License {
   }
 }
 
-// Model for a user metadata stored in the server
 @freezed
 abstract class UserMetadata with _$UserMetadata {
   @Assert(

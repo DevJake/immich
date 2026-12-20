@@ -83,7 +83,6 @@ class GCastService {
       case "IDLE":
         onCastState?.call(CastState.idle);
 
-        // stop polling for media status if the video finished playing
         if (status["idleReason"] == "FINISHED") {
           _mediaStatusPollingTimer?.cancel();
         }
@@ -117,16 +116,12 @@ class GCastService {
   }
 
   bool isSessionValid() {
-    // check if we already have a session token
-    // we should always have a expiration date
     if (sessionKey == null || sessionKey?.expiresAt == null) {
       return false;
     }
 
     final tokenExpiration = DateTime.parse(sessionKey!.expiresAt!);
 
-    // we want to make sure we have at least 10 seconds remaining in the session
-    // this is to account for network latency and other delays when sending the request
     final bufferedExpiration = tokenExpiration.subtract(const Duration(seconds: 10));
 
     return bufferedExpiration.isAfter(DateTime.now());
@@ -139,7 +134,6 @@ class GCastService {
       return;
     }
 
-    // create a session key
     if (!isSessionValid()) {
       sessionKey = await _sessionsApiService.createSession(
         "Cast",
@@ -154,7 +148,6 @@ class GCastService {
 
     final authenticatedURL = "$unauthenticatedUrl&sessionKey=${sessionKey?.token}";
 
-    // get image mime type
     final mimeType = await _assetApiRepository.getAssetMIMEType(asset.id);
 
     if (mimeType == null) {
@@ -174,9 +167,6 @@ class GCastService {
 
     currentAssetId = asset.id;
 
-    // we need to poll for media status since the cast device does not
-    // send a message when the media is loaded for whatever reason
-    // only do this on videos
     _mediaStatusPollingTimer?.cancel();
 
     if (asset.isVideo) {
@@ -216,7 +206,6 @@ class GCastService {
     currentAssetId = null;
   }
 
-  // 0x01 is display capability bitmask
   bool isDisplay(int ca) => (ca & 0x01) != 0;
 
   Future<List<(String, CastDestinationType, dynamic)>> getDevices() async {

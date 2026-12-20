@@ -20,9 +20,7 @@ import 'package:immich_mobile/widgets/common/immich_loading_indicator.dart';
 import '../../unit/factories/remote_asset_factory.dart';
 import '../../unit/presentation/presentation_context.dart';
 
-/// A VideoPlayerNotifier that records play/pause events
 class FakeVideoPlayer extends VideoPlayerNotifier {
-  /// Every call made against this video, in order
   final calls = <String>[];
 
   void emit(VideoPlayerState next) => state = next;
@@ -36,7 +34,6 @@ class FakeVideoPlayer extends VideoPlayerNotifier {
 
 const slideDuration = Duration(seconds: 3);
 
-/// A small step to precisely test event timing
 const tick = Duration(milliseconds: 1);
 
 List<BaseAsset> images(int count) => List.generate(count, (_) => RemoteAssetFactory.create());
@@ -47,7 +44,6 @@ TimelineService timelineOf(List<BaseAsset> assets, {TimelineAssetSource? source}
   origin: TimelineOrigin.main,
 ));
 
-/// A timeline whose last asset is still loading
 TimelineService partlyLoaded(List<BaseAsset> assets, {Completer<void>? stall}) {
   var loadCount = 0;
 
@@ -108,15 +104,12 @@ void main() {
     });
   }
 
-  /// The delegate for this page
   SlideshowDelegate delegateOf(WidgetTester tester) =>
       tester.state<ConsumerState<SlideshowPage>>(find.byType(SlideshowPage)) as SlideshowDelegate;
 
-  /// The currently visible slide index
   int visibleIndex(WidgetTester tester) =>
       tester.widgetList<SlideshowSlide>(find.byType(SlideshowSlide)).firstWhere((slide) => slide.isCurrent).index;
 
-  /// The current value of the Ken Burns zoom for a particular slide
   double currentZoomOf(WidgetTester tester, int index) => tester
       .widget<SlideshowSlide>(find.byWidgetPredicate((w) => w is SlideshowSlide && w.index == index && !w.frozen))
       .zoom
@@ -130,7 +123,6 @@ void main() {
   Future<void> tapScreen(WidgetTester tester) async {
     await tester.tap(find.byType(PageView));
 
-    // The app bar does stuff in post frame, so we need to run twice
     await tester.pump();
     await tester.pump();
   }
@@ -145,7 +137,6 @@ void main() {
       expect(currentZoomOf(tester, 0), 0.0);
 
       await tester.pump(slideDuration * 0.5);
-      // 50% through duration we should see 50% of the zoom completed
       expect(currentZoomOf(tester, 0), closeTo(0.5, 0.01));
     });
 
@@ -153,7 +144,6 @@ void main() {
       await tester.pump(slideDuration + tick);
       await tester.pump();
 
-      // The previous slide zoomed in, so this one starts zoomed in and will zoom out
       expect(currentZoomOf(tester, 1), closeTo(1.0, 0.01));
 
       await tester.pump(slideDuration * 0.3);
@@ -172,7 +162,6 @@ void main() {
       await tester.pump(slideDuration + tick);
       await tester.pump();
 
-      // The old slide covers the new one, then is removed
       expect(tester.widget<SlideshowSlide>(fadingSlide).index, 0);
       expect(visibleIndex(tester), 1);
 
@@ -230,7 +219,6 @@ void main() {
     slideshowTest('should stop slide movement and progress bar when paused', (tester) async {
       await tester.pump(slideDuration * 0.5);
 
-      // Show AppBar and pause the app
       await tapScreen(tester);
       await tester.tap(find.byIcon(Icons.pause));
       await tester.pump();
@@ -251,10 +239,8 @@ void main() {
       await tester.pump();
       await tester.tap(find.byIcon(Icons.play_arrow));
 
-      // Resuming restarts the ticker, so this frame is its new baseline and elapses nothing
       await tester.pump();
 
-      // We should have precisely 36% left before transition
       await tester.pump(slideDuration * 0.36 - tick);
       expect(visibleIndex(tester), 0);
 
@@ -268,15 +254,12 @@ void main() {
       await tester.pump(slideDuration + tick);
       expect(visibleIndex(tester), 1);
 
-      // This slide will get stuck
       await tester.pump(slideDuration + tick);
 
-      // Since the slide is stuck, the user swipes back to the first asset
       await tester.drag(find.byType(PageView), const Offset(800, 0));
       await tester.pump();
       expect(visibleIndex(tester), 0);
 
-      // The stuck slide loads, but it doesn't matter
       arrived.complete();
       await tester.pump();
       await tester.pump();
@@ -369,7 +352,6 @@ void main() {
         delegateOf(tester).onPlaybackChanged(0, true);
         expect(player.calls, ['pause', 'play']);
 
-        // An image does nothing here
         delegateOf(tester).onPlaybackChanged(1, true);
         expect(player.calls, ['pause', 'play']);
       },

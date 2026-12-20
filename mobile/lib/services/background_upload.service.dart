@@ -54,7 +54,6 @@ final backgroundUploadServiceProvider = Provider((ref) {
   return service;
 });
 
-/// Metadata for upload tasks to track live photo handling
 @Freezed(fromJson: false, toJson: false)
 abstract class UploadTaskMetadata with _$UploadTaskMetadata {
   const UploadTaskMetadata._();
@@ -93,10 +92,6 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
   String toJson() => json.encode(toMap());
 }
 
-/// Service for handling background uploads using iOS URLSession (background_downloader)
-///
-/// This service handles asynchronous background uploads that can continue
-/// even when the app is suspended. Primarily used for iOS background backup.
 class BackgroundUploadService {
   BackgroundUploadService(
     this._uploadRepository,
@@ -159,20 +154,14 @@ class BackgroundUploadService {
     unawaited(_taskProgressController.close());
   }
 
-  /// Enqueue tasks to the background upload queue
   Future<List<bool>> enqueueTasks(List<UploadTask> tasks) {
     return _uploadRepository.enqueueBackgroundAll(tasks);
   }
 
-  /// Get a list of tasks that are ENQUEUED or RUNNING
   Future<List<Task>> getActiveTasks(String group) {
     return _uploadRepository.getActiveTasks(group);
   }
 
-  /// Start background upload using iOS URLSession
-  ///
-  /// Finds backup candidates, builds upload tasks, and enqueues them
-  /// for background processing.
   Future<void> uploadBackupCandidates(String userId) async {
     await _storageRepository.clearCache();
     shouldAbortQueuingTasks = false;
@@ -272,9 +261,6 @@ class BackgroundUploadService {
     });
   }
 
-  /// Cancel all ongoing background uploads and reset the upload queue
-  ///
-  /// Returns the number of tasks left in the queue
   Future<int> cancel() async {
     shouldAbortQueuingTasks = true;
     _pendingPrivateTasks.clear();
@@ -290,7 +276,6 @@ class BackgroundUploadService {
     return activeTasks.length;
   }
 
-  /// Resume background backup processing
   Future<void> resume() {
     return _uploadRepository.start();
   }
@@ -373,7 +358,6 @@ class BackgroundUploadService {
       }
 
       final metadata = UploadTaskMetadata.fromJson(update.task.metaData);
-      // The video half of a live photo carries isLivePhotos; the still that follows is the final asset
       if (metadata.isLivePhotos) {
         return;
       }
@@ -404,13 +388,6 @@ class BackgroundUploadService {
 
     File? file;
 
-    /// iOS LivePhoto has two files: a photo and a video.
-    /// They are uploaded separately, with video file being upload first, then returned with the assetId
-    /// The assetId is then used as a metadata for the photo file upload task.
-    ///
-    /// We implement two separate upload groups for this, the normal one for the video file
-    /// and the higher priority group for the photo file because the video file is already uploaded.
-
     if (exportedFiles != null) {
       file = isLivePhoto ? exportedFiles.motionFile : exportedFiles.file;
     } else if (isLivePhoto) {
@@ -425,7 +402,6 @@ class BackgroundUploadService {
     }
 
     final fileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
-    // Some apps (e.g. DJI/Fusion) return names without an extension; fall back to the asset name for those.
     final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
     final originalFileName = p.setExtension(fileName, extension);
     if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
@@ -454,7 +430,6 @@ class BackgroundUploadService {
       priority: priority,
       isFavorite: asset.isFavorite,
       requiresWiFi: requiresWiFi,
-      // Visibility hidden on upload to prevent the server from running regular jobs on the live photo asset
       fields: isLivePhoto ? {'visibility': uploadVisibility.motionPartVisibility.name} : uploadVisibility.uploadFields,
       cloudId: isLivePhoto ? null : asset.cloudId,
       adjustmentTime: isLivePhoto ? null : asset.adjustmentTime?.toIso8601String(),
@@ -500,7 +475,7 @@ class BackgroundUploadService {
       ).toJson(),
       fields: fields,
       group: kBackupLivePhotoGroup,
-      priority: 0, // Highest priority to get upload immediately
+      priority: 0,
       isFavorite: asset.isFavorite,
       requiresWiFi: requiresWiFi,
       cloudId: asset.cloudId,

@@ -85,7 +85,6 @@ struct Album: Codable, Equatable {
     case Album.FAVORITES:
       return SearchFilter(isFavorite: true)
 
-    // regular album
     default:
       return SearchFilter(albumIds: [id])
     }
@@ -101,8 +100,6 @@ struct Album: Codable, Equatable {
   }
 }
 
-// MARK: API
-
 class ImmichAPI {
   typealias CustomHeaders = [String:String]
   struct ServerConfig {
@@ -114,7 +111,6 @@ class ImmichAPI {
   let serverConfig: ServerConfig
 
   init() async throws {
-    // fetch the credentials from the UserDefaults store that dart placed here
     guard let defaults = UserDefaults(suiteName: IMMICH_SHARE_GROUP),
       let serverURL = defaults.string(forKey: "widget_server_url"),
       let sessionKey = defaults.string(forKey: "widget_auth_token")
@@ -126,7 +122,6 @@ class ImmichAPI {
       throw WidgetError.noLogin
     }
     
-    // custom headers come in the form of KV pairs in JSON
     var customHeadersJSON = (defaults.string(forKey: "widget_custom_headers") ?? "")
     var customHeaders: CustomHeaders = [:]
     
@@ -151,12 +146,10 @@ class ImmichAPI {
       fatalError("Invalid base URL")
     }
 
-    // Combine the base URL and API path
     let fullPath = baseURL.appendingPathComponent(
       endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     )
 
-    // Add the session key as a query parameter
     var components = URLComponents(
       url: fullPath,
       resolvingAgainstBaseURL: false
@@ -179,7 +172,6 @@ class ImmichAPI {
     async throws
     -> [Asset]
   {
-    // get URL
     guard
       let searchURL = buildRequestURL(
         serverConfig: serverConfig,
@@ -197,12 +189,10 @@ class ImmichAPI {
     
     let (data, _) = try await URLSession.shared.data(for: request)
 
-    // decode data
     return try JSONDecoder().decode([Asset].self, from: data)
   }
 
   func fetchMemory(for date: Date) async throws -> [MemoryResult] {
-    // get URL
     let localDay = date.formatted(
       Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateSeparator(.dash)
     )
@@ -223,7 +213,6 @@ class ImmichAPI {
 
     let (data, _) = try await URLSession.shared.data(for: request)
 
-    // decode data
     return try JSONDecoder().decode([MemoryResult].self, from: data)
   }
 
@@ -246,8 +235,6 @@ class ImmichAPI {
       throw .invalidURL
     }
     var maxPixelSize = 512
-    // Decoding to fill the widget, a panorama's long edge can exceed the memory limit.
-    // To prevent this, cap the long side at 2x the widget.
     let maxDecodeMultiplier = 2
 
     if let targetSize,
@@ -290,7 +277,6 @@ class ImmichAPI {
   }
 
   func fetchAlbums() async throws -> [Album] {
-    // get URL
     guard
       let searchURL = buildRequestURL(
         serverConfig: serverConfig,
@@ -306,12 +292,10 @@ class ImmichAPI {
     
     let (data, _) = try await URLSession.shared.data(for: request)
 
-    // decode data
     return try JSONDecoder().decode([Album].self, from: data)
   }
 }
 
-// We need a shared cache for albums to efficiently handle the album picker queries
 actor AlbumCache {
   static let shared = AlbumCache()
 
@@ -319,10 +303,6 @@ actor AlbumCache {
   private var albums: [Album]? = nil
 
   func getAlbums(refresh: Bool = false) async throws -> [Album] {
-    // Check the API before we try to show cached albums
-    // Sometimes iOS caches this object and keeps it around
-    // even after nuking the timeline
-
     api = try? await ImmichAPI()
 
     guard api != nil else {

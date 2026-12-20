@@ -7,7 +7,6 @@ import Photos
 final class RemoteImageRequest: ImageRequest {
   var task: URLSessionDataTask?
   let id: Int64
-  /// Lets cancellation stop a native decode partway through.
   let decodeCancelled = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
 
   init(id: Int64, completion: @escaping @Sendable (Result<[String: Int64]?, any Error>) -> Void) {
@@ -74,8 +73,6 @@ class RemoteImageApiImpl: NSObject, RemoteImageApi {
       return request.completion(.failure(PigeonError(code: "", message: "No data received", details: nil)))
     }
 
-    // Flutter can't decode JPEG XL and older iOS versions can't either, so this applies to encoded requests too.
-    // ImageIO can't read AVIF before iOS 16, so it goes to the core there too.
     if let mime = response?.mimeType, mime == "image/jxl" || mime == "image/avif" {
       ImageProcessing.queue.addOperation {
         if request.isCancelled {
@@ -195,7 +192,6 @@ class RemoteImageApiImpl: NSObject, RemoteImageApi {
     return width * height * 4 > Double(ImageProcessing.largeImageThreshold)
   }
 
-  /// Returns the longest rendered edge needed to cover the requested size.
   private static func targetThumbnailRenderSize(imageSource: CGImageSource, width: Int64?, height: Int64?) -> Int? {
     guard let width,
           let height,

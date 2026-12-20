@@ -109,16 +109,11 @@ ThemeData getThemeData({required ColorScheme colorScheme, required Locale locale
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       // ignore: deprecated_member_use
       year2023: false,
-      // TODO: Uncommented after upgrade to version later than 3.29.2
-      // circularTrackColor: Colors.black12,
       trackGap: 3,
     ),
   );
 }
 
-// This method replaces all surface shades in ImmichTheme to a static ones
-// as we are creating the colorscheme through seedColor the default surfaces are
-// tinted with primary color
 ImmichTheme decolorizeSurfaces({required ImmichTheme theme}) {
   return ImmichTheme(
     light: theme.light.copyWith(
@@ -154,7 +149,6 @@ ImmichTheme decolorizeSurfaces({required ImmichTheme theme}) {
 
 String? _getFontFamilyFromLocale(Locale locale) {
   if (localesNotSupportedByAppFont.contains(locale)) {
-    // Let Flutter use the default font
     return null;
   }
   return 'GoogleSans';

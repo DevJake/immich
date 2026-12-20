@@ -46,7 +46,6 @@ class FavoriteBottomSheet extends ConsumerWidget {
         ImmichToast.show(context: context, msg: context.t.add_to_album_bottom_sheet_some_local_assets);
       }
 
-      // Only report the failure when nothing was added; if some succeeded we show "added".
       if (result.added > 0) {
         ImmichToast.show(
           context: context,

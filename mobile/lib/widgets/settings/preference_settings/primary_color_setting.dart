@@ -39,7 +39,6 @@ class PrimaryColorSetting extends HookConsumerWidget {
     void onPrimaryColorChange(ImmichColorPreset colorPreset) {
       unawaited(ref.read(settingsProvider).write(.themePrimaryColor, colorPreset));
 
-      //turn off system color setting
       if (themeConfig.dynamicTheme) {
         unawaited(ref.read(settingsProvider).write(.themeDynamic, false));
       }

@@ -62,7 +62,6 @@ class FolderPage extends HookConsumerWidget {
       return null;
     }, []);
 
-    // Update current folder when root structure changes
     useEffect(() {
       if (folder != null && folderState.hasValue) {
         final updatedFolder = _findFolderInStructure(folderState.value!, folder!);
@@ -116,7 +115,6 @@ class FolderContent extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final folderRenderlist = ref.watch(folderRenderListProvider(folder!));
 
-    // Initial asset fetch
     useEffect(() {
       if (folder == null) {
         return;

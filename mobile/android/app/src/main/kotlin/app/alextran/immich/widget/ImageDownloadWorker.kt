@@ -78,7 +78,6 @@ class ImageDownloadWorker(
     suspend fun cancel(context: Context, appWidgetId: Int) {
       WorkManager.getInstance(context).cancelAllWorkByTag("$uniqueWorkName-$appWidgetId")
 
-      // delete cached image
       val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
       val widgetConfig = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
       val currentImgUUID = widgetConfig[kImageUUID]
@@ -100,7 +99,6 @@ class ImageDownloadWorker(
 
       val serverConfig = ImmichAPI.getServerConfig(context)
 
-      // clear any image caches and go to "login" state if no credentials
       if (serverConfig == null) {
         if (!currentImgUUID.isNullOrEmpty()) {
           deleteImage(currentImgUUID)
@@ -116,22 +114,18 @@ class ImageDownloadWorker(
         return Result.success()
       }
 
-      // fetch new image
       val entry = when (widgetType) {
         WidgetType.RANDOM -> fetchRandom(serverConfig, widgetConfig)
         WidgetType.MEMORIES -> fetchMemory(serverConfig)
       }
 
-      // clear current image if it exists
       if (!currentImgUUID.isNullOrEmpty()) {
         deleteImage(currentImgUUID)
       }
 
-      // save a new image
       val imgUUID = UUID.randomUUID().toString()
       saveImage(entry.image, imgUUID)
 
-      // trigger the update routine with new image uuid
       updateWidget(glanceId, imgUUID, entry.subtitle, entry.deeplink)
 
       Result.success()
@@ -184,7 +178,6 @@ class ImageDownloadWorker(
 
     var randomSearch = api.fetchSearchResults(filters)
 
-    // handle an empty album, fallback to random
     if (randomSearch.isEmpty() && albumId != null) {
       randomSearch = api.fetchSearchResults(SearchFilters())
       subtitle = ""
@@ -211,7 +204,6 @@ class ImageDownloadWorker(
     var subtitle: String? = null
 
     if (memories.isNotEmpty()) {
-      // pick a random asset from a random memory
       val memory = memories.random()
       asset = memory.assets.random()
 

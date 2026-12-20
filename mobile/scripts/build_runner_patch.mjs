@@ -1,6 +1,3 @@
-// Prevents build_runner crashing when a source file is deleted from a path dependency, which commonly occurs to `generated/openapi` on branch switch
-//
-// Fixed upstream in 2.15.3 (https://github.com/dart-lang/build/pull/5022), but we can't take that dependency due to Dart analyzer being locked
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const packageConfig = new URL('../.dart_tool/package_config.json', import.meta.url);

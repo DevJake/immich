@@ -80,8 +80,6 @@ class LocalSyncService {
       );
 
       final dbAlbums = await _localAlbumRepository.getAll();
-      // On Android, we need to sync all albums since it is not possible to
-      // detect album deletions from the native side
       if (CurrentPlatform.isAndroid) {
         for (final album in dbAlbums) {
           if (_isCancelled) {
@@ -94,8 +92,6 @@ class LocalSyncService {
       }
 
       if (CurrentPlatform.isIOS) {
-        // On iOS, we need to full sync albums that are marked as cloud as the delta sync
-        // does not include changes for cloud albums.
         final cloudAlbums = deviceAlbums.where((a) => a.isCloud).toLocalAlbums();
         for (final album in cloudAlbums) {
           if (_isCancelled) {
@@ -184,14 +180,12 @@ class LocalSyncService {
   Future<void> removeAlbum(LocalAlbum a) async {
     _log.fine("Removing device album ${a.name}");
     try {
-      // Asset deletion is handled in the repository
       await _localAlbumRepository.deleteAlbum(a.id);
     } catch (e, s) {
       _log.warning("Error while removing device album", e, s);
     }
   }
 
-  // The deviceAlbum is ignored since we are going to refresh it anyways
   FutureOr<bool> updateAlbum(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     if (_isCancelled) {
       return false;
@@ -211,13 +205,11 @@ class LocalSyncService {
 
       _log.fine("Device album ${dbAlbum.name} has changed. Syncing...");
 
-      // Faster path - only new assets added
       if (await checkAddition(dbAlbum, deviceAlbum)) {
         _log.fine("Fast synced device album ${dbAlbum.name}");
         return true;
       }
 
-      // Slower path - full sync
       return await fullDiff(dbAlbum, deviceAlbum);
     } catch (e, s) {
       _log.warning("Error while diff device album", e, s);
@@ -226,12 +218,9 @@ class LocalSyncService {
   }
 
   @visibleForTesting
-  // The [deviceAlbum] is expected to be refreshed before calling this method
-  // with modified time and asset count
   Future<bool> checkAddition(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     try {
       _log.fine("Fast syncing device album ${dbAlbum.name}");
-      // Assets has been modified
       if (deviceAlbum.assetCount <= dbAlbum.assetCount) {
         _log.fine("Local album has modifications. Proceeding to full sync");
         return false;
@@ -240,13 +229,11 @@ class LocalSyncService {
       final updatedTime = (dbAlbum.updatedAt.millisecondsSinceEpoch ~/ 1000) + 1;
       final newAssetsCount = await _nativeSyncApi.getAssetsCountSince(deviceAlbum.id, updatedTime);
 
-      // Early return if no new assets were found
       if (newAssetsCount == 0) {
         _log.fine("No new assets found despite album having changes. Proceeding to full sync for ${dbAlbum.name}");
         return false;
       }
 
-      // Check whether there is only addition or if there has been deletions
       if (deviceAlbum.assetCount != dbAlbum.assetCount + newAssetsCount) {
         _log.fine("Local album has modifications. Proceeding to full sync");
         return false;
@@ -270,8 +257,6 @@ class LocalSyncService {
   }
 
   @visibleForTesting
-  // The [deviceAlbum] is expected to be refreshed before calling this method
-  // with modified time and asset count
   Future<bool> fullDiff(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     try {
       final platformAssetsInDevice = deviceAlbum.assetCount > 0
@@ -310,8 +295,6 @@ class LocalSyncService {
         assetsInDevice,
         compare: (a, b) => a.id.compareTo(b.id),
         both: (dbAsset, deviceAsset) {
-          // Custom comparison to check if the asset has been modified without
-          // comparing the checksum
           if (!_assetsEqual(dbAsset, deviceAsset)) {
             assetsToUpsert.add(deviceAsset);
             return true;

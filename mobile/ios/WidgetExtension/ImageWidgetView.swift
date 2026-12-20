@@ -44,7 +44,6 @@ private struct ImmichWidgetLoadingView: View {
       .foregroundStyle(.secondary)
 
     VStack(spacing: 8) {
-      // This is used as a nicer way to center the image, rather than using offsets
       messageText.hidden()
 
       Image("LaunchImage")

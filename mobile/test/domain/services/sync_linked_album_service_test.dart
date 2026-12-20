@@ -22,9 +22,6 @@ import '../../unit/factories/remote_album_factory.dart';
 import '../../unit/factories/user_factory.dart';
 
 void main() {
-  // A container with the service's deps overridden but cancellationProvider left
-  // alone, i.e. the root (main) isolate, where cancellationProvider has no
-  // override and throws if read. The UI reads this provider here.
   ProviderContainer rootContainer() {
     final drift = MockDrift();
     when(() => drift.localAlbumRepository).thenReturn(MockLocalAlbumRepository());
@@ -41,10 +38,6 @@ void main() {
     return container;
   }
 
-  // Regression for #29125 (Sync Albums toggle) and #29119 (can't leave the album
-  // selection screen): #28694 made the provider watch cancellationProvider, so
-  // reading it off the isolate threw. The cancellation now lives on the isolate
-  // call path, not the provider, so the UI can build it.
   test('builds on the root isolate without a cancellationProvider override', () {
     final container = rootContainer();
 

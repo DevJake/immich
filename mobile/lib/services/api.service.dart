@@ -45,8 +45,6 @@ class ApiService {
   late ConfigPublicApi configPublicApi;
 
   ApiService() {
-    // The below line ensures that the api clients are initialized when the service is instantiated
-    // This is required to avoid late initialization errors when the clients are access before the endpoint is resolved
     setEndpoint('');
   }
   final _log = Logger("ApiService");
@@ -88,18 +86,10 @@ class ApiService {
     final endpoint = await resolveEndpoint(serverUrl);
     setEndpoint(endpoint);
 
-    // Save in local database for next startup
     await Store.put(StoreKey.serverEndpoint, endpoint);
     return endpoint;
   }
 
-  /// Takes a server URL and attempts to resolve the API endpoint.
-  ///
-  /// Input: [schema://]host[:port][/path]
-  ///  schema - optional (default: https)
-  ///  host   - required
-  ///  port   - optional (default: based on schema)
-  ///  path   - optional
   Future<String> resolveEndpoint(String serverUrl) async {
     final url = normalizeServerUrl(serverUrl);
     try {
@@ -115,7 +105,6 @@ class ApiService {
   Future<String> _resolveEndpoint(String baseUrl) async {
     String url = baseUrl;
 
-    // Check for /.well-known/immich
     final wellKnownEndpoint = await _getWellKnownEndpoint(url);
     if (wellKnownEndpoint.isNotEmpty) {
       url = normalizeServerUrl(wellKnownEndpoint);
@@ -132,7 +121,6 @@ class ApiService {
   Future<String?> _findAvailableEndpoint(String serverUrl) async {
     final endpoint = serverUrl.endsWith('/api') ? serverUrl : '$serverUrl/api';
 
-    // Probe with a throwaway client so the shared client keeps pointing at the active endpoint
     final probeClient = ApiClient(basePath: endpoint)..client = NetworkRepository.client;
 
     try {
@@ -166,7 +154,6 @@ class ApiService {
         final endpoint = data['api']['endpoint'].toString();
 
         if (endpoint.startsWith('/')) {
-          // Full URL is relative to base
           return "$baseUrl$endpoint";
         }
         return endpoint;

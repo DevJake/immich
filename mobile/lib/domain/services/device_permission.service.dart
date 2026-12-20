@@ -19,10 +19,10 @@ class DevicePermissionService {
     }
 
     final sdkVersion = await _permissionRepository.getAndroidSdkVersion();
-    const maxExternalStorageSdk = 32; // READ/WRITE_EXTERNAL_STORAGE - Android 12.1
+    const maxExternalStorageSdk = 32;
     final status = sdkVersion <= maxExternalStorageSdk ? await handler(.storage) : await _photosAndVideos(handler);
 
-    const minMediaLocationSdk = 29; // ACCESS_MEDIA_LOCATION - Android 10
+    const minMediaLocationSdk = 29;
     if (status.hasAccess && sdkVersion >= minMediaLocationSdk) {
       final mediaLocation = await handler(.mediaLocation);
       return mediaLocation.hasAccess ? status : mediaLocation;

@@ -4,7 +4,6 @@ import 'package:immich_mobile/theme/color_scheme.dart';
 import 'package:immich_mobile/theme/dynamic_theme.dart';
 import 'package:immich_mobile/theme/theme_data.dart';
 
-// Provider for current selected theme
 final immichThemeProvider = StateProvider<ImmichTheme>((ref) {
   final themeConfig = ref.watch(appConfigProvider.select((config) => config.theme));
 

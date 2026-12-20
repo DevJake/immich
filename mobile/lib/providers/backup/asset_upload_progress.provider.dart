@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Tracks per-asset upload progress.
-/// Key: local asset ID, Value: upload progress 0.0 to 1.0, or -1.0 for error
 class AssetUploadProgressNotifier extends Notifier<Map<String, double>> {
   static const double errorValue = -1.0;
 

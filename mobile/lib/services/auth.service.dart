@@ -45,14 +45,6 @@ class AuthService {
     this._backgroundSyncManager,
   );
 
-  /// Validates the provided server URL by resolving and setting the endpoint.
-  /// Also sets the device info header and stores the valid URL.
-  ///
-  /// [url] - The server URL to be validated.
-  ///
-  /// Returns the validated and resolved server URL as a [String].
-  ///
-  /// Throws an exception if the URL cannot be resolved or set.
   Future<String> validateServerUrl(String url) async {
     final validUrl = await _apiService.resolveAndSetEndpoint(url);
     await _apiService.setDeviceInfoHeader();
@@ -84,13 +76,6 @@ class AuthService {
     return _authApiRepository.login(email, password);
   }
 
-  /// Performs user logout operation by making a server request and clearing local data.
-  ///
-  /// This method attempts to log out the user through the authentication API repository.
-  /// If the server request fails, the error is logged but local data is still cleared.
-  /// The local data cleanup is guaranteed to execute regardless of the server request outcome.
-  ///
-  /// Throws any unhandled exceptions from the API request or local data clearing operations.
   Future<void> logout() async {
     try {
       await _authApiRepository.logout();
@@ -105,17 +90,7 @@ class AuthService {
     }
   }
 
-  /// Clears all local authentication-related data.
-  ///
-  /// This method performs a concurrent deletion of:
-  /// - Authentication repository data
-  /// - Current user information
-  /// - Access token
-  /// - Server-specific endpoint configuration
-  ///
-  /// All deletions are executed in parallel using [Future.wait].
   Future<void> clearLocalData() async {
-    // Cancel any ongoing background sync operations before clearing data
     await _backgroundSyncManager.cancel();
     await Future.wait([
       _authRepository.clearLocalData(),

@@ -20,7 +20,6 @@ class _MockHttpClient extends Mock implements http.Client {}
 
 class _FakeBaseRequest extends Fake implements http.BaseRequest {}
 
-// keeps the FileDownloader singleton off the disk and off the platform channels
 class _NoStorage extends Fake implements PersistentStorage {
   @override
   Future<void> initialize() async {}
@@ -46,7 +45,6 @@ void main() {
     sut = UploadRepository();
   });
 
-  // consumes the body like a real client would, so a reused request would blow up on the second send
   void stubSend(FutureOr<http.StreamedResponse> Function(int attempt) answer) {
     var attempt = 0;
     when(() => client.send(any())).thenAnswer((invocation) async {

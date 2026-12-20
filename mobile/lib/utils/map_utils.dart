@@ -1,4 +1,3 @@
-// TODO: Dedupe against lib/presentation/widgets/map/map_utils.dart
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -45,7 +44,6 @@ class MapUtils {
       }
 
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        // Open app settings only if you did not request for permission before
         if (permission == LocationPermission.deniedForever && !shouldRequestPermission && !silent) {
           await Geolocator.openAppSettings();
         }

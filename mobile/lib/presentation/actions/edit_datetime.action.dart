@@ -57,7 +57,6 @@ class EditDateTimeAction extends AssetActionBuilder {
       if (origin != null) {
         final exif = await remoteAssetRepository.watchExif(origin.id).first;
 
-        // Prefer the EXIF timezone, so the picker opens on what the asset actually shows.
         DateTime dateTime = origin.createdAt.toLocal();
         offset = dateTime.timeZoneOffset;
         if (exif?.dateTimeOriginal case final original?) {

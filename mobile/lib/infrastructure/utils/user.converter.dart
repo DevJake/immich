@@ -1,9 +1,7 @@
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:openapi/api.dart';
 
-// TODO: Move to repository once all classes are refactored
 abstract final class UserConverter {
-  /// Base user dto used where the complete user object is not required
   static UserDto fromSimpleUserDto(UserResponseDto dto) => UserDto(
     id: dto.id,
     email: dto.email,

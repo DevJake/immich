@@ -220,7 +220,6 @@ void main() {
 
         unawaited(sut.onIosUpload(true, 20));
         async.elapse(const Duration(seconds: 20));
-        // a cancelled sync can still return true
         remoteSync.complete(true);
         async.flushMicrotasks();
 

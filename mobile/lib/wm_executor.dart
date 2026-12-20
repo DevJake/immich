@@ -1,4 +1,3 @@
-// part of 'package:worker_manager/worker_manager.dart';
 // ignore_for_file: implementation_imports, avoid_print
 
 import 'dart:async';
@@ -12,7 +11,6 @@ import 'package:worker_manager/worker_manager.dart';
 
 final workerManagerPatch = _Executor();
 
-// [-2^54; 2^53] is compatible with dart2js, see core.int doc
 const _minId = -9007199254740992;
 const _maxId = 9007199254740992;
 
@@ -93,8 +91,6 @@ class _Executor extends Mixinable<_Executor> with _ExecutorLogger {
     super.dispose();
   }
 
-  /// Runs [execution] on a worker isolate; its [Completer] completes when the
-  /// returned [Cancelable] is cancelled.
   Cancelable<R> executeGentle<R>(GentleExecution<R> execution, {WorkPriority priority = WorkPriority.immediately}) {
     if (_nextTaskId + 1 == _maxId) {
       _nextTaskId = _minId;
@@ -158,8 +154,6 @@ class _Executor extends Mixinable<_Executor> with _ExecutorLogger {
           .work(task)
           .then(
             (value) {
-              //might be completed by cancel and it is normal.
-              //Assuming that worker finished with error and cleaned gracefully
               task.complete(value, null, null);
             },
             onError: (error, st) {
@@ -168,8 +162,6 @@ class _Executor extends Mixinable<_Executor> with _ExecutorLogger {
           )
           .whenComplete(() {
             if (_dynamicSpawning && _queue.isEmpty) {
-              // Retire the idle worker; shutdown() nulls its fields so the husk
-              // stays pooled and is revived by initialize() if work arrives.
               unawaited(availableWorker.shutdown());
             }
             _schedule();
@@ -181,7 +173,6 @@ class _Executor extends Mixinable<_Executor> with _ExecutorLogger {
   void _cancel(Task task) {
     task.cancel();
     _queue.remove(task);
-    // All tasks are gentle: signal cancellation; the worker unwinds on its own.
     _pool.firstWhereOrNull((worker) => worker.taskId == task.id)?.cancelGentle();
     super._cancel(task);
   }

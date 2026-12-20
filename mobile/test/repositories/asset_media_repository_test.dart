@@ -65,8 +65,6 @@ void main() {
     store = await StoreService.init(storeRepository: StoreRepository(db), listenUpdates: false);
     await SettingsRepository.ensureInitialized(db);
     await Store.put(StoreKey.serverEndpoint, 'https://example.com/api');
-    // the downloader keeps the storage it gets on its first call. the default one spawns an isolate
-    // that needs the real path_provider plugin, so a stub answers init and the resume data cleanup
     persistentStorage = _MockPersistentStorage();
     when(persistentStorage.initialize).thenAnswer((_) async {});
     when(() => persistentStorage.removeResumeData(any())).thenAnswer((_) async {});
@@ -88,12 +86,10 @@ void main() {
     taskDirs = [];
     failedRemoteIds = {};
 
-    // keeps every temp path the code asks for inside this test's own folder
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => tempRoot.path,
     );
-    // captures the file paths the share sheet would receive
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('dev.fluttercommunity.plus/share'),
       (call) async {
@@ -102,7 +98,6 @@ void main() {
         return 'success';
       },
     );
-    // stands in for a real download, writes the file and reports the task status
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('com.bbflight.background_downloader'),
       (call) async {

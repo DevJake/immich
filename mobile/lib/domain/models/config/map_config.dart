@@ -18,7 +18,6 @@ abstract class MapConfig with _$MapConfig {
     DateTime? customTo,
   }) = _MapConfig;
 
-  // We patch `customFrom` and `customTo`, which prevents us from using Freezed `copyWith`
   MapConfig copyWith({
     int? relativeDays,
     bool? favoritesOnly,

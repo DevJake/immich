@@ -58,7 +58,6 @@ class PeopleDetails extends ConsumerWidget {
                           final previousRouteData = ref.read(previousRouteDataProvider);
                           final previousRouteArgs = previousRouteData?.arguments;
 
-                          // Prevent circular navigation
                           if (previousRouteArgs is PersonRouteArgs && previousRouteArgs.person.id == person.id) {
                             context.back();
                             return;

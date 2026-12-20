@@ -46,7 +46,6 @@ class TimelineFactory {
 
   GroupAssetsBy get groupBy {
     final group = _settingsRepository.appConfig.timeline.groupAssetsBy;
-    // We do not support auto grouping in the new timeline yet, fallback to day grouping
     return group == GroupAssetsBy.auto ? GroupAssetsBy.day : group;
   }
 
@@ -86,7 +85,6 @@ class TimelineFactory {
   TimelineService fromAssetsWithBuckets(List<BaseAsset> assets, TimelineOrigin type) =>
       TimelineService(_timelineRepository.fromAssetsWithBuckets(assets, type));
 
-  /// Creates a TimelineService for serving geographical map queries, such assets within bounded locations
   TimelineService geographicMap(
     List<String> userIds,
     TimelineMapOptions Function() currentOptions,
@@ -121,8 +119,6 @@ class TimelineService {
           } else {
             final int offset;
             final int count;
-            // When the buffer is empty or the old bufferOffset is greater than the new total assets,
-            // we need to reset the buffer and load the first batch of assets.
             if (_bufferOffset >= totalAssets || _buffer.isEmpty) {
               offset = 0;
               count = kTimelineAssetLoadBatchSize;
@@ -134,7 +130,6 @@ class TimelineService {
             _bufferOffset = offset;
           }
 
-          // change the state's total assets count only after the buffer is reloaded
           _totalAssets = totalAssets;
           EventStream.shared.emit(const TimelineReloadEvent());
         }),
@@ -151,16 +146,9 @@ class TimelineService {
       return getAssets(index, count);
     }
 
-    // if the requested offset is greater than the cached offset, the user scrolls forward "down"
     final bool forward = _bufferOffset < index;
 
-    // make sure to load a meaningful amount of data (and not only the requested slice)
-    // otherwise, each call to [loadAssets] would result in DB call trashing performance
-    // fills small requests to [kTimelineAssetLoadBatchSize], adds some legroom into the opposite scroll direction for large requests
     final len = math.max(kTimelineAssetLoadBatchSize, count + kTimelineAssetLoadOppositeSize);
-    // when scrolling forward, start shortly before the requested offset
-    // when scrolling backward, end shortly after the requested offset to guard against the user scrolling
-    // in the other direction a tiny bit resulting in another required load from the DB
     final start = math.max(
       0,
       forward
@@ -189,13 +177,10 @@ class TimelineService {
     return _buffer.slice(start, start + count);
   }
 
-  // Preload assets around the given index for asset viewer
   Future<void> preloadAssets(int index) => _mutex.run(() => _loadAssets(index, math.min(5, _totalAssets - index)));
 
   BaseAsset getRandomAsset() => _buffer.elementAt(math.Random().nextInt(_buffer.length));
 
-  /// Gets an asset at the given index, automatically loading the buffer if needed.
-  /// This is an async version that can handle out-of-range indices by loading the appropriate buffer.
   Future<BaseAsset?> getAssetAsync(int index) async {
     if (index < 0 || index >= _totalAssets) {
       return null;
@@ -205,7 +190,6 @@ class TimelineService {
       return _buffer.elementAt(index - _bufferOffset);
     }
 
-    // Load the buffer containing the requested index
     try {
       final assets = await loadAssets(index, 1);
       return assets.isNotEmpty ? assets.first : null;
@@ -214,9 +198,6 @@ class TimelineService {
     }
   }
 
-  /// Safely gets an asset at the given index without throwing a RangeError.
-  /// Returns null if the index is out of bounds or not currently in the buffer.
-  /// For automatic buffer loading, use getAssetAsync instead.
   BaseAsset? getAssetSafe(int index) {
     if (index < 0 || index >= _totalAssets || !hasRange(index, 1)) {
       return null;
@@ -224,8 +205,6 @@ class TimelineService {
     return _buffer.elementAt(index - _bufferOffset);
   }
 
-  /// Finds the index of an asset by its heroTag within the current buffer.
-  /// Returns null if the asset is not found in the buffer.
   int? getIndex(String heroTag) {
     final index = _buffer.indexWhere((a) => a.heroTag == heroTag);
     return index >= 0 ? _bufferOffset + index : null;

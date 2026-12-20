@@ -9,7 +9,6 @@ import 'package:immich_mobile/infrastructure/repositories/store.repository.dart'
 import 'package:openapi/api.dart';
 import 'package:sqlite3/common.dart';
 
-/// Controls all data access. Serves request against the HTTP API and the Drift DB
 class DataController {
   final Drift _db;
   final DriftLogger _logDb;
@@ -17,9 +16,6 @@ class DataController {
 
   DataController._(this._db, this._logDb, this._apiClient);
 
-  /// Initalize the base data system. Sets up primary/logging DBs and the settings store
-  ///
-  /// `disableStoreWatching` prevents continually updating the setting store's cache on change
   static Future<(DataController, bool)> init({required ApiClient apiClient, bool disableStoreWatching = false}) async {
     await configureSqliteCache();
 
@@ -33,7 +29,6 @@ class DataController {
     return (DataController._(drift, logDb, apiClient), wasRecreated);
   }
 
-  /// Open the logger database, recreating if corrupt. Returns the logger and whether it was recreated
   static Future<(DriftLogger, bool)> _openLoggerDatabase() async {
     Future<DriftLogger> open() async => DriftLogger.sqlite(await openSqliteConnection(name: 'immich_logs'));
 
@@ -69,18 +64,13 @@ class DataController {
   // ignore: unused-code
   late final ActivityApiRepository activityApi = ActivityApiRepository(ActivitiesApi(_apiClient));
 
-  /// Direct database access for the logic that has not yet been migrated
-  // TODO(rewrite): Remove once all repositories have been migrated
   Drift get db => _db;
 
-  /// Direct logging access for the logic that has not yet been migrated
-  // TODO(rewrite): Remove once all repositories have been migrated
   DriftLogger get logDb => _logDb;
 
   Future<void> close() async {
     await _db.close();
 
-    // Close after the primary DB to ensure all logs are captured
     await _logDb.close();
   }
 }

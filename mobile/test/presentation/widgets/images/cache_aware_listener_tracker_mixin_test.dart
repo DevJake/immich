@@ -27,28 +27,22 @@ void main() {
   late ImageStreamListener uiListener;
 
   setUp(() {
-    // Create a fresh, real Flutter ImageCache for every test
     cache = ImageCache();
     uiListener = ImageStreamListener((_, _) {});
   });
 
   group('CacheAwareListenerTrackerMixin with Real ImageCache', () {
-
     testWidgets('cancels fetch when UI detaches before completion', (WidgetTester tester) async {
       final completer = TestImageCompleter(hadInitialImage: false);
       final key = Object();
 
-      // 1. Request image from the real cache (simulating the provider)
       final stream = cache.putIfAbsent(key, () => completer)!;
 
-      // 2. UI attaches
       stream.addListener(uiListener);
       expect(completer.wasCancelled, isFalse);
 
-      // 3. Simulate asynchronous network delay...
       await tester.pump(const Duration(milliseconds: 150));
 
-      // 4. User scrolls away before network finishes. UI detaches.
       stream.removeListener(uiListener);
 
       expect(completer.wasCancelled, isTrue);
@@ -58,18 +52,13 @@ void main() {
       final completer = TestImageCompleter(hadInitialImage: false);
       final key = Object();
 
-      // 1. Request image and attach UI
       final stream = cache.putIfAbsent(key, () => completer)!;
       stream.addListener(uiListener);
 
-      // 2. Simulate app going to background -> OS Memory Warning -> Cache clears
       cache.clear();
 
-      // Even though the real cache just aggressively detached its listener,
-      // the stream MUST survive because the UI widget is still on screen!
       expect(completer.wasCancelled, isFalse);
 
-      // 3. UI widget finally detaches
       stream.removeListener(uiListener);
       expect(completer.wasCancelled, isTrue);
     });
@@ -78,7 +67,6 @@ void main() {
       final completer = TestImageCompleter(hadInitialImage: true);
       final key = Object();
 
-      // Run image creation outside FakeAsync zone to avoid hang
       late ui.Image dummyImage;
       await tester.runAsync(() async {
         dummyImage = await createTestImage(width: 1, height: 1);
@@ -109,7 +97,6 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Run image creation outside FakeAsync zone to avoid hang
       late ui.Image dummyImage;
       await tester.runAsync(() async {
         dummyImage = await createTestImage(width: 1, height: 1);
@@ -119,8 +106,6 @@ void main() {
 
       stream.removeListener(uiListener);
 
-      // The stream is completely abandoned (0 listeners), so it fires the cleanup hook.
-      // Since the image is already downloaded, canceling the network token is a safe no-op.
       expect(completer.wasCancelled, isTrue);
     });
 
@@ -134,48 +119,44 @@ void main() {
       stream.addListener(uiListener);
       stream.addListener(uiListener2);
 
-      // First UI detach leaves cache + one UI → no cancel
       stream.removeListener(uiListener);
       expect(completer.wasCancelled, isFalse);
 
-      // Second UI detach leaves only cache → cancel
       stream.removeListener(uiListener2);
       expect(completer.wasCancelled, isTrue);
     });
 
-    testWidgets('Listener misidentification: new listener after cache eviction is not treated as cache', (WidgetTester tester) async {
+    testWidgets('Listener misidentification: new listener after cache eviction is not treated as cache', (
+      WidgetTester tester,
+    ) async {
       final completer = TestImageCompleter(hadInitialImage: false);
       final key = Object();
 
       final stream = cache.putIfAbsent(key, () => completer)!;
 
-      // UI attaches
       stream.addListener(uiListener);
 
-      // Cache eviction removes the cache listener
       cache.clear();
       expect(completer.wasCancelled, isFalse);
 
-      // A second UI listener attaches — must NOT be treated as cache
       final uiListener2 = ImageStreamListener((_, _) {});
       stream.addListener(uiListener2);
 
-      // Remove first UI listener; second UI still active → no cancel
       stream.removeListener(uiListener);
       expect(completer.wasCancelled, isFalse);
 
-      // Remove second UI listener; completely abandoned → cancel
       stream.removeListener(uiListener2);
       expect(completer.wasCancelled, isTrue);
     });
 
-    testWidgets('No UI listener ever attaches (cache-only) — cache detaches should cancel', (WidgetTester tester) async {
+    testWidgets('No UI listener ever attaches (cache-only) — cache detaches should cancel', (
+      WidgetTester tester,
+    ) async {
       final completer = TestImageCompleter(hadInitialImage: false);
       final key = Object();
 
       cache.putIfAbsent(key, () => completer);
 
-      // Cache eviction removes the only listener
       cache.clear();
       expect(completer.wasCancelled, isTrue);
     });

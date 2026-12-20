@@ -2,7 +2,6 @@ part of 'base_asset.model.dart';
 
 enum AssetVisibility { timeline, hidden, archive, locked }
 
-// Model for an asset stored in the server
 class RemoteAsset extends BaseAsset {
   @override
   final String id;
@@ -101,7 +100,6 @@ class RemoteAsset extends BaseAsset {
  }''';
   }
 
-  // Not checking for localId here
   @override
   bool operator ==(Object other) {
     if (other is! RemoteAsset) {
@@ -262,7 +260,7 @@ class RemoteAssetExif extends RemoteAsset {
       livePhotoVideoId: livePhotoVideoId ?? this.livePhotoVideoId,
       stackId: stackId ?? this.stackId,
       isEdited: isEdited ?? this.isEdited,
-      exifInfo: exifInfo ?? this.exifInfo, // Use the new parameter
+      exifInfo: exifInfo ?? this.exifInfo,
     );
   }
 }

@@ -27,11 +27,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       ..addColumns([_db.partnerEntity.sharedById])
       ..where(_db.partnerEntity.inTimeline.equals(true) & _db.partnerEntity.sharedWithId.equals(userId));
 
-    return query
-        .map((row) => row.read(_db.partnerEntity.sharedById)!)
-        .watch()
-        // Add current user ID to the list
-        .map((users) => users..add(userId));
+    return query.map((row) => row.read(_db.partnerEntity.sharedById)!).watch().map((users) => users..add(userId));
   }
 
   TimelineQuery main(List<String> userIds, GroupAssetsBy groupBy) => (
@@ -226,7 +222,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
             return TimeBucket(date: timeline, assetCount: assetCount);
           }).watch();
         })
-        // If there's an error (e.g., album was deleted), return empty buckets
         .handleError((error) => const <Bucket>[]);
   }
 
@@ -238,15 +233,12 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
   }) async {
     final albumData = await (_db.remoteAlbumEntity.select()..where((row) => row.id.equals(albumId))).getSingleOrNull();
 
-    // If album doesn't exist (was deleted), return empty list
     if (albumData == null) {
       return const <BaseAsset>[];
     }
 
     final isAscending = albumData.order == AlbumAssetOrder.asc;
 
-    // Correlated subquery picks the first matching local asset by checksum,
-    // avoiding fan-out when the same photo exists in multiple device albums (#23273).
     final localId = subqueryExpression<String>(
       _db.localAssetEntity.selectOnly()
         ..addColumns([_db.localAssetEntity.id])
@@ -291,7 +283,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
       );
 
   TimelineQuery fromAssetsWithBuckets(List<BaseAsset> assets, TimelineOrigin origin) {
-    // Sort assets by date descending and group by day
     final sorted = List<BaseAsset>.from(assets)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final Map<DateTime, int> bucketCounts = {};
     for (final asset in sorted) {
@@ -396,7 +387,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   Stream<List<Bucket>> _watchPlaceBucket(String place, {GroupAssetsBy groupBy = GroupAssetsBy.day}) {
     if (groupBy == GroupAssetsBy.none) {
-      // TODO: implement GroupAssetBy for place
       throw UnsupportedError("GroupAssetsBy.none is not supported for watchPlaceBucket");
     }
 
@@ -514,8 +504,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     return query.map((row) => row.toDto()).get();
   }
 
-  /// Creates a geographic map query that can dynamically filter on changing [TimelineMapOptions]
-  /// (most notably the active map bounds)
   TimelineQuery geographicMap(
     List<String> userIds,
     TimelineMapOptions Function() currentOptions,
@@ -524,10 +512,7 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
   ) => (
     bucketSource: () => Stream.value(currentOptions())
         .followedBy(optionsStream)
-        .switchMap(
-          // Any error would kill the stream for all options; make sure the stream stays alive
-          (options) => _watchMapBucket(userIds, options, groupBy: groupBy).handleError((_) {}),
-        ),
+        .switchMap((options) => _watchMapBucket(userIds, options, groupBy: groupBy).handleError((_) {})),
     assetSource: (offset, count) => _getMapBucketAssets(userIds, currentOptions(), offset: offset, count: count),
     origin: TimelineOrigin.map,
   );
@@ -538,7 +523,6 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     GroupAssetsBy groupBy = GroupAssetsBy.day,
   }) {
     if (groupBy == GroupAssetsBy.none) {
-      // TODO: Support GroupAssetsBy.none
       throw UnsupportedError("GroupAssetsBy.none is not supported for _watchMapBucket");
     }
 
@@ -740,9 +724,6 @@ List<OrderingTerm Function($RemoteAssetEntityTable)> _assetDateOrder(GroupAssets
 
 extension on Expression<DateTime> {
   Expression<String> dateFmt(GroupAssetsBy groupBy, {bool toLocal = false}) {
-    // DateTimes are stored in UTC, so we need to convert them to local time inside the query before formatting
-    // to create the correct time bucket when toLocal is true
-    // toLocal is false for remote assets where localDateTime is already in the correct timezone
     final localTimeExp = toLocal ? modify(const DateTimeModifier.localTime()) : this;
     return switch (groupBy) {
       GroupAssetsBy.day || GroupAssetsBy.auto => localTimeExp.date,

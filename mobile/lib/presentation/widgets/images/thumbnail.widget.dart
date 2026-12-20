@@ -25,7 +25,6 @@ class Thumbnail extends StatefulWidget {
     required String thumbhash,
     this.fit = BoxFit.cover,
 
-    /// Physical size to decode, or null for the source size.
     Size? decodeSize,
     super.key,
   }) : imageProvider = RemoteImageProvider.thumbnail(assetId: remoteId, thumbhash: thumbhash, decodeSize: decodeSize),
@@ -35,10 +34,8 @@ class Thumbnail extends StatefulWidget {
     required BaseAsset? asset,
     this.fit = BoxFit.cover,
 
-    /// Decode size for local thumbnails. This does not affect the widget size.
     Size size = kThumbnailResolution,
 
-    /// Physical size to decode for remote thumbnails.
     Size? remoteSize,
     super.key,
   }) : thumbhashProvider = switch (asset) {

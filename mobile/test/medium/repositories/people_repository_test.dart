@@ -18,9 +18,6 @@ void main() {
 
   group('watchPeopleForAsset', () {
     test('does not duplicate a person with multiple face records on the same asset', () async {
-      // Regression check for #20585: a join on asset_face_entity returned one row
-      // per face, so a person appeared twice in the asset details panel when the
-      // same face was on the asset more than once (e.g., metadata import + ML)
       final user = await ctx.newUser();
       final asset = await ctx.newRemoteAsset(ownerId: user.id);
 

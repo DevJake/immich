@@ -94,13 +94,10 @@ class LoginForm extends HookConsumerWidget {
       }
     }
 
-    /// Fetch the server login credential and enables oAuth login if necessary
-    /// Returns true if successful, false otherwise
     Future<void> getServerAuthSettings() async {
       final sanitizeServerUrl = normalizeServerUrl(serverEndpointController.text);
       final serverUrl = punycodeEncodeUrl(sanitizeServerUrl);
 
-      // Guard empty URL
       if (serverUrl.isEmpty) {
         ImmichToast.show(context: context, msg: context.t.login_form_server_empty, toastType: ToastType.error);
       }
@@ -111,7 +108,6 @@ class LoginForm extends HookConsumerWidget {
           return;
         }
 
-        // Fetch and load server config and features
         await ref.read(serverInfoProvider.notifier).getServerInfo();
         if (!context.mounted) {
           return;
@@ -313,7 +309,6 @@ class LoginForm extends HookConsumerWidget {
     Future<void> login() async {
       TextInput.finishAutofillContext();
 
-      // Invalidate all api repository provider instance to take into account new access token
       invalidateAllApiRepositoryProviders(ref);
 
       try {
@@ -349,9 +344,6 @@ class LoginForm extends HookConsumerWidget {
       return List<int>.generate(length, (i) => random.nextInt(256));
     }
 
-    /// Per specification, the code verifier must be 43-128 characters long
-    /// and consist of characters [A-Z, a-z, 0-9, "-", ".", "_", "~"]
-    /// https://datatracker.ietf.org/doc/html/rfc7636#section-4.1
     String randomCodeVerifier() {
       return base64Url.encode(randomBytes(42));
     }
@@ -378,7 +370,6 @@ class LoginForm extends HookConsumerWidget {
           codeChallenge,
         );
 
-        // Invalidate all api repository provider instance to take into account new access token
         invalidateAllApiRepositoryProviders(ref);
       } catch (error, stack) {
         log.severe('Error getting OAuth server Url: $error', stack);
@@ -627,8 +618,6 @@ class LoginForm extends HookConsumerWidget {
                     ],
                   ),
 
-                  // Note: This used to have an AnimatedSwitcher, but was removed
-                  // because of https://github.com/flutter/flutter/issues/120874
                   Form(key: loginFormKey, child: serverSelectionOrLogin),
                 ],
               ),

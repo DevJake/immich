@@ -96,7 +96,6 @@ class PresentationContext {
   void setup() {
     when(service.user.tryGetMyUser).thenReturn(currentUser);
 
-    // Handle system chrome messages
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async => null,
@@ -110,9 +109,6 @@ class PresentationContext {
 }
 
 extension PumpPresentationWidget on WidgetTester {
-  /// Renders the UI from the given [widget]
-  ///
-  /// Provide [expectSettle] `false` for a component that infinitely animates
   Future<void> pumpTestWidget(
     PresentationContext context,
     Widget widget, {

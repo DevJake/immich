@@ -31,7 +31,6 @@ void main() {
       final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final trashed = await ctx.newTrashedLocalAsset(albumId: album.id, checksum: checksum);
 
-      // Current user's own remote copy is deleted; only a partner has an active copy.
       await ctx.newRemoteAsset(ownerId: userId, checksum: checksum, deletedAt: DateTime(2020, 1, 1));
       final partner = await ctx.newUser();
       await ctx.newRemoteAsset(ownerId: partner.id, checksum: checksum);
@@ -75,7 +74,6 @@ void main() {
       const checksum = 'shared-partner-checksum';
       final localId = await addLocalAssetToBackupAlbum(checksum);
 
-      // Current user's own remote copy is live but a partner deleted theirs
       await ctx.newRemoteAsset(ownerId: userId, checksum: checksum);
       final partner = await ctx.newUser();
       await ctx.newRemoteAsset(ownerId: partner.id, checksum: checksum, deletedAt: DateTime(2020, 1, 1));

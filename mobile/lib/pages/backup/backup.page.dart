@@ -453,7 +453,6 @@ class _PreparingStatusState extends ConsumerState {
           return;
         }
 
-        // Stop polling if processing count reaches 0
         final updatedProcessingCount = ref.read(backupProvider.select((p) => p.processingCount));
         if (updatedProcessingCount == 0) {
           timer.cancel();

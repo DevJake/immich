@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 
 class MemoryProgressIndicator extends StatelessWidget {
-  /// The number of ticks in the progress indicator
   final int ticks;
 
-  /// The current value of the indicator
   final double value;
 
   const MemoryProgressIndicator({super.key, required this.ticks, required this.value});

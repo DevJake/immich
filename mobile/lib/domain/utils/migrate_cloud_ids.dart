@@ -38,7 +38,6 @@ Future<void> syncCloudIds(ProviderContainer ref) async {
 
   await populateMissingCloudIds(db, ref.read(nativeSyncApiProvider), cancellation);
 
-  // Wait for remote sync to complete, so we have up-to-date asset metadata entries
   try {
     await ref.read(syncStreamServiceProvider).sync();
   } catch (e, s) {
@@ -46,7 +45,6 @@ Future<void> syncCloudIds(ProviderContainer ref) async {
     return;
   }
 
-  // Fetch the mapping for backed up assets that have a cloud ID locally but do not have a cloud ID on the server
   final currentUser = ref.read(currentUserProvider);
   if (currentUser == null) {
     logger.warning('Current user is null. Aborting cloudId migration.');
@@ -55,7 +53,6 @@ Future<void> syncCloudIds(ProviderContainer ref) async {
 
   final assetApi = ref.read(apiServiceProvider).assetsApi;
 
-  // Process cloud IDs in paginated batches
   await _processCloudIdMappingsInBatches(db, currentUser.id, assetApi, logger, cancellation);
 }
 
@@ -133,9 +130,6 @@ typedef CloudIdMapping = ({
 });
 
 @visibleForTesting
-/// Fetches a list of remote asset IDs and their corresponding local cloud IDs for assets that have a local cloud ID
-/// but either no remote cloud ID or a mismatched eTag
-/// The query uses cursor-based pagination to fetch the results in batches, ordered by remote asset ID with [lastRemoteId] being the cursor.
 Future<List<CloudIdMapping>> fetchMapping(Drift db, String userId, int limit, String? lastRemoteId) async {
   final query = db.remoteAssetEntity.selectOnly()
     ..addColumns([
@@ -164,10 +158,8 @@ Future<List<CloudIdMapping>> fetchMapping(Drift db, String userId, int limit, St
     ])
     ..where(
       db.remoteAssetEntity.ownerId.equals(userId) &
-          // Skip locked assets as we cannot update them without an elevated session
           db.remoteAssetEntity.visibility.isNotValue(AssetVisibility.locked.index) &
           db.localAssetEntity.iCloudId.isNotNull() &
-          // Only select assets that have a local cloud ID but either no remote cloud ID or a mismatched eTag
           (db.remoteAssetCloudIdEntity.cloudId.isNull() |
               db.remoteAssetCloudIdEntity.adjustmentTime.isNotExp(db.localAssetEntity.adjustmentTime) |
               db.remoteAssetCloudIdEntity.latitude.isNotExp(db.localAssetEntity.latitude) |

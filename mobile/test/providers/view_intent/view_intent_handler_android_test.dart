@@ -202,8 +202,6 @@ void main() {
     await tester.idle();
 
     verify(() => resolver.resolve(payload)).called(1);
-    // Routes the user to [TabShell, AssetViewer] so back-press lands on the
-    // main timeline — mirrors the home-screen widget navigation pattern.
     final captured = verify(() => router.replaceAll(captureAny())).captured;
     expect(captured, hasLength(1));
     final routes = captured.single as List<PageRouteInfo<dynamic>>;
@@ -247,8 +245,6 @@ TimelineService _timelineServiceFromAssets(List<BaseAsset> assets, TimelineOrigi
 
 Future<TimelineService> _createReadyTimelineService(List<BaseAsset> assets, TimelineOrigin origin) async {
   final timelineService = _timelineServiceFromAssets(assets, origin);
-  // Spin a few async ticks so the internal bucket subscription has populated
-  // the buffer before tests start asserting against totalAssets.
   for (var i = 0; i < 20 && timelineService.totalAssets != assets.length; i++) {
     await Future<void>.delayed(Duration.zero);
   }

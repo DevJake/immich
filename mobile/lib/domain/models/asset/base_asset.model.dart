@@ -3,18 +3,10 @@ import 'package:immich_mobile/domain/models/exif.model.dart';
 part 'local_asset.model.dart';
 part 'remote_asset.model.dart';
 
-enum AssetType {
-  // do not change this order!
-  other,
-  image,
-  video,
-  audio,
-}
+enum AssetType { other, image, video, audio }
 
 enum AssetState { local, remote, merged }
 
-// do not change!
-// keep in sync with PlatformAssetPlaybackStyle
 enum AssetPlaybackStyle { unknown, image, video, imageAnimated, livePhoto, videoLooping }
 
 sealed class BaseAsset {
@@ -63,7 +55,6 @@ sealed class BaseAsset {
   bool get isRemoteOnly => storage == AssetState.remote;
   bool get isMerged => storage == .merged;
 
-  // Same asset even if localId is known on one side but not the other (heroTag isn't stable then)
   bool refersToSameAsset(BaseAsset other) {
     if (remoteId != null && other.remoteId != null) {
       return remoteId == other.remoteId;
@@ -76,7 +67,6 @@ sealed class BaseAsset {
 
   bool get isEditable => false;
 
-  // Overridden in subclasses
   AssetState get storage;
   String get id;
   String? get localId;

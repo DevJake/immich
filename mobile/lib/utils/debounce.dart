@@ -1,7 +1,5 @@
 import 'dart:async';
 
-/// Used to debounce function calls with the [interval] provided.
-/// If [maxWaitTime] is provided, the first [run] call as well as the next call since [maxWaitTime] has passed will be immediately executed, even if [interval] is not satisfied.
 class Debouncer {
   Debouncer({required this.interval, this.maxWaitTime});
   final Duration interval;
@@ -16,7 +14,6 @@ class Debouncer {
     _timer?.cancel();
 
     if (maxWaitTime != null &&
-        // _actionFuture == null && // TODO: should this check be here?
         (_lastActionTime == null || DateTime.now().difference(_lastActionTime!) > maxWaitTime!)) {
       _callAndRest();
       return;

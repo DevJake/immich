@@ -77,7 +77,6 @@ class MediumRepositoryContext {
         );
   }
 
-  /// Seeds a user into `authUserEntity` as the currently authenticated user
   Future<AuthUserEntityData> newAuthUser({String? id, String? email, bool? isAdmin, AvatarColor? avatarColor}) async {
     id ??= TestUtils.uuid();
     return db
@@ -329,7 +328,6 @@ class MediumRepositoryContext {
         );
   }
 
-  /// Seeds a trashed local asset into `trashedLocalAssetEntity`
   Future<TrashedLocalAssetEntityData> newTrashedLocalAsset({
     String? id,
     required String albumId,

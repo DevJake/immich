@@ -15,6 +15,5 @@ void invalidateAllApiRepositoryProviders(WidgetRef ref) {
   ref.invalidate(assetApiRepositoryProvider);
   ref.invalidate(searchApiRepositoryProvider);
 
-  // Drift
   ref.invalidate(albumApiRepositoryProvider);
 }

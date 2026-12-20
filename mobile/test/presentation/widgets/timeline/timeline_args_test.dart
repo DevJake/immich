@@ -13,8 +13,6 @@ import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 
-// A first fetch that never delivers - the state a suspended or storm-starved
-// bucket watch is stuck in when the timeline mounts on a zero-sized first frame
 class _FrozenBucketService implements TimelineService {
   final _ctrl = StreamController<List<Bucket>>.broadcast();
 
@@ -37,9 +35,6 @@ class _EmptyBucketService implements TimelineService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-// Counts how many times the bucket stream is subscribed. Each subscription is a
-// fresh photo query, so the count is our proxy for "did the relayout re-run the
-// segment query for an input it does not use".
 class _CountingBucketService implements TimelineService {
   int watchCount = 0;
   final _ctrl = StreamController<List<Bucket>>.broadcast();
@@ -54,9 +49,6 @@ class _CountingBucketService implements TimelineService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-// The timeline embeds a [BackButtonListener], which resolves its dispatcher via
-// `Router.of(context)` and throws without a [Router] ancestor. The running app always has one
-// (via `MaterialApp.router`); these tests use a plain [MaterialApp], so supply a minimal Router.
 class _StubRouterDelegate extends RouterDelegate<void> with ChangeNotifier {
   _StubRouterDelegate(this.child);
 
@@ -193,7 +185,6 @@ void main() {
     final initialHeight = probed!.maxHeight;
     expect(initialSubscriptions, greaterThan(0));
 
-    // toggling multiselect changes the app bar, so only the available height moves
     tester.view.physicalSize = const Size(1206, 2000);
     await tester.pump();
     await tester.pump();
@@ -206,7 +197,6 @@ void main() {
       reason: 'a height-only change must not re-run the bucket query for an input the segments do not use',
     );
 
-    // a real width change (rotation, fold, split screen) should refresh the tiles
     tester.view.physicalSize = const Size(1000, 2000);
     await tester.pump();
     await tester.pump();

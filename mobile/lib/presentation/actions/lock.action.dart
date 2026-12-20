@@ -24,7 +24,6 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   return (
     shouldLock: shouldLock,
     assetIds: targets.map((asset) => asset.id).toList(growable: false),
-    // Only locking has an on-device copy to clean up; unlocking leaves the device alone.
     localIds: shouldLock ? targets.map((asset) => asset.localId).nonNulls.toList(growable: false) : const [],
   );
 }, dependencies: [ownedAssetsActionProvider]);
@@ -79,7 +78,6 @@ class LockAction extends AssetActionBuilder {
       await assetService.update(assetIds, visibility: .some(shouldLock ? .locked : .timeline));
       var keptCount = 0;
       if (localIds.isNotEmpty) {
-        // A locked asset still sits in the device gallery, so offer to remove the local copy.
         keptCount = localIds.length - await assetService.deleteLocal(localIds, trash: false);
         if (keptCount != 0) {
           _log.warning('Only deleted ${localIds.length - keptCount} of ${localIds.length} local copies');
@@ -93,7 +91,6 @@ class LockAction extends AssetActionBuilder {
                 ? context.t.move_to_lock_folder_partial_prompt(count: assetIds.length)
                 : context.t.move_to_lock_folder_action_prompt(count: assetIds.length)
           : context.t.remove_from_lock_folder_action_prompt(count: assetIds.length);
-      // Unlocking is a sensitive action and requires an elevated session
       final toast = shouldLock
           ? null
           : ToastOption(onUndo: () => assetService.update(assetIds, visibility: const .some(.locked)));

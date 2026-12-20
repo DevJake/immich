@@ -134,7 +134,6 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
     }
   }
 
-  /// Pauses playback and preserves the current status for later restoration.
   void hold() {
     if (_holdStatus != null) {
       return;
@@ -144,7 +143,6 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
     unawaited(pause());
   }
 
-  /// Restores playback to the status before [hold] was called.
   void release() {
     final status = _holdStatus;
     _holdStatus = null;
@@ -191,12 +189,10 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
 
     var status = _mapStatus(playbackInfo.status);
     if (playbackInfo.status == PlaybackStatus.stopped && state.status != VideoPlaybackStatus.completed) {
-      // Never played yet, not completed = we show the resume button instead of the replay button
       status = VideoPlaybackStatus.paused;
     }
 
     if (status != VideoPlaybackStatus.playing) {
-      // No playback = no loading indicator needed
       _bufferingTimer?.cancel();
     }
 

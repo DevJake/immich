@@ -154,12 +154,7 @@ void main() {
         );
         await sut.updateAssetsV1([asset]);
 
-        final exif = _createExif(
-          assetId: assetId,
-          width: 1920,
-          height: 1080,
-          orientation: orientation, // EXIF orientation value for 90 degrees CW
-        );
+        final exif = _createExif(assetId: assetId, width: 1920, height: 1080, orientation: orientation);
         await sut.updateAssetsExifV1([exif]);
 
         final query = db.remoteAssetEntity.select()..where((tbl) => tbl.id.equals(assetId));
@@ -180,12 +175,7 @@ void main() {
         final asset = _createAsset(id: assetId, checksum: 'checksum-$orientation', fileName: 'normal_$orientation.jpg');
         await sut.updateAssetsV1([asset]);
 
-        final exif = _createExif(
-          assetId: assetId,
-          width: 1920,
-          height: 1080,
-          orientation: orientation, // EXIF orientation value for normal
-        );
+        final exif = _createExif(assetId: assetId, width: 1920, height: 1080, orientation: orientation);
         await sut.updateAssetsExifV1([exif]);
 
         final query = db.remoteAssetEntity.select()..where((tbl) => tbl.id.equals(assetId));
@@ -217,7 +207,6 @@ void main() {
       final exif = _createExif(assetId: assetId, width: exifWidth, height: exifHeight, orientation: '6');
       await sut.updateAssetsExifV1([exif]);
 
-      // Verify the asset still has original dimensions (not updated from EXIF)
       final query = db.remoteAssetEntity.select()..where((tbl) => tbl.id.equals(assetId));
       final result = await query.getSingle();
 
@@ -243,7 +232,6 @@ void main() {
         ),
       );
 
-      // sanity: link is set before reset
       final before = await (db.localAlbumEntity.select()..where((t) => t.id.equals(localAlbumId))).getSingle();
       expect(before.linkedRemoteAlbumId, equals(remoteAlbumId));
 
@@ -316,7 +304,6 @@ void main() {
       expect(rows.single.id, fresh.id);
       expect(await exifExists(stale.id), isFalse, reason: 'the stale child cascades with the replaced row');
 
-      // same scenario through V2
       final staleV2 = _createAssetV2(id: 'stale2', checksum: 'BBB', fileName: 'photo2.jpg');
       await sut.updateAssetsV2([staleV2]);
       await seedExif(staleV2.id);
@@ -395,7 +382,6 @@ void main() {
       final fresh = await row('fresh');
       expect(fresh.groupDate, timelineGroupDate(fresh.createdAt.toLocal()));
 
-      // same scenario through V2
       await sut.updateAssetsV2([
         _createAssetV2(id: 'known2', checksum: 'CCC', fileName: 'c.jpg', localDateTime: DateTime(2024, 1, 5)),
       ]);

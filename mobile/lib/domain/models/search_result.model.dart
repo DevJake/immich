@@ -9,7 +9,6 @@ abstract class SearchResult with _$SearchResult {
 
   const factory SearchResult({required List<BaseAsset> assets, int? nextPage}) = _SearchResult;
 
-  // Explicitly don't log results, only attributes
   @override
   String toString() => 'SearchResult(assets: ${assets.length}, nextPage: $nextPage)';
 }

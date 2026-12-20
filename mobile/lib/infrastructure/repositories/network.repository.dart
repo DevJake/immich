@@ -51,12 +51,6 @@ class NetworkRepository {
     }
   }
 
-  /// Returns a shared HTTP client that uses native SSL configuration.
-  ///
-  /// On iOS: Uses SharedURLSessionManager's URLSession.
-  /// On Android: Uses SharedHttpClientManager's OkHttpClient.
-  ///
-  /// Must call [init] before using this method.
   static http.Client get client => _client!;
 
   @visibleForTesting

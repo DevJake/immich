@@ -32,8 +32,6 @@ extension UserDefaults {
   static let group = UserDefaults(suiteName: APP_GROUP)!
 }
 
-/// Manages a shared URLSession with SSL configuration support.
-/// Old sessions are kept alive by Dart's FFI retain until all isolates release them.
 class URLSessionManager: NSObject {
   static let shared = URLSessionManager()
 
@@ -167,10 +165,7 @@ class URLSessionManager: NSObject {
     return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
   }
 
-  /// Patches background_downloader's URLSession to use shared auth configuration.
-  /// Must be called before background_downloader creates its session (i.e. early in app startup).
   static func patchBackgroundDownloader() {
-    // Swizzle URLSessionConfiguration.background(withIdentifier:) to inject shared config
     let originalSel = NSSelectorFromString("backgroundSessionConfigurationWithIdentifier:")
     let swizzledSel = #selector(URLSessionConfiguration.immich_background(withIdentifier:))
     if let original = class_getClassMethod(URLSessionConfiguration.self, originalSel),
@@ -178,7 +173,6 @@ class URLSessionManager: NSObject {
       method_exchangeImplementations(original, swizzled)
     }
 
-    // Add auth challenge handling to background_downloader's UrlSessionDelegate
     guard let targetClass = NSClassFromString("background_downloader.UrlSessionDelegate") else { return }
 
     let sessionBlock: @convention(block) (AnyObject, URLSession, URLAuthenticationChallenge,
@@ -203,7 +197,6 @@ class URLSessionManager: NSObject {
 
 private extension URLSessionConfiguration {
   @objc dynamic class func immich_background(withIdentifier id: String) -> URLSessionConfiguration {
-    // After swizzle, this calls the original implementation
     let config = immich_background(withIdentifier: id)
     config.httpCookieStorage = URLSessionManager.cookieStorage
     config.httpAdditionalHeaders = ["User-Agent": URLSessionManager.userAgent]

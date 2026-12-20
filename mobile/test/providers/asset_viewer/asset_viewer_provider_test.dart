@@ -87,22 +87,18 @@ void main() {
       notifier.setAsset(assetOne);
       expect(container.read(assetViewerProvider).currentAsset, assetOne);
 
-      // Updates to the first asset propagate into state.
       final updatedOne = assetOne.copyWith(visibility: .archive);
       first.add(updatedOne);
       await pumpEventQueue();
       expect(container.read(assetViewerProvider).currentAsset, updatedOne);
 
-      // Switch to new asset
       notifier.setAsset(assetTwo);
       expect(container.read(assetViewerProvider).currentAsset, assetTwo);
 
-      // The previous watch is cancelled: stale emissions from the first stream are dropped.
       first.add(assetOne.copyWith(isFavorite: true));
       await pumpEventQueue();
       expect(container.read(assetViewerProvider).currentAsset, assetTwo);
 
-      // The new asset is watched instead: its emissions propagate into state.
       final updatedTwo = assetTwo.copyWith(isFavorite: true);
       second.add(updatedTwo);
       await pumpEventQueue();

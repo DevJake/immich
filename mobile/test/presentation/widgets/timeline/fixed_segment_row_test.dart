@@ -59,11 +59,9 @@ void main() {
       ),
     );
 
-    // Segment stream resolves, then the first buffer
     await tester.pump();
     await tester.pump();
 
-    // Start past the first buffer
     tester
         .state<ScrollableState>(find.descendant(of: find.byType(Timeline), matching: find.byType(Scrollable)).first)
         .position
@@ -72,7 +70,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
 
-    // Thumbnails will fail to load
     tester.takeException();
 
     final drawn = find.byType(ThumbnailTile).evaluate().length;

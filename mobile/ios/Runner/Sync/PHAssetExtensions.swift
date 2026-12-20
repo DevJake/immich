@@ -49,7 +49,6 @@ extension PHAsset {
     return nil
   }
 
-  // This method is expected to be slow as it goes through the asset resources to fetch the originalFilename
   var originalFilename: String? {
     return getResource()?.originalFilename
   }

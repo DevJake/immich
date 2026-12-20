@@ -17,7 +17,6 @@ class LocalAssetEntity extends Table with DriftDefaultsMixin, AssetEntityMixin {
   TextColumn get id => text()();
   TextColumn get checksum => text().nullable()();
 
-  // Only used during backup to mirror the favorite status of the asset in the server
   BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
 
   IntColumn get orientation => integer().withDefault(const Constant(0))();
@@ -34,10 +33,8 @@ class LocalAssetEntity extends Table with DriftDefaultsMixin, AssetEntityMixin {
 
   IntColumn get playbackStyle => intEnum<AssetPlaybackStyle>().withDefault(const Constant(0))();
 
-  /// Checksum of the last synced version of this asset
   TextColumn get previousChecksum => text().nullable()();
 
-  /// Set by backup when the server does not accept the name the asset uploads with
   BoolColumn get unsupported => boolean().withDefault(const Constant(false))();
 
   BoolColumn get isHidden => boolean().withDefault(const Constant(false))();

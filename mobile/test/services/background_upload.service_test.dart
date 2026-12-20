@@ -134,7 +134,6 @@ void main() {
 
       final task = await sut.getUploadTask(asset);
       expect(task, isNotNull);
-      // For live photos, extension should be changed to match the video file
       expect(task!.fields['filename'], equals('OriginalLivePhoto.mov'));
       expect(task.fields['visibility'], equals('hidden'));
       verify(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).called(1);
@@ -258,7 +257,6 @@ void main() {
 
       final task = await sut.getLivePhotoUploadTask(asset, 'video-id-456');
       expect(task, isNotNull);
-      // Should fall back to asset.name when original filename is null
       expect(task!.fields['filename'], equals(asset.name));
       verify(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).called(1);
     });
@@ -377,7 +375,7 @@ void main() {
         type: AssetType.image,
         createdAt: DateTime(2025, 1, 1),
         updatedAt: DateTime(2025, 1, 2),
-        cloudId: null, // No cloudId
+        cloudId: null,
         playbackStyle: AssetPlaybackStyle.image,
         isEdited: false,
       );

@@ -13,7 +13,6 @@ typedef _State = ({bool shouldStack, List<String> assetIds, List<String> stackId
 final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, source) {
   final assets = ref.watch(ownedAssetsActionProvider(source));
   final shouldStack = assets.stacked(isStacked: false).isNotEmpty;
-  // Stacking needs at least two assets; unstacking needs at least one stack.
   if (shouldStack ? assets.elementAtOrNull(1) == null : assets.isEmpty) {
     return null;
   }

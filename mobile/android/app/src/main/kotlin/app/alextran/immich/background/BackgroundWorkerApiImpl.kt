@@ -45,7 +45,6 @@ class BackgroundWorkerApiImpl(context: Context) : BackgroundWorkerFgHostApi {
   }
 
   override fun wasLaunchedInBackground(): Boolean {
-    // iOS only
     return false
   }
 
@@ -134,8 +133,6 @@ class BackgroundWorkerApiImpl(context: Context) : BackgroundWorkerFgHostApi {
     }
 
     fun isBackgroundWorkerRunning(): Boolean {
-      // Easier to check if the engine is cached as we always cache the engine when starting the worker
-      // and remove it when the worker is finished
       return FlutterEngineCache.getInstance().get(ENGINE_CACHE_KEY) != null
     }
 

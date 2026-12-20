@@ -31,14 +31,12 @@ class MemoryReceiver : GlanceAppWidgetReceiver() {
     val provider = ComponentName(context, MemoryReceiver::class.java)
     val glanceIds = AppWidgetManager.getInstance(context).getAppWidgetIds(provider)
 
-    // Launch coroutine to setup a single shot if the app requested the update
     if (fromMainApp) {
       glanceIds.forEach { widgetID ->
         ImageDownloadWorker.singleShot(context, widgetID, WidgetType.MEMORIES)
       }
     }
 
-    // make sure the periodic jobs are running
     glanceIds.forEach { widgetID ->
       ImageDownloadWorker.enqueuePeriodic(context, widgetID, WidgetType.MEMORIES)
     }

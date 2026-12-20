@@ -96,7 +96,6 @@ class NativeSyncApiImpl30(context: Context) : NativeSyncApiImplBase(context), Na
         }
       }
     }
-    // Unmounted volumes are handled in dart when the album is removed
     return SyncDelta(hasChanges, changed, deleted, assetAlbums)
   }
 

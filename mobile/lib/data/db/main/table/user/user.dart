@@ -10,7 +10,6 @@ class UserEntity extends Table with DriftDefaultsMixin {
   TextColumn get name => text()();
   TextColumn get email => text()();
 
-  // Profile image
   BoolColumn get hasProfileImage => boolean().withDefault(const Constant(false))();
   DateTimeColumn get profileChangedAt => customType(clampedDateTime).withDefault(currentDateAndTime)();
   IntColumn get avatarColor => intEnum<AvatarColor>().withDefault(const Constant(0))();

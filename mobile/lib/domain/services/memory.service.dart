@@ -1,7 +1,6 @@
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/infrastructure/repositories/memory.repository.dart';
 
-/// Accesses Memories; a specialized collection of assets with some novel display mechanism
 class MemoryService {
   final MemoryRepository _repository;
 

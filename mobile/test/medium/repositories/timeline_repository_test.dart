@@ -24,8 +24,6 @@ void main() {
 
   group('remoteAlbum assets', () {
     test('no duplicate assets when identical checksum appears in multiple local asset rows', () async {
-      // Regression check for #23273: a LEFT OUTER JOIN on checksum would fan out and create duplicates
-      // happens when same photo exists in multiple albums on device
       final user = await ctx.newUser();
       const checksum = 'yolo';
       final album = await ctx.newRemoteAlbum(ownerId: user.id);
@@ -120,8 +118,6 @@ void main() {
     });
 
     test('does not duplicate an asset that has multiple face records for the same person', () async {
-      // Regression check for #26723: an INNER JOIN between remote_asset_entity and asset_face_entity
-      // fanned out one asset into N rows when N face records pointed at the same (asset, person) pair
       final user = await ctx.newUser();
       final asset = await ctx.newRemoteAsset(ownerId: user.id);
 
@@ -269,7 +265,6 @@ void main() {
       expect(assets, hasLength(1));
       final asset = assets.single as LocalAsset;
       expect(asset.id, local.id);
-      // Must resolve the current user's remote id
       expect(asset.remoteId, myRemote.id);
     });
 

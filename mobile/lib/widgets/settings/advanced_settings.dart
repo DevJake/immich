@@ -162,7 +162,6 @@ class AdvancedSettings extends HookConsumerWidget {
             return;
           }
 
-          // iOS always returns a small non-zero value
           final clearedMB = clearedBytes < (256 * 1024) ? "0 MiB" : formatHumanReadableBytes(clearedBytes, 2);
           context.scaffoldMessenger.showSnackBar(
             SnackBar(

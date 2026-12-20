@@ -18,7 +18,6 @@ class PartnerUserAvatar extends StatelessWidget {
       radius: 16,
       backgroundColor: context.primaryColor.withAlpha(50),
       foregroundImage: RemoteImageProvider(url: url),
-      // silence errors if user has no profile image, use initials as fallback
       onForegroundImageError: (exception, stackTrace) {},
       child: Text(nameFirstLetter.toUpperCase()),
     );

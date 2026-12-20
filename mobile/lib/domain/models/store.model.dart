@@ -3,8 +3,6 @@ import 'package:immich_mobile/domain/models/user.model.dart';
 
 part 'store.model.freezed.dart';
 
-/// Key for each possible value in the `Store`.
-/// Defines the data type for each value
 enum StoreKey<T> {
   version<int>._(0),
   currentUser<UserDto>._(2),
@@ -15,12 +13,10 @@ enum StoreKey<T> {
   enableHapticFeedback<bool>._(126),
 
   manageLocalMediaAndroid<bool>._(137),
-  // Read-only Mode settings
   readonlyModeEnabled<bool>._(138),
 
   syncMigrationStatus<String>._(1013),
 
-  // Legacy keys that have been migrated to the new metadata store
   legacyBackupRequireCharging<bool>._(7),
   legacyBackupTriggerDelay<int>._(8),
   legacySyncAlbums<bool>._(131),

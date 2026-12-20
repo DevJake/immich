@@ -340,7 +340,6 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
                 ),
                 const SizedBox(height: 24),
 
-                // Album Name
                 Text(
                   context.t.album_name.toUpperCase(),
                   style: context.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
@@ -365,7 +364,6 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
                 ),
                 const SizedBox(height: 18),
 
-                // Description
                 Text(
                   context.t.description.toUpperCase(),
                   style: context.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
@@ -383,7 +381,6 @@ class _EditAlbumDialogState extends ConsumerState<_EditAlbumDialog> {
                 ),
                 const SizedBox(height: 24),
 
-                // Action Buttons
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [

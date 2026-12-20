@@ -25,7 +25,6 @@ void main() {
 
   setUpAll(() => registerFallbackValue(LocalAssetStub.image1));
 
-  // the bars of the main page and of an album, under the phone's status bar and above its gesture bar
   Future<StackRouter> pumpPage(WidgetTester tester, {required bool album}) async {
     final context = await PresentationContext.create();
     addTearDown(context.dispose);
@@ -84,7 +83,6 @@ void main() {
       ],
       expectSettle: false,
     );
-    // Segment stream resolves, then the first buffer
     await tester.pump();
     await tester.pump();
     return router;
@@ -172,7 +170,6 @@ void main() {
     addTearDown(subscription.cancel);
 
     await openViewer(tester, 0);
-    // past half a page, so the swipe settles on the next photo, but closed before it has settled
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
     await tester.pump();
     unawaited(router.maybePop());

@@ -21,10 +21,8 @@ class PlatformAsset {
   final String id;
   final String name;
 
-  // Follows AssetType enum from base_asset.model.dart
   final int type;
 
-  // Seconds since epoch
   final int? createdAt;
   final int? updatedAt;
   final int? width;
@@ -66,7 +64,6 @@ class PlatformAlbum {
   final String id;
   final String name;
 
-  // Seconds since epoch
   final int? updatedAt;
   final bool isCloud;
   final int assetCount;
@@ -87,7 +84,6 @@ class SyncDelta {
   final List<PlatformAsset> updates;
   final List<String> deletes;
 
-  // Asset -> Album mapping
   final Map<String, List<String>> assetAlbums;
 
   const SyncDelta({
@@ -106,15 +102,7 @@ class HashResult {
   const HashResult({required this.assetId, this.error, this.hash});
 }
 
-enum CloudIdErrorKind {
-  // PHPhotosErrorIdentifierNotFound
-  notFound,
-  // PHPhotosErrorMultipleIdentifiersFound
-  ambiguous,
-  // PhotoKit returned a partially synced identifier ("GUID:ID:" with no trailing hash)
-  incomplete,
-  unknown,
-}
+enum CloudIdErrorKind { notFound, ambiguous, incomplete, unknown }
 
 class CloudIdResult {
   final String assetId;

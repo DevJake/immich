@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# Makes Flutter's builds through the Xcode GUI properly display errors and warnings
-# in the Issue navigator
-#
-# Flutter's `xcode_backend.dart` runs `flutter assemble` with `allowFail: true`,
-# which intentionally does not prefix output with `error:`. Unsure why they do this,
-# but this script rebuilds the expected output so Xcode can parse and display the errors
 
 set -o pipefail
 
-# The Immich mobile root (containing the Dart `lib` directory). This is used to make
-# absolute paths for Xcode linking
 app_root="${FLUTTER_APPLICATION_PATH:-$SRCROOT/..}"
 
 /bin/sh "$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" build 2>&1 \

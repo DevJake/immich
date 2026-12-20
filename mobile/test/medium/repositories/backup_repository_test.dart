@@ -106,7 +106,6 @@ void main() {
       final album1 = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final album2 = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final asset = await ctx.newLocalAsset();
-      // Same asset in two selected albums
       await ctx.newLocalAlbumAsset(albumId: album1.id, assetId: asset.id);
       await ctx.newLocalAlbumAsset(albumId: album2.id, assetId: asset.id);
 
@@ -129,23 +128,20 @@ void main() {
     test('mixed assets produce correct combined counts', () async {
       final selectedAlbum = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
 
-      // backed up
       final remote1 = await ctx.newRemoteAsset(ownerId: userId);
       final local1 = await ctx.newLocalAsset(checksum: remote1.checksum);
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local1.id);
 
-      // not backed up, has checksum
       final local2 = await ctx.newLocalAsset();
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local2.id);
 
-      // processing (null checksum)
       final local3 = await ctx.newLocalAsset(checksumOption: const Option.none());
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local3.id);
 
       final result = await sut.getAllCounts(userId);
       expect(result.total, 3);
-      expect(result.remainder, 2); // local2 + local3
-      expect(result.processing, 1); // local3
+      expect(result.remainder, 2);
+      expect(result.processing, 1);
     });
   });
 

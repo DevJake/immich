@@ -6,26 +6,13 @@ import 'package:immich_mobile/data/store/util/cache.dart';
 import 'package:immich_mobile/domain/models/person.model.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 
-/// People representing collections of faces and assets
-///
-/// State is stored in the local DB, while mutations are pushed to both HTTP and DB
 extension type const PersonStore._(Provider<PersonMutations> _provider) implements Provider<PersonMutations> {
-  /// Internal: access through `Store.people`
   static final PersonStore instance = PersonStore._(Provider((ref) => PersonMutations._(ref)));
 
-  /// Get the person specified by [personId]
-  ///
-  /// **NOTE:** This is only reactive to the local DB
   AutoDisposeStreamProvider<Person?> byId(String personId) => _byIdProvider(personId);
 
-  /// Get the people present in the asset [assetId]
-  ///
-  /// **NOTE:** This is only reactive to the local DB
   AutoDisposeStreamProvider<List<Person>> forAsset(String assetId) => _forAssetProvider(assetId);
 
-  /// Get all known people, honoring the user's minimum detected face count preference
-  ///
-  /// **NOTE:** This only hits the local DB
   AutoDisposeStreamProvider<List<Person>> all() => _allProvider;
 }
 
@@ -51,13 +38,11 @@ final _allProvider = StreamProvider.autoDispose<List<Person>>((ref) async* {
 class PersonMutations extends StoreMutations {
   const PersonMutations._(super.ref);
 
-  /// Update a person's name
   Future<int> updateName(String personId, String name) async {
     await read(personApiRepositoryProvider).update(personId, name: name);
     return read(_peopleDb).updateName(personId, name);
   }
 
-  /// Update a person's birthday
   Future<int> updateBirthday(String personId, DateTime birthday) async {
     await read(personApiRepositoryProvider).update(personId, birthday: birthday);
     return read(_peopleDb).updateBirthday(personId, birthday);

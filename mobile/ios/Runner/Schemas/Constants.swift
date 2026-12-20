@@ -10,7 +10,6 @@ struct Endpoint: Codable {
 }
 
 enum StoreKey: Int, CaseIterable, QueryBindable {
-  // MARK: - Int
   case _version = 0
   static let version = Typed<Int>(rawValue: ._version)
   case _deviceIdHash = 3
@@ -38,7 +37,6 @@ enum StoreKey: Int, CaseIterable, QueryBindable {
   case _mapThemeMode = 124
   static let mapThemeMode = Typed<Int>(rawValue: ._mapThemeMode)
 
-  // MARK: - String
   case _assetETag = 1
   static let assetETag = Typed<String>(rawValue: ._assetETag)
   case _currentUser = 2
@@ -62,21 +60,17 @@ enum StoreKey: Int, CaseIterable, QueryBindable {
   case _preferredWifiName = 133
   static let preferredWifiName = Typed<String>(rawValue: ._preferredWifiName)
 
-  // MARK: - Endpoint
   case _externalEndpointList = 135
   static let externalEndpointList = Typed<[Endpoint]>(rawValue: ._externalEndpointList)
 
-  // MARK: - URL
   case _localEndpoint = 134
   static let localEndpoint = Typed<URL>(rawValue: ._localEndpoint)
   case _serverUrl = 10
   static let serverUrl = Typed<URL>(rawValue: ._serverUrl)
 
-  // MARK: - Date
   case _backupFailedSince = 5
   static let backupFailedSince = Typed<Date>(rawValue: ._backupFailedSince)
 
-  // MARK: - Bool
   case _backupRequireWifi = 6
   static let backupRequireWifi = Typed<Bool>(rawValue: ._backupRequireWifi)
   case _backupRequireCharging = 7

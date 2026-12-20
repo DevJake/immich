@@ -92,8 +92,6 @@ class DropdownSearchMenu<T> extends HookWidget {
           );
         },
         optionsViewBuilder: (context, onSelected, options) {
-          // This widget is a copy of the default implementation.
-          // We have only changed the `constraints` parameter.
           return Align(
             alignment: Alignment.topLeft,
             child: ConstrainedBox(

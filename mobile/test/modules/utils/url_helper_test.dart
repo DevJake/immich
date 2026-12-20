@@ -117,12 +117,10 @@ void main() {
     });
 
     test('should return null for an invalid URL', () {
-      // "not a url" should fail to parse.
       expect(punycodeDecodeUrl('not a url'), isNull);
     });
 
     test('should return null for a URL with empty host', () {
-      // "https://" is a valid scheme but with no host.
       expect(punycodeDecodeUrl('https://'), isNull);
     });
 

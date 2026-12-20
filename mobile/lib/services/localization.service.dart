@@ -6,7 +6,6 @@ import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
 
-/// Workaround to manually load translations in another Isolate
 Future<bool> loadTranslations() async {
   await EasyLocalizationController.initEasyLocation();
 

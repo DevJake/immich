@@ -43,8 +43,6 @@ class AssetViewerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // This is necessary to ensure that the timeline service is available
-    // since the Timeline and AssetViewer are on different routes / Widget subtrees.
     return ProviderScope(
       overrides: [
         timelineServiceProvider.overrideWithValue(timelineService),
@@ -64,11 +62,9 @@ class AssetViewer extends ConsumerStatefulWidget {
   @override
   ConsumerState createState() => _AssetViewerState();
 
-  /// Sets the asset and thumbnail size before opening the viewer.
   static void setAsset(WidgetRef ref, BaseAsset asset, {Size? thumbnailSize}) {
     ref.read(assetViewerProvider.notifier).reset();
 
-    // Hide controls by default for videos
     if (asset.isVideo) {
       ref.read(assetViewerProvider.notifier).setControls(false);
     }
@@ -137,15 +133,6 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
     super.dispose();
   }
 
-  // The normal onPageChange callback listens to OnScrollUpdate events, and will
-  // round the current page and update whenever that value changes. In practise,
-  // this means that the page will change when swiped half way, and may flip
-  // whilst dragging.
-  //
-  // Changing the page at the end of a scroll should be more robust, and allow
-  // the page to be dragged more than half way whilst keeping the current video
-  // playing, and preventing the video on the next page from becoming ready
-  // unnecessarily.
   bool _onScrollEnd(ScrollEndNotification notification) {
     if (notification.depth != 0) {
       return false;
@@ -182,8 +169,6 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
       return;
     }
 
-    // The viewer is closing; don't flip the current asset now. Flipping it swaps
-    // the grid tile hero keys mid pop and animates the close on two tiles (#23779).
     if (!mounted || !(ModalRoute.of(context)?.isActive ?? true)) {
       return;
     }
@@ -277,7 +262,6 @@ class _AssetViewerState extends ConsumerState<AssetViewer> {
         ? context.colorScheme.surface
         : Colors.black.withValues(alpha: ref.watch(assetViewerProvider.select((s) => s.backgroundOpacity)));
 
-    // Listen for casting changes and send initial asset to the cast provider
     ref.listen(castProvider.select((value) => value.isCasting), (_, isCasting) {
       if (!isCasting) {
         return;

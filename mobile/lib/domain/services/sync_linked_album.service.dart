@@ -94,7 +94,6 @@ class SyncLinkedAlbumService {
     return links;
   }
 
-  /// Processes a single local album to ensure proper linking with remote albums
   Future<String?> _processLocalAlbum(LocalAlbum localAlbum, String ownerId) {
     final hasLinkedRemoteAlbum = localAlbum.linkedRemoteAlbumId != null;
 
@@ -105,7 +104,6 @@ class SyncLinkedAlbumService {
     }
   }
 
-  /// Handles albums that are already linked to a remote album
   Future<String?> _handleLinkedAlbum(LocalAlbum localAlbum) async {
     final remoteAlbumId = localAlbum.linkedRemoteAlbumId!;
     final remoteAlbum = await _remoteAlbumRepository.get(remoteAlbumId);
@@ -118,7 +116,6 @@ class SyncLinkedAlbumService {
     return remoteAlbumId;
   }
 
-  /// Handles albums that are not linked to any remote album
   Future<String> _handleUnlinkedAlbum(LocalAlbum localAlbum, String ownerId) async {
     final existingRemoteAlbum = await _remoteAlbumRepository.getByName(localAlbum.name, ownerId);
 
@@ -129,13 +126,11 @@ class SyncLinkedAlbumService {
     }
   }
 
-  /// Links a local album to an existing remote album
   Future<String> _linkToExistingRemoteAlbum(LocalAlbum localAlbum, dynamic existingRemoteAlbum) async {
     await _localAlbumRepository.linkRemoteAlbum(localAlbum.id, existingRemoteAlbum.id);
     return existingRemoteAlbum.id;
   }
 
-  /// Creates a new remote album and links it to the local album
   Future<String> _createAndLinkNewRemoteAlbum(LocalAlbum localAlbum) async {
     dPrint(() => "Creating new remote album for local album: ${localAlbum.name}");
     final newRemoteAlbum = await _albumApiRepository.createDriftAlbum(

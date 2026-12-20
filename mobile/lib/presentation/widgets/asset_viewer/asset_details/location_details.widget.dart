@@ -60,7 +60,6 @@ class _LocationDetailsState extends ConsumerState<LocationDetails> {
     final exifInfo = widget.exifInfo;
     final hasCoordinates = exifInfo?.hasCoordinates ?? false;
 
-    // Guard local assets
     if (asset is! RemoteAsset) {
       return const SizedBox.shrink();
     }

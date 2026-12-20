@@ -68,8 +68,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return _authService.validateServerUrl(url);
   }
 
-  /// Validating the url is the alternative connecting server url without
-  /// saving the information to the local database
   Future<bool> validateAuxilaryServerUrl(String url) async {
     try {
       final validEndpoint = await _apiService.resolveEndpoint(url);
@@ -162,8 +160,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       dPrint(() => "Error getting user information from the server [CATCH ALL] $error $stackTrace");
     }
 
-    // If the user is null, the login was not successful
-    // and we don't have a local copy of the user from a prior successful login
     if (user == null) {
       return false;
     }
@@ -196,7 +192,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return _ref.read(appConfigProvider).network.localEndpoint;
   }
 
-  /// Returns the current server endpoint (with /api) URL from the store
   String? getServerEndpoint() {
     return Store.tryGet(StoreKey.serverEndpoint);
   }

@@ -13,7 +13,6 @@ class RemoteImageProvider extends ImageProvider<RemoteImageProvider> {
   final String url;
   final bool edited;
 
-  /// Physical size to decode, or null for the source size.
   final Size? decodeSize;
 
   const RemoteImageProvider({required this.url, this.edited = true, this.decodeSize});
@@ -71,7 +70,6 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
   final bool edited;
   final bool previewOnly;
 
-  /// Physical size of the thumbnail shown before the preview.
   final Size? thumbnailSize;
 
   const RemoteFullImageProvider({
@@ -178,7 +176,6 @@ class RemoteFullImageProvider extends ImageProvider<RemoteFullImageProvider> {
       return;
     }
 
-    // always try original for animated, since previews don't support animation
     final originalRequest = loader.request = _originalRequest(key);
     final codec = await loader.loadCodecRequest(originalRequest, isFinal: true);
     if (codec == null) {

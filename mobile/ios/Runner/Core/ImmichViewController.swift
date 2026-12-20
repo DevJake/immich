@@ -19,7 +19,6 @@ class ImmichViewController: FlutterViewController {
         return
     }
 
-    // Devices like iPhone Duo have a corner status bar that Flutter needs to respond to
     let occlusions = view.reservedRegions(kind: .occlusion).filter(\.isActive).map(\.frame)
 
     guard occlusions != lastOcclusions else {
@@ -28,7 +27,6 @@ class ImmichViewController: FlutterViewController {
 
     lastOcclusions = occlusions
 
-    // Send to Flutter
     let rects = occlusions.map { OcclusionRect(left: $0.minX, top: $0.minY, right: $0.maxX, bottom: $0.maxY) }
     systemOcclusionsApi.onChanged(occlusions: rects) { _ in }
   }

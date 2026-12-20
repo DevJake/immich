@@ -118,7 +118,6 @@ class _FixedSegmentRow extends ConsumerWidget {
       );
     }
 
-    // Purposefully created outside of the FutureBuilder so it's created only once
     late final assets = timelineService.loadAssets(assetIndex, assetCount);
     return _DeferredRowLoader(
       key: ValueKey(assetIndex),
@@ -151,9 +150,6 @@ class _FixedSegmentRow extends ConsumerWidget {
       final aspectRatios = assets.map((e) => (e.width ?? 1) / (e.height ?? 1)).toList();
       final meanAspectRatio = aspectRatios.sum / assets.length;
 
-      // 1: mean width
-      // 0.5: width < mean - threshold
-      // 1.5: width > mean + threshold
       final arConfiguration = aspectRatios.map((e) {
         if (e - meanAspectRatio > 0.3) {
           return 1.5;
@@ -164,12 +160,10 @@ class _FixedSegmentRow extends ConsumerWidget {
         return 1.0;
       });
 
-      // Normalize to get width distribution
       final sum = arConfiguration.sum;
 
       int index = 0;
       for (final ratio in arConfiguration) {
-        // Distribute the available width proportionally based on aspect ratio configuration
         widths[index++] = ((ratio * assets.length) / sum) * tileHeight;
       }
     }
@@ -178,7 +172,7 @@ class _FixedSegmentRow extends ConsumerWidget {
       for (int i = 0; i < assets.length; i++)
         TimelineAssetIndexWrapper(
           assetIndex: assetIndex + i,
-          segmentIndex: 0, // For simplicity, using 0 for now
+          segmentIndex: 0,
           child: _AssetTileWidget(
             key: ValueKey(Object.hash(assets[i].heroTag, assetIndex + i, timelineService.hashCode)),
             asset: assets[i],
@@ -200,8 +194,6 @@ class _FixedSegmentRow extends ConsumerWidget {
   }
 }
 
-/// Lock to displaying placeholders while the timeline is quickly scrolling
-/// Automatically stops watching the deferred loading flag once the row has started loading, preventing ever rebuilding the view and losing state
 class _DeferredRowLoader extends ConsumerStatefulWidget {
   final WidgetBuilder placeholder;
   final WidgetBuilder builder;
@@ -283,10 +275,6 @@ class _AssetTileWidget extends ConsumerWidget {
       return false;
     }
 
-    // Iterate with `==` instead of `Set.contains` because `RemoteAsset.hashCode`
-    // includes `localId` while `==` does not — so the same server asset can
-    // hash to a different bucket when its `localId` differs (e.g., album-fetched
-    // copy has localId=null, merged-timeline copy has it populated).
     return lockSelectionAssets.any((a) => a == asset);
   }
 

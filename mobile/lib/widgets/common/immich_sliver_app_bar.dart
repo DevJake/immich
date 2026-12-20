@@ -109,7 +109,6 @@ class _ProfileIndicator extends ConsumerWidget {
 
     const widgetSize = 32.0;
 
-    // TODO: remove this when update Flutter version newer than 3.35.7
     final isIpad = defaultTargetPlatform == TargetPlatform.iOS && !context.isMobile;
 
     void toggleReadonlyMode() {
@@ -317,7 +316,6 @@ class _SyncStatusIndicatorState extends ConsumerState<_SyncStatusIndicator> with
     final syncStatus = ref.watch(syncStatusProvider);
     final isSyncing = syncStatus.isRemoteSyncing || syncStatus.isLocalSyncing;
 
-    // Control animations based on sync status
     if (isSyncing) {
       if (!_rotationController.isAnimating) {
         unawaited(_rotationController.repeat());
@@ -330,7 +328,6 @@ class _SyncStatusIndicatorState extends ConsumerState<_SyncStatusIndicator> with
       }
     }
 
-    // Don't show anything if not syncing and dismissal animation is complete
     if (!isSyncing && _dismissalController.status == AnimationStatus.completed) {
       return const SizedBox.shrink();
     }

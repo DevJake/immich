@@ -1,15 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-/// An [Image] that incrementally follows the content of an [ImageProvider]
-///
-/// This is required for quality upgrades on Android when "Remove animations" is enabled. As of Flutter 3.44, using the normal [ImageProvider] would not progress past the initial image
 class ProgressiveImage extends StatefulWidget {
   const ProgressiveImage({required this.provider, required this.builder, super.key});
 
   final ImageProvider provider;
 
-  /// Builds the image widget with the [provider] to display. This is invoked incrementally to produce new widget trees as the image loads
   final Widget Function(BuildContext context, ImageProvider provider) builder;
 
   @override
@@ -58,7 +54,6 @@ class _ProgressiveImageState extends State<ProgressiveImage> {
     _isFirstFrame = true;
     _frame = null;
 
-    // The upstream image resolver handles the errors
     _listener = ImageStreamListener(_onFrame, onError: (error, stackTrace) => {});
     _activeStream = stream;
 
@@ -76,16 +71,13 @@ class _ProgressiveImageState extends State<ProgressiveImage> {
 
   void _onFrame(ImageInfo info, bool synchronousCall) {
     if (_isFirstFrame) {
-      // [Image] has already resolved the very first frame, so we don't have to do anything special
       _isFirstFrame = false;
       info.dispose();
 
       return;
     }
 
-    // A multi frame stream is a real animation, which [Image] is right to pause.
     if (_activeStream?.completer is MultiFrameImageStreamCompleter) {
-      // A multi-frame stream (like an animated gif) should be paused. Do nothing
       info.dispose();
 
       return;
@@ -109,7 +101,6 @@ class _ProgressiveImageState extends State<ProgressiveImage> {
     _info = info;
 
     if (oldInfo != null) {
-      // An old image may still be rendered, so wait to dispose it
       WidgetsBinding.instance.addPostFrameCallback((_) => oldInfo.dispose());
     }
   }
@@ -118,7 +109,6 @@ class _ProgressiveImageState extends State<ProgressiveImage> {
   Widget build(BuildContext context) => widget.builder(context, _frame ?? widget.provider);
 }
 
-/// Directly displays a single image
 class _SingleFrameImageProvider extends ImageProvider<_SingleFrameImageProvider> {
   const _SingleFrameImageProvider(this.info);
 
@@ -138,7 +128,6 @@ class _SingleFrameImageProvider extends ImageProvider<_SingleFrameImageProvider>
     _SingleFrameImageProvider key,
     ImageErrorListener handleError,
   ) {
-    // We explicitly do not want to cache anything, as our parent [ProgressiveImage] already retains it
     stream.setCompleter(loadImage(key, PaintingBinding.instance.instantiateImageCodecWithSize));
   }
 }

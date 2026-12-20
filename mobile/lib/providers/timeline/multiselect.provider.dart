@@ -28,7 +28,6 @@ abstract class MultiSelectState with _$MultiSelectState {
 
   bool get isEnabled => selectedAssets.isNotEmpty;
 
-  /// Cloud only
   bool get hasRemote =>
       selectedAssets.any((asset) => asset.storage == AssetState.remote || asset.storage == AssetState.merged);
 
@@ -105,16 +104,13 @@ class MultiSelectNotifier extends Notifier<MultiSelectState> {
       return;
     }
 
-    // Check if all assets in this bucket are currently selected
     final allSelected = bucketAssets.every((asset) => state.selectedAssets.contains(asset));
 
     final selectedAssets = state.selectedAssets.toSet();
 
     if (allSelected) {
-      // If all assets in this bucket are selected, deselect them
       selectedAssets.removeAll(bucketAssets);
     } else {
-      // If not all assets in this bucket are selected, select them all
       selectedAssets.addAll(bucketAssets);
     }
 

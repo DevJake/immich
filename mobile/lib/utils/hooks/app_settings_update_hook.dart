@@ -8,7 +8,6 @@ import 'package:immich_mobile/services/app_settings.service.dart';
 ValueNotifier<T> useAppSettingsState<T>(AppSettingsEnum<T> key) {
   final notifier = useState<T>(Store.get(key.storeKey, key.defaultValue));
 
-  // Listen to changes to the notifier and update app settings
   useValueChanged(notifier.value, (_, _) => unawaited(Store.put(key.storeKey, notifier.value)));
 
   return notifier;

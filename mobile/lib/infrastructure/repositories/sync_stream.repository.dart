@@ -49,13 +49,9 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
     _logger.fine("SyncResetV1 received. Resetting remote entities");
     try {
       await _db.exclusively(() async {
-        // foreign_keys PRAGMA is no-op within transactions
-        // https://www.sqlite.org/pragma.html#pragma_foreign_keys
         await _db.customStatement('PRAGMA foreign_keys = OFF');
         try {
           await transaction(() async {
-            // FK cascade (ON DELETE SET NULL) does not fire while foreign_keys = OFF,
-            // so null linkedRemoteAlbumId manually to avoid dangling pointers in local_album_entity.
             await _db.localAlbumEntity.update().write(
               const LocalAlbumEntityCompanion(linkedRemoteAlbumId: Value(null)),
             );
@@ -78,8 +74,6 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
             await _db.assetOcrEntity.deleteAll();
           });
         } finally {
-          // re-enable FK even if the transaction throws, otherwise the connection
-          // would be left with foreign_keys = OFF, silently disabling cascades.
           await _db.customStatement('PRAGMA foreign_keys = ON');
         }
       });
@@ -220,7 +214,6 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
     try {
       await _db.batch((batch) {
         for (final asset in data) {
-          // cannot use FK here, so manually cascade
           batch.deleteWhere(_db.assetFaceEntity, (row) => row.assetId.equals(asset.assetId));
           batch.deleteWhere(_db.remoteAssetEntity, (row) => row.id.equals(asset.assetId));
         }
@@ -259,7 +252,6 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
             isEdited: Value(asset.isEdited),
           );
 
-          // no server dates, so the day follows created_at, which defaults to now on insert
           final insert = companion.copyWith(id: Value(asset.id)).toColumns(true);
           final update = companion.toColumns(true);
           if (groupDate == null) {

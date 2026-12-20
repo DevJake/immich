@@ -57,7 +57,6 @@ NormalizedTransform normalizeTransformEdits(List<AssetEdit> edits) {
 
   final degrees = ((isCloseToZero(a) ? asin(c) : acos(a)) * 180) / pi;
 
-  // We only allow 90 degree increments
   final quarterTurns = (degrees / 90).round() % 4;
 
   return (rotation: quarterTurns * 90, mirrorHorizontal: false, mirrorVertical: isCloseToZero(a) ? b == c : a == -d);

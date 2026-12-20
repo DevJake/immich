@@ -21,7 +21,6 @@ class DevicePermissionRepository {
   Future<DevicePermissionStatus> request(DevicePermission permission) async =>
       (await permission.handler.request()).toDevicePermissionStatus();
 
-  // TODO(shenlong): Move this to it's own device info repo
   Future<int> getAndroidSdkVersion() async {
     if (CurrentPlatform.isIOS) {
       throw UnsupportedError("This method is available only on Android");

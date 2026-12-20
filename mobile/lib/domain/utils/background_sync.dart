@@ -50,10 +50,6 @@ class BackgroundSyncManager {
     this.onCloudIdSyncError,
   });
 
-  // The tasks the app-resume path re-runs. One in-flight when the app was suspended
-  // stays referenced but frozen, so on resume the dedupe guards would hand back the
-  // stale task instead of syncing (#28082). Websocket and cloud-id are excluded - the
-  // resume path never restarts them. [_allTasks] builds on this so the lists can't drift.
   List<Cancelable?> get _resumeSyncTasks => [_syncTask, _deviceAlbumSyncTask, _hashTask, _linkedAlbumSyncTask];
 
   List<Cancelable?> get _allTasks => [_syncWebsocketTask, _cloudIdSyncTask, ..._resumeSyncTasks];
@@ -80,8 +76,6 @@ class BackgroundSyncManager {
     await _cancelAll(tasks);
   }
 
-  // Cancels every task in [tasks] and waits for them to unwind. Callers null out
-  // their own fields first, so the sync guards see a clean slate immediately.
   Future<void> _cancelAll(List<Cancelable?> tasks) async {
     final futures = [
       for (final task in tasks)
@@ -92,12 +86,9 @@ class BackgroundSyncManager {
     }
     try {
       await Future.wait(futures);
-    } on CanceledError {
-      // Ignore cancellation errors
-    }
+    } on CanceledError {}
   }
 
-  // No need to cancel the task, as it can also be run when the user logs out
   Future<void> syncLocal({bool full = false}) {
     if (_deviceAlbumSyncTask != null) {
       return _deviceAlbumSyncTask!.future.catchError((_) {}, test: (error) => error is CanceledError);
@@ -105,8 +96,6 @@ class BackgroundSyncManager {
 
     onLocalSyncStart?.call();
 
-    // We use a ternary operator to avoid [_deviceAlbumSyncTask] from being
-    // captured by the closure passed to [runInIsolateGentle].
     final task = _deviceAlbumSyncTask = full
         ? runInIsolateGentle(
             computation: (ref) => ref.read(localSyncServiceProvider).sync(full: true),
@@ -183,8 +172,6 @@ class BackgroundSyncManager {
           _syncQueued = false;
           return false;
         })
-        // A task clears only its own slot: one that was cancelled and superseded by a
-        // fresh task (see cancelResumeSyncs) must not null the new task's slot.
         .whenComplete(() {
           if (identical(_syncTask, task)) {
             _syncTask = null;
@@ -251,7 +238,6 @@ class BackgroundSyncManager {
             _linkedAlbumSyncTask = null;
           }
         })
-        // a cancelled resume sync is not a failure; absorb it so the websocket callers don't get an uncaught error
         .catchError((_) {}, test: (error) => error is CanceledError);
   }
 

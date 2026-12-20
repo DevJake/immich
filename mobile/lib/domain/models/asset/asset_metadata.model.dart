@@ -1,4 +1,3 @@
-// Types are used for direct JSON serialization
 // ignore_for_file: unused-code
 
 import 'dart:convert';
