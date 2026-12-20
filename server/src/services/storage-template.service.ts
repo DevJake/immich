@@ -15,6 +15,7 @@ import {
   AssetFileType,
   AssetPathType,
   AssetType,
+  AssetVisibility,
   DatabaseLock,
   JobName,
   JobStatus,
@@ -169,9 +170,13 @@ export class StorageTemplateService extends BaseService {
       return JobStatus.Skipped;
     }
 
-    const asset = await this.assetJobRepository.getForStorageTemplateJob(id);
+    const asset = await this.assetJobRepository.getForStorageTemplateJob(id, { includeHidden: true });
     if (!asset) {
       return JobStatus.Failed;
+    }
+
+    if (asset.visibility === AssetVisibility.Hidden) {
+      return JobStatus.Skipped;
     }
 
     const user = await this.userRepository.get(asset.ownerId, {});
