@@ -3,19 +3,25 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: safety-net-export.sh --server URL (--session TOKEN | --api-key KEY) [--user USER_ID] [--out DIR] [--list-only]
+Usage: safety-net-export.sh --server URL [--session-file PATH | --api-key-file PATH] [--user USER_ID] [--out DIR] [--list-only]
 
 Lists and downloads every safety-net asset of one account through the Immich API.
 Safety-net assets are the phone's photos and videos that are in no album (non-picked
 burst frames, iCloud Shared Album items). They are hidden from every normal view and
 are kept only so they can be restored.
 
+Secrets never go on the command line, where other users can read them in ps. Give
+exactly one of:
+  IMMICH_SESSION_TOKEN     An admin's session token (the immich_access_token cookie, or
+  --session-file PATH      a login accessToken), in the environment or in a file only
+                           you can read (chmod 600). Needed for --user.
+  IMMICH_API_KEY           An admin's API key with timeline.read and asset.download, in
+  --api-key-file PATH      the environment or in a chmod 600 file. An API key can only
+                           export the admin's own safety net.
+--session and --api-key are no longer accepted.
+
 Options:
   --server URL       Immich server, for example https://photos.example.com
-  --session TOKEN    An admin's session token (the immich_access_token cookie, or a
-                     login accessToken). Needed for --user.
-  --api-key KEY      An admin's API key with timeline.read and asset.download. An API
-                     key can only export the admin's own safety net.
   --user USER_ID     Export this user's safety net. The script starts a read-only
                      view-as session for the user and ends it when it finishes.
                      Omit it to export the admin's own safety net.
@@ -33,9 +39,9 @@ then a summary line. Exit status is non-zero if any request fails.
 Needs curl and jq.
 
 Examples:
-  safety-net-export.sh --server https://photos.example.com --session "$TOKEN" \
+  safety-net-export.sh --server https://photos.example.com --session-file ~/.immich-session \
     --user 6c1f1c86-4c2b-4b8a-9d55-2f1f0c1e7a10 --out ~/restore/loui
-  safety-net-export.sh --server https://photos.example.com --api-key "$KEY" --list-only
+  IMMICH_API_KEY="$(pass immich/api-key)" safety-net-export.sh --server https://photos.example.com --list-only
 EOF
 }
 
@@ -44,9 +50,27 @@ fail() {
   exit "${2:-1}"
 }
 
+refuse_secret_argument() {
+  fail "$1 is no longer accepted: a secret on the command line is visible to every user in ps. Set $2 in the environment, or put the secret in a file only you can read (chmod 600) and pass $1-file PATH" 2
+}
+
+secret_file_mode() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
+}
+
+read_secret_file() {
+  [ -f "$1" ] && [ -r "$1" ] || fail "cannot read the secret file $1" 2
+  local mode
+  mode="$(secret_file_mode "$1")"
+  [ $((8#$mode & 8#077)) -eq 0 ] || fail "the secret file $1 can be read by other users (mode $mode): chmod 600 $1" 2
+  tr -d '\r\n' <"$1"
+}
+
 server=""
-session=""
-api_key=""
+session="${IMMICH_SESSION_TOKEN:-}"
+api_key="${IMMICH_API_KEY:-}"
+session_file=""
+api_key_file=""
 user=""
 out=""
 list_only=0
@@ -54,8 +78,10 @@ list_only=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --server) server="${2:-}"; shift 2 ;;
-    --session) session="${2:-}"; shift 2 ;;
-    --api-key) api_key="${2:-}"; shift 2 ;;
+    --session) refuse_secret_argument --session IMMICH_SESSION_TOKEN ;;
+    --api-key) refuse_secret_argument --api-key IMMICH_API_KEY ;;
+    --session-file) session_file="${2:-}"; shift 2 ;;
+    --api-key-file) api_key_file="${2:-}"; shift 2 ;;
     --user) user="${2:-}"; shift 2 ;;
     --out) out="${2:-}"; shift 2 ;;
     --list-only) list_only=1; shift ;;
@@ -67,9 +93,14 @@ done
 command -v curl >/dev/null || fail "curl is not installed"
 command -v jq >/dev/null || fail "jq is not installed"
 [ -n "$server" ] || { usage >&2; fail "--server is required" 2; }
-[ -n "$session" ] || [ -n "$api_key" ] || { usage >&2; fail "--session or --api-key is required" 2; }
-[ -z "$session" ] || [ -z "$api_key" ] || fail "give --session or --api-key, not both" 2
-[ -z "$user" ] || [ -n "$session" ] || fail "--user needs --session: view-as cannot start from an API key" 2
+[ -z "$session_file" ] || session="$(read_secret_file "$session_file")" || exit $?
+[ -z "$api_key_file" ] || api_key="$(read_secret_file "$api_key_file")" || exit $?
+[ -n "$session" ] || [ -n "$api_key" ] || {
+  usage >&2
+  fail "a session token or API key is required: set IMMICH_SESSION_TOKEN or IMMICH_API_KEY, or pass --session-file or --api-key-file" 2
+}
+[ -z "$session" ] || [ -z "$api_key" ] || fail "give a session token or an API key, not both" 2
+[ -z "$user" ] || [ -n "$session" ] || fail "--user needs a session token: view-as cannot start from an API key" 2
 
 api="${server%/}/api"
 out="${out:-./safety-net-${user:-me}}"

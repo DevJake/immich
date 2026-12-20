@@ -145,21 +145,19 @@ describe('safety net export', () => {
     const curl = await newCurlRecorder(files);
 
     try {
-      const { stdout } = await promisify(execFile)(
-        'bash',
-        [
-          exportScript,
-          '--server',
-          `http://127.0.0.1:${port}`,
-          '--session',
-          adminToken,
-          '--user',
-          target.id,
-          '--out',
-          out,
-        ],
-        { env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}` } },
-      );
+      const scriptArguments = [
+        exportScript,
+        '--server',
+        `http://127.0.0.1:${port}`,
+        '--user',
+        target.id,
+        '--out',
+        out,
+      ];
+      expect(scriptArguments.join(' ')).not.toContain(adminToken);
+      const { stdout } = await promisify(execFile)('bash', scriptArguments, {
+        env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}`, IMMICH_SESSION_TOKEN: adminToken },
+      });
 
       expect(stdout).toContain('3 safety-net assets and 1 live photo videos: 4 saved');
       const restored = await readdir(out);
@@ -187,6 +185,82 @@ describe('safety net export', () => {
       await new Promise((resolve) => server.close(resolve));
       await app.close();
       await rm(files, { recursive: true, force: true });
+    }
+  });
+
+  const runScript = async (args: string[], env: Record<string, string> = {}) => {
+    const dir = await mkdtemp(join(tmpdir(), 'safety-net-argv-'));
+    const curl = await newCurlRecorder(dir);
+    try {
+      const result = await promisify(execFile)('bash', [exportScript, ...args], {
+        env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}`, ...env },
+      }).then(
+        ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+        (error: { code: number; stdout: string; stderr: string }) => error,
+      );
+      const curlCalls = await readFile(curl.log, 'utf8').catch(() => '');
+      return { ...result, curlCalls, dir };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  it.each(['--session', '--api-key'])('refuses a secret given on the command line with %s', async (flag) => {
+    const { code, stderr, curlCalls } = await runScript([
+      '--server',
+      'http://127.0.0.1:9',
+      flag,
+      'secret-on-the-command-line',
+    ]);
+
+    expect(code).toBe(2);
+    expect(stderr).toContain(`${flag} is no longer accepted`);
+    expect(stderr).toMatch(/IMMICH_(SESSION_TOKEN|API_KEY)/);
+    expect(stderr).toContain(`${flag}-file`);
+    expect(curlCalls).toBe('');
+  });
+
+  it('refuses a secret file that other users can read', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'safety-net-secret-'));
+    const secretFile = join(dir, 'session');
+    await writeFile(secretFile, 'secret-in-a-loose-file\n');
+    await chmod(secretFile, 0o644);
+    try {
+      const { code, stderr, curlCalls } = await runScript([
+        '--server',
+        'http://127.0.0.1:9',
+        '--session-file',
+        secretFile,
+      ]);
+
+      expect(code).toBe(2);
+      expect(stderr).toContain('chmod 600');
+      expect(curlCalls).toBe('');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the session token from a mode 600 file and keeps it out of curl arguments', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'safety-net-secret-'));
+    const secretFile = join(dir, 'session');
+    await writeFile(secretFile, 'secret-in-a-private-file\n');
+    await chmod(secretFile, 0o600);
+    try {
+      const { code, stderr, curlCalls } = await runScript([
+        '--server',
+        'http://127.0.0.1:9',
+        '--session-file',
+        secretFile,
+        '--list-only',
+      ]);
+
+      expect(code).not.toBe(0);
+      expect(stderr).toContain('request failed');
+      expect(curlCalls).toContain('timeline/buckets');
+      expect(curlCalls).not.toContain('secret-in-a-private-file');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
