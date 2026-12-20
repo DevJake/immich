@@ -50,6 +50,23 @@ const newCurlRecorder = async (dir: string) => {
   return { bin, log };
 };
 
+const runScript = async (args: string[]) => {
+  const dir = await mkdtemp(join(tmpdir(), 'safety-net-argv-'));
+  const curl = await newCurlRecorder(dir);
+  try {
+    const result = await promisify(execFile)('bash', [exportScript, ...args], {
+      env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}` },
+    }).then(
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      (error: { code: number; stdout: string; stderr: string }) => error,
+    );
+    const curlCalls = await readFile(curl.log, 'utf8').catch(() => '');
+    return { ...result, curlCalls, dir };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
 describe('safety net export', () => {
   it('safety net restore: the export script downloads every safety-net asset of a user', async () => {
     const files = await mkdtemp(join(tmpdir(), 'safety-net-restore-'));
@@ -179,23 +196,6 @@ describe('safety net export', () => {
       await rm(files, { recursive: true, force: true });
     }
   });
-
-  const runScript = async (args: string[], env: Record<string, string> = {}) => {
-    const dir = await mkdtemp(join(tmpdir(), 'safety-net-argv-'));
-    const curl = await newCurlRecorder(dir);
-    try {
-      const result = await promisify(execFile)('bash', [exportScript, ...args], {
-        env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}`, ...env },
-      }).then(
-        ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
-        (error: { code: number; stdout: string; stderr: string }) => error,
-      );
-      const curlCalls = await readFile(curl.log, 'utf8').catch(() => '');
-      return { ...result, curlCalls, dir };
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  };
 
   it.each(['--session', '--api-key'])('refuses a secret given on the command line with %s', async (flag) => {
     const { code, stderr, curlCalls } = await runScript([
