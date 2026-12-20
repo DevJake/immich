@@ -82,6 +82,7 @@ import {
   mdiTune,
 } from '@mdi/js';
 import { DateTime } from 'luxon';
+import { flushSync } from 'svelte';
 import { type MessageFormatter } from 'svelte-i18n';
 import { get } from 'svelte/store';
 
@@ -300,6 +301,7 @@ export const getAssetActions = (
     $if: () => !!asset.livePhotoVideoId && !assetViewerManager.isPlayingMotionPhoto,
     onAction: () => {
       assetViewerManager.isPlayingMotionPhoto = true;
+      flushSync();
     },
   };
 

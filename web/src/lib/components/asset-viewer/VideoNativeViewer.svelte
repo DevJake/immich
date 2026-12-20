@@ -57,6 +57,7 @@
     cacheKey: string | null;
     playOriginalVideo: boolean;
     extendedControls?: boolean;
+    playWithSound?: boolean;
     onPreviousAsset?: () => void;
     onNextAsset?: () => void;
     onVideoEnded?: () => void;
@@ -71,6 +72,7 @@
     cacheKey,
     playOriginalVideo,
     extendedControls = false,
+    playWithSound = false,
     onPreviousAsset = () => {},
     onNextAsset = () => {},
     onVideoEnded = () => {},
@@ -259,6 +261,9 @@
       } else {
         videoPlayer.load();
       }
+      if (playWithSound) {
+        void startAudiblePlayback(videoPlayer);
+      }
     }
     return releaseSession;
   });
@@ -295,6 +300,24 @@
       // auto-play failed
     } finally {
       isLoading = false;
+    }
+  };
+
+  const startAudiblePlayback = async (video: HTMLVideoElement) => {
+    try {
+      await video.play();
+      onVideoStarted();
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') {
+        return;
+      }
+      video.muted = true;
+      try {
+        await video.play();
+        onVideoStarted();
+      } catch {
+        return;
+      }
     }
   };
 
