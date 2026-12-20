@@ -64,8 +64,10 @@ EOF
 
 for _ in $(seq 1 180); do
   if curl -fsS "http://127.0.0.1:$port/api/server/ping" >/dev/null 2>&1; then
-    curl -fsS "http://127.0.0.1:$port/api/server/version"
-    echo
+    for probe in /api/server/version /api/server/features /.well-known/immich; do
+      curl -fsS --max-time 10 "http://127.0.0.1:$port$probe"
+      echo
+    done
     exit 0
   fi
   if ! kill -0 "$(cat "$work/server.pid")" 2>/dev/null; then

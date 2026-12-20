@@ -71,16 +71,23 @@ Future<void> _pumpUntil(
 
 Future<void> _logInThroughTheLoginForm(WidgetTester tester) async {
   await _pumpUntil(tester, find.text(_t.next), reason: 'the server URL step of the login form never appeared');
-  await tester.enterText(find.byType(TextField).first, E2eConfig.server);
+  const apiEndpoint = '${E2eConfig.server}/api';
+  await tester.enterText(find.byType(TextField).first, apiEndpoint);
   await tester.pump();
-  await tester.tap(find.text(_t.next));
-
+  for (var attempt = 1; attempt <= 3 && !tester.any(find.text(_t.login)); attempt++) {
+    await tester.tap(find.text(_t.next));
+    await _appears(tester, find.text(_t.login), const Duration(seconds: 20));
+  }
   await _pumpUntil(
     tester,
     find.text(_t.login),
-    timeout: const Duration(minutes: 1),
+    timeout: const Duration(seconds: 1),
     reason: 'the e2e server was not accepted by the login form',
   );
+  final savedEndpoint = db_store.Store.tryGet(StoreKey.serverEndpoint);
+  if (savedEndpoint != apiEndpoint) {
+    fail('the login form saved the server endpoint "$savedEndpoint" instead of "$apiEndpoint"');
+  }
   final attempts = <String>[];
   for (var attempt = 1; attempt <= 3; attempt++) {
     await tester.pump(const Duration(seconds: 1));
