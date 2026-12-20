@@ -82,8 +82,10 @@ void main() {
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
 
+    final dataController = MockDataController();
+    when(() => dataController.db).thenReturn(db);
     sut = BackgroundWorkerBgService(
-      dataController: MockDataController(),
+      dataController: dataController,
       apiService: MockApiService(),
       overrides: [
         localSyncServiceProvider.overrideWithValue(mockLocalSyncService),
