@@ -268,7 +268,9 @@ void main() {
     await _pumpApp(tester, freshInstall: false);
     await _pumpUntil(tester, find.byType(TabShellPage), reason: 'the logged-in app did not reach the main tabs');
 
-    await tester.tap(find.byIcon(Icons.space_dashboard_outlined).hitTestable());
+    final libraryTab = find.byIcon(Icons.space_dashboard_outlined).hitTestable();
+    await _pumpUntil(tester, libraryTab, reason: 'the Library tab never became tappable');
+    await tester.tap(libraryTab);
     await tester.pump(const Duration(seconds: 1));
     final lockedFolderTile = find.text(_t.locked_folder).hitTestable();
     final deadline = DateTime.now().add(const Duration(seconds: 30));
