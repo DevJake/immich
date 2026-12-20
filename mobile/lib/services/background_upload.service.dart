@@ -11,9 +11,11 @@ import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -45,6 +47,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     ref.watch(assetServiceProvider),
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
+    failureReports: ref.watch(uploadFailureReportServiceProvider),
   );
 
   ref.onDispose(service.dispose);
@@ -104,6 +107,8 @@ class BackgroundUploadService {
     this._assetService, {
     this._visibilityReconcile,
     this._deviceAssetFiles,
+    this._failureReports,
+    this._failureReportDelay = const Duration(seconds: 5),
   }) {
     _uploadRepository.onUploadStatus = _onUploadCallback;
     _uploadRepository.onTaskProgress = _onTaskProgressCallback;
@@ -117,6 +122,8 @@ class BackgroundUploadService {
   final AssetService _assetService;
   final VisibilityReconcileService? _visibilityReconcile;
   final DeviceAssetFileRepository? _deviceAssetFiles;
+  final UploadFailureReportService? _failureReports;
+  final Duration _failureReportDelay;
   final Logger _logger = Logger('BackgroundUploadService');
 
   final StreamController<TaskStatusUpdate> _taskStatusController = StreamController<TaskStatusUpdate>.broadcast();
@@ -128,6 +135,10 @@ class BackgroundUploadService {
   Stream<TaskProgressUpdate> get taskProgressStream => _taskProgressController.stream;
 
   bool shouldAbortQueuingTasks = false;
+
+  final PrivateUploadFailures _privateFailures = PrivateUploadFailures();
+  final Set<String> _pendingPrivateTasks = {};
+  Timer? _failureReportTimer;
 
   void _onTaskProgressCallback(TaskProgressUpdate update) {
     if (!_taskProgressController.isClosed) {
@@ -143,6 +154,7 @@ class BackgroundUploadService {
   }
 
   void dispose() {
+    _failureReportTimer?.cancel();
     unawaited(_taskStatusController.close());
     unawaited(_taskProgressController.close());
   }
@@ -183,13 +195,81 @@ class BackgroundUploadService {
       final task = await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
       if (task != null) {
         tasks.add(task);
+      } else {
+        _privateFailures.add(asset.id, uploadVisibility, UploadFailureReason.assetNotFound);
       }
     }
 
     if (tasks.isNotEmpty && !shouldAbortQueuingTasks) {
       _logger.info("Enqueuing ${tasks.length} background upload tasks");
-      await enqueueTasks(tasks);
+      _trackPrivateTasks(tasks, await enqueueTasks(tasks));
     }
+    _reportPrivateFailuresWhenDrained();
+  }
+
+  void _trackPrivateTasks(List<UploadTask> tasks, List<bool> enqueued) {
+    for (final (index, task) in tasks.indexed) {
+      final visibility = _privateVisibility(task);
+      if (visibility == null) {
+        continue;
+      }
+      if (index < enqueued.length && enqueued[index]) {
+        _pendingPrivateTasks.add(task.taskId);
+      } else {
+        _privateFailures.add(task.taskId, visibility, UploadFailureReason.failed);
+      }
+    }
+  }
+
+  UploadVisibility? _privateVisibility(Task task) {
+    if (task.metaData.isEmpty) {
+      return null;
+    }
+    try {
+      final visibility = UploadTaskMetadata.fromJson(task.metaData).uploadVisibility;
+      return visibility == UploadVisibility.timeline ? null : visibility;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _recordPrivateOutcome(TaskStatusUpdate update) {
+    final visibility = _privateVisibility(update.task);
+    if (visibility == null || !update.status.isFinalState) {
+      return;
+    }
+    final taskId = update.task.taskId;
+    switch (update.status) {
+      case TaskStatus.complete:
+        _privateFailures.succeed(taskId);
+      case TaskStatus.failed || TaskStatus.notFound:
+        _privateFailures.add(taskId, visibility, _taskFailureReason(update));
+      default:
+        break;
+    }
+    _pendingPrivateTasks.remove(taskId);
+    _reportPrivateFailuresWhenDrained();
+  }
+
+  UploadFailureReason _taskFailureReason(TaskStatusUpdate update) => switch (update.exception) {
+    TaskConnectionException() => UploadFailureReason.network,
+    TaskHttpException(httpResponseCode: 413) => UploadFailureReason.tooLarge,
+    TaskHttpException() => UploadFailureReason.server,
+    TaskFileSystemException() => UploadFailureReason.assetNotFound,
+    _ => update.status == TaskStatus.notFound ? UploadFailureReason.server : UploadFailureReason.failed,
+  };
+
+  void _reportPrivateFailuresWhenDrained() {
+    final failureReports = _failureReports;
+    if (failureReports == null || _pendingPrivateTasks.isNotEmpty || _privateFailures.isEmpty) {
+      return;
+    }
+    _failureReportTimer?.cancel();
+    _failureReportTimer = Timer(_failureReportDelay, () {
+      if (_pendingPrivateTasks.isEmpty) {
+        unawaited(failureReports.report(_privateFailures));
+      }
+    });
   }
 
   /// Cancel all ongoing background uploads and reset the upload queue
@@ -197,6 +277,8 @@ class BackgroundUploadService {
   /// Returns the number of tasks left in the queue
   Future<int> cancel() async {
     shouldAbortQueuingTasks = true;
+    _pendingPrivateTasks.clear();
+    _reportPrivateFailuresWhenDrained();
 
     await _storageRepository.clearCache();
     await _uploadRepository.reset(kBackupGroup);
@@ -214,6 +296,7 @@ class BackgroundUploadService {
   }
 
   Future<void> _handleTaskStatusUpdate(TaskStatusUpdate update) async {
+    _recordPrivateOutcome(update);
     switch (update.status) {
       case TaskStatus.complete:
         unawaited(_handleLivePhoto(update));
@@ -261,13 +344,26 @@ class BackgroundUploadService {
       );
 
       if (uploadTask == null) {
+        _failLivePhotoStill(metadata, UploadFailureReason.assetNotFound);
         return;
       }
 
-      await enqueueTasks([uploadTask]);
+      _trackPrivateTasks([uploadTask], await enqueueTasks([uploadTask]));
     } catch (error, stackTrace) {
       dPrint(() => "Error handling live photo upload task: $error $stackTrace");
+      if (update.task.metaData.isNotEmpty) {
+        _failLivePhotoStill(UploadTaskMetadata.fromJson(update.task.metaData), UploadFailureReason.failed);
+      }
     }
+  }
+
+  void _failLivePhotoStill(UploadTaskMetadata metadata, UploadFailureReason reason) {
+    if (metadata.uploadVisibility == UploadVisibility.timeline) {
+      return;
+    }
+    _privateFailures.add(metadata.localAssetId, metadata.uploadVisibility, reason);
+    _pendingPrivateTasks.remove(metadata.localAssetId);
+    _reportPrivateFailuresWhenDrained();
   }
 
   Future<void> _stackEditedAsset(TaskStatusUpdate update) async {

@@ -1912,6 +1912,18 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type UploadFailureReportDto = {
+    /** App version that made the report */
+    appVersion: string;
+    /** Locked-folder items that failed to upload */
+    locked: number;
+    /** Failure counts by short error class */
+    reasons: {
+        [key: string]: number;
+    };
+    /** Safety-net items that failed to upload */
+    safetyNet: number;
+};
 export type QueueStatisticsDto = {
     /** Number of active jobs */
     active: number;
@@ -5936,6 +5948,18 @@ export function reassignFacesById({ id, faceDto }: {
         ...opts,
         method: "PUT",
         body: faceDto
+    })));
+}
+/**
+ * Report private upload failures
+ */
+export function reportUploadFailures({ uploadFailureReportDto }: {
+    uploadFailureReportDto: UploadFailureReportDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/fork/upload-failures", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: uploadFailureReportDto
     })));
 }
 /**

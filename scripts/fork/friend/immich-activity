@@ -11,6 +11,8 @@ PG_CONTAINER = os.environ.get("IMMICH_PG_CONTAINER", "immich_postgres")
 ENV_FILE = os.environ.get("IMMICH_ALERT_ENV", "/etc/immich-alert.env")
 TOPIC = os.environ.get("IMMICH_ACTIVITY_TOPIC", "immich-friend-activity")
 DRY_RUN = os.environ.get("IMMICH_ACTIVITY_DRY_RUN") == "1"
+SNAPSHOT_FILE = os.environ.get("IMMICH_ACTIVITY_SNAPSHOT_FILE")
+UPLOAD_FAILURES_KEY = "fork-upload-failures"
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -19,12 +21,16 @@ select json_build_object(
   'users', (select coalesce(json_agg(json_build_object('id', u.id, 'email', u.email)), '[]') from "user" u),
   'assets', (select coalesce(json_agg(json_build_array(
       a.id, a."ownerId", a."originalFileName", a.visibility, a."deletedAt" is not null)), '[]')
-    from asset a where a.visibility <> 'hidden')
+    from asset a where a.visibility <> 'hidden'),
+  'uploadFailures', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb))
 )
-"""
+""" % UPLOAD_FAILURES_KEY
 
 
 def snapshot():
+    if SNAPSHOT_FILE:
+        with open(SNAPSHOT_FILE) as f:
+            return json.load(f)
     result = subprocess.run(
         ["docker", "exec", PG_CONTAINER, "psql", "-U", "postgres", "-d", "immich", "-tAX", "-v", "ON_ERROR_STOP=1", "-c", SNAPSHOT_SQL],
         check=True, capture_output=True, text=True, timeout=300)
@@ -79,6 +85,34 @@ def title(grouped):
     return "Immich uploads: " + "; ".join(parts)
 
 
+def plural(count, noun):
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def failure_sentence(account, report):
+    parts = []
+    if report["locked"]:
+        parts.append(plural(report["locked"], "locked-folder item"))
+    if report["safetyNet"]:
+        parts.append(plural(report["safetyNet"], "safety-net item"))
+    reasons = sorted(report["reasons"].items(), key=lambda reason: (-reason[1], reason[0]))
+    detail = ", ".join(f"{reason}: {count}" for reason, count in reasons)
+    return f"Immich: {account}'s phone could not upload {' and '.join(parts)}{f' ({detail})' if detail else ''}"
+
+
+def upload_failure_alerts(old, new):
+    emails = {u["id"]: u["email"] for u in old["users"] + new["users"]}
+    seen = {report["id"] for reports in old.get("uploadFailures", {}).values() for report in reports}
+    alerts = []
+    for owner, reports in new.get("uploadFailures", {}).items():
+        account = emails.get(owner, "unknown user").split("@")[0]
+        for report in reports:
+            if report["id"] not in seen:
+                body = f"{failure_sentence(account, report)}\napp {report['appVersion']}, reported {report['createdAt']}"
+                alerts.append((account, report["createdAt"], f"Immich private upload failed: {account}", body))
+    return [(subject, body) for _, _, subject, body in sorted(alerts)]
+
+
 def read_env():
     env = {}
     with open(ENV_FILE) as f:
@@ -89,15 +123,15 @@ def read_env():
     return env
 
 
-def publish(subject, body):
+def publish(subject, body, priority="default", tags="immich-friend,camera"):
     if DRY_RUN:
-        print(f"{subject}\n{body}")
+        print(f"--- ntfy priority={priority}\n{subject}\n{body}")
         return
     env = read_env()
     request = urllib.request.Request(
         f"{env['NTFY_URL']}/{TOPIC}", data=body.encode(), method="POST",
         headers={"Authorization": f"Bearer {env['NTFY_TOKEN']}", "Title": subject.encode("utf-8").decode("latin-1", "replace"),
-                 "Priority": "default", "Tags": "immich-friend,camera"})
+                 "Priority": priority, "Tags": tags})
     with urllib.request.urlopen(request, timeout=20) as response:
         if response.status != 200:
             raise RuntimeError(f"ntfy answered {response.status}")
@@ -116,6 +150,8 @@ def main():
         grouped = uploads_by_account(previous, current)
         if grouped:
             publish(title(grouped), render(grouped))
+        for subject, body in upload_failure_alerts(previous, current):
+            publish(subject, body, priority="high", tags="immich-friend,warning")
     temporary = state_path + ".tmp"
     with open(temporary, "w") as f:
         json.dump(current, f, separators=(",", ":"))

@@ -7,8 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -49,6 +51,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(assetServiceProvider),
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
+    failureReports: ref.watch(uploadFailureReportServiceProvider),
   );
 });
 
@@ -67,6 +70,7 @@ class ForegroundUploadService {
     this._assetService, {
     this._visibilityReconcile,
     this._deviceAssetFiles,
+    this._failureReports,
   });
 
   final UploadRepository _uploadRepository;
@@ -77,6 +81,7 @@ class ForegroundUploadService {
   final AssetService _assetService;
   final VisibilityReconcileService? _visibilityReconcile;
   final DeviceAssetFileRepository? _deviceAssetFiles;
+  final UploadFailureReportService? _failureReports;
   final Logger _logger = Logger('ForegroundUploadService');
 
   bool shouldAbortUpload = false;
@@ -108,8 +113,15 @@ class ForegroundUploadService {
     final hasWifi = networkCapabilities.isUnmetered;
     _logger.info('Network capabilities: $networkCapabilities, hasWifi/isUnmetered: $hasWifi');
 
+    final privateFailures = PrivateUploadFailures();
     if (useSequentialUpload) {
-      await _uploadSequentially(items: candidates, cancelToken: cancelToken, hasWifi: hasWifi, callbacks: callbacks);
+      await _uploadSequentially(
+        items: candidates,
+        cancelToken: cancelToken,
+        hasWifi: hasWifi,
+        callbacks: callbacks,
+        privateFailures: privateFailures,
+      );
     } else {
       await _executeWithWorkerPool<BackupCandidate>(
         items: candidates,
@@ -121,11 +133,47 @@ class ForegroundUploadService {
         processItem: (candidate) => uploadSingleAsset(
           candidate.asset,
           cancelToken,
-          callbacks: callbacks,
+          callbacks: _recordingPrivateFailures(callbacks, candidate.uploadVisibility, cancelToken, privateFailures),
           uploadVisibility: candidate.uploadVisibility,
         ),
       );
     }
+    await _failureReports?.report(privateFailures);
+  }
+
+  UploadCallbacks _recordingPrivateFailures(
+    UploadCallbacks callbacks,
+    UploadVisibility uploadVisibility,
+    Completer<void> cancelToken,
+    PrivateUploadFailures failures,
+  ) {
+    if (uploadVisibility == UploadVisibility.timeline) {
+      return callbacks;
+    }
+    final t = StaticTranslations.instance;
+    final assetNotFoundMessages = {
+      t.asset_not_found_on_device_android,
+      t.asset_not_found_on_device_ios,
+      t.asset_not_found_on_icloud,
+    };
+    return UploadCallbacks(
+      onProgress: callbacks.onProgress,
+      onICloudProgress: callbacks.onICloudProgress,
+      onSuccess: (localId, remoteId) {
+        failures.succeed(localId);
+        callbacks.onSuccess?.call(localId, remoteId);
+      },
+      onError: (localId, errorMessage) {
+        if (!cancelToken.isCompleted) {
+          final reason = UploadFailureReason.fromUploadError(
+            errorMessage,
+            assetNotFoundMessages: assetNotFoundMessages,
+          );
+          failures.add(localId, uploadVisibility, reason);
+        }
+        callbacks.onError?.call(localId, errorMessage);
+      },
+    );
   }
 
   /// Sequential upload - used for background isolate where concurrent HTTP clients may cause issues
@@ -134,6 +182,7 @@ class ForegroundUploadService {
     required Completer<void> cancelToken,
     required bool hasWifi,
     required UploadCallbacks callbacks,
+    required PrivateUploadFailures privateFailures,
   }) async {
     await _storageRepository.clearCache();
     shouldAbortUpload = false;
@@ -149,7 +198,12 @@ class ForegroundUploadService {
         continue;
       }
 
-      await uploadSingleAsset(asset, cancelToken, callbacks: callbacks, uploadVisibility: uploadVisibility);
+      await uploadSingleAsset(
+        asset,
+        cancelToken,
+        callbacks: _recordingPrivateFailures(callbacks, uploadVisibility, cancelToken, privateFailures),
+        uploadVisibility: uploadVisibility,
+      );
     }
   }
 

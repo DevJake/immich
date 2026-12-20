@@ -41,6 +41,7 @@ import { SystemMetadataController } from 'src/controllers/system-metadata.contro
 import { TagController } from 'src/controllers/tag.controller.js';
 import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashController } from 'src/controllers/trash.controller.js';
+import { UploadFailureController } from 'src/controllers/upload-failure.controller.js';
 import { UserAdminController } from 'src/controllers/user-admin.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
@@ -84,6 +85,7 @@ export const controllers = [
   SearchController,
   ServerController,
   SessionController,
+  UploadFailureController,
   ViewAsController,
   SharedLinkController,
   StackController,

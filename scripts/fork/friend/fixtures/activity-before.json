@@ -1,0 +1,14 @@
+{
+  "users": [
+    {"id": "u-loui", "email": "loui@example.com"},
+    {"id": "u-jake", "email": "jake@example.com"}
+  ],
+  "assets": [
+    ["a-1", "u-loui", "IMG_0001.HEIC", "timeline", false]
+  ],
+  "uploadFailures": {
+    "u-loui": [
+      {"id": "r-old", "createdAt": "2026-12-19T10:00:00.000Z", "locked": 5, "safetyNet": 0, "reasons": {"network": 5}, "appVersion": "4.0.0"}
+    ]
+  }
+}

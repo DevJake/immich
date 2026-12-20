@@ -1,0 +1,21 @@
+{
+  "users": [
+    {"id": "u-loui", "email": "loui@example.com"},
+    {"id": "u-jake", "email": "jake@example.com"}
+  ],
+  "assets": [
+    ["a-1", "u-loui", "IMG_0001.HEIC", "timeline", false],
+    ["a-2", "u-loui", "IMG_0002.HEIC", "timeline", false],
+    ["a-3", "u-loui", "IMG_0003_SECRET.HEIC", "locked", false]
+  ],
+  "uploadFailures": {
+    "u-loui": [
+      {"id": "r-old", "createdAt": "2026-12-19T10:00:00.000Z", "locked": 5, "safetyNet": 0, "reasons": {"network": 5}, "appVersion": "4.0.0"},
+      {"id": "r-new-1", "createdAt": "2026-12-20T10:00:00.000Z", "locked": 2, "safetyNet": 1, "reasons": {"network": 1, "asset not found": 2}, "appVersion": "4.0.0"},
+      {"id": "r-new-2", "createdAt": "2026-12-20T10:05:00.000Z", "locked": 0, "safetyNet": 3, "reasons": {"server": 3}, "appVersion": "4.0.0"}
+    ],
+    "u-jake": [
+      {"id": "r-jake", "createdAt": "2026-12-20T10:06:00.000Z", "locked": 1, "safetyNet": 0, "reasons": {"too large": 1}, "appVersion": "4.0.1"}
+    ]
+  }
+}

@@ -12,12 +12,15 @@ import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
+import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -26,6 +29,8 @@ import '../infrastructure/repository.mock.dart';
 import '../mocks/asset_entity.mock.dart';
 import '../repository.mocks.dart';
 import '../service.mocks.dart';
+
+class MockUploadFailureReportApiRepository extends Mock implements UploadFailureReportApiRepository {}
 
 void main() {
   late BackgroundUploadService sut;
@@ -50,6 +55,7 @@ void main() {
     await Store.put(StoreKey.serverEndpoint, 'http://test-server.com');
     registerFallbackValue(LocalAssetStub.image1);
     registerFallbackValue(<UploadTask>[]);
+    registerFallbackValue(const PrivateUploadFailureCounts(locked: 0, safetyNet: 0, reasons: {}));
   });
 
   setUp(() {
@@ -678,6 +684,141 @@ void main() {
 
       expect(task, isNull);
       verifyNever(() => deviceAssetFiles.getFiles(any()));
+    });
+  });
+
+  group('private upload failures', () {
+    late MockUploadFailureReportApiRepository reportApi;
+    late void Function(TaskStatusUpdate) onStatus;
+
+    setUp(() {
+      reportApi = MockUploadFailureReportApiRepository();
+      when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
+      sut.dispose();
+      sut = BackgroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockLocalAssetRepository,
+        mockBackupRepository,
+        mockAssetMediaRepository,
+        mockAssetService,
+        failureReports: UploadFailureReportService(reportApi, appVersion: () async => '4.0.0'),
+        failureReportDelay: Duration.zero,
+      );
+      onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
+    });
+
+    List<PrivateUploadFailureCounts> sentReports() =>
+        verify(() => reportApi.report(captureAny(), '4.0.0')).captured.cast<PrivateUploadFailureCounts>();
+
+    Future<void> settle() async {
+      await pumpEventQueue();
+      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+    }
+
+    test('private failures: failed private URLSession tasks are reported once the run drains', () async {
+      final locked = BackupCandidate(asset: photo('locked', DateTime(2024)), uploadVisibility: UploadVisibility.locked);
+      final missing = BackupCandidate(
+        asset: photo('missing', DateTime(2024)),
+        uploadVisibility: UploadVisibility.safetyNet,
+      );
+      final timeline = BackupCandidate(asset: photo('timeline', DateTime(2024)));
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [locked, missing, timeline]);
+      final enqueued = stubUploads();
+      when(() => mockStorageRepository.getAssetEntityForAsset(missing.asset)).thenAnswer((_) async => null);
+
+      await sut.uploadBackupCandidates('user');
+      await settle();
+      verifyNever(() => reportApi.report(any(), any()));
+
+      final byId = {for (final task in enqueued) task.taskId: task};
+      onStatus(TaskStatusUpdate(byId['locked']!, TaskStatus.failed, TaskConnectionException('Connection lost')));
+      onStatus(TaskStatusUpdate(byId['timeline']!, TaskStatus.failed, TaskHttpException('Server error', 500)));
+      await settle();
+
+      final report = sentReports().single;
+      expect(report.locked, 1);
+      expect(report.safetyNet, 1);
+      expect(report.reasons, {'network': 1, 'asset not found': 1});
+    });
+
+    test('private failures: cancelled and duplicate URLSession tasks are not reported', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          BackupCandidate(asset: photo('cancelled', DateTime(2024)), uploadVisibility: UploadVisibility.locked),
+          BackupCandidate(asset: photo('duplicate', DateTime(2024)), uploadVisibility: UploadVisibility.safetyNet),
+        ],
+      );
+      final enqueued = stubUploads();
+
+      await sut.uploadBackupCandidates('user');
+      onStatus(TaskStatusUpdate(enqueued.first, TaskStatus.canceled));
+      onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete, null, '{"id": "existing", "status": "duplicate"}'));
+      await settle();
+
+      verifyNever(() => reportApi.report(any(), any()));
+    });
+
+    test('private failures: a URLSession failure delivered on a later launch is still reported', () async {
+      final task = await sut.buildUploadTask(
+        File('/path/to/photo.jpg'),
+        group: kBackupGroup,
+        createdAt: DateTime(2024),
+        modifiedAt: DateTime(2024),
+        taskId: 'late',
+        metadata: const UploadTaskMetadata(
+          localAssetId: 'late',
+          isLivePhotos: false,
+          livePhotoVideoId: '',
+          uploadVisibility: UploadVisibility.locked,
+        ).toJson(),
+      );
+
+      onStatus(TaskStatusUpdate(task, TaskStatus.failed, TaskHttpException('Payload too large', 413)));
+      await settle();
+
+      final report = sentReports().single;
+      expect(report.locked, 1);
+      expect(report.reasons, {'too large': 1});
+    });
+
+    test('private failures: a locked live photo whose still fails after its video is reported once', () async {
+      final asset = photo('live', DateTime(2024));
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [BackupCandidate(asset: asset, uploadVisibility: UploadVisibility.locked)]);
+      when(() => mockLocalAssetRepository.getById(asset.id)).thenAnswer((_) async => asset);
+      final enqueued = stubUploads(livePhoto: true);
+
+      await sut.uploadBackupCandidates('user');
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id": "video"}'));
+      await settle();
+      verifyNever(() => reportApi.report(any(), any()));
+
+      onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.failed, TaskHttpException('Server error', 500)));
+      await settle();
+
+      expect(enqueued, hasLength(2));
+      final report = sentReports().single;
+      expect(report.locked, 1);
+      expect(report.reasons, {'server': 1});
+    });
+
+    test('private failures: a report that cannot be sent is dropped quietly', () async {
+      when(() => reportApi.report(any(), any())).thenThrow(Exception('offline'));
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          BackupCandidate(asset: photo('missing', DateTime(2024)), uploadVisibility: UploadVisibility.locked),
+        ],
+      );
+      stubUploads();
+      when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => null);
+
+      await expectLater(sut.uploadBackupCandidates('user'), completes);
+      await settle();
+
+      verify(() => reportApi.report(any(), any())).called(1);
     });
   });
 }
