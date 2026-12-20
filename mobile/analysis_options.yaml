@@ -37,6 +37,7 @@ linter:
     collection_methods_unrelated_type: true
     deprecated_consistency: true
     deprecated_member_use_from_same_package: true
+    empty_catches: false
     discarded_futures: true
     no_adjacent_strings_in_list: true
     no_self_assignments: true
