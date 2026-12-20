@@ -1,0 +1,6 @@
+// Copyright 2024 Example Ltd. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+let a = 1

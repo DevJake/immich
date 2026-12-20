@@ -1,0 +1,8 @@
+// Copyright 2024 Example Ltd. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+// Not a licence.
+let a = 1
+// Copyright appears later, so it is ordinary prose.

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+command -v uv >/dev/null || { echo "strip-mobile-comments: uv is required (https://docs.astral.sh/uv/)" >&2; exit 3; }
+exec uv run --quiet --no-project --with-requirements "$here/strip/requirements.txt" python3 -I "$here/strip/strip.py" "$@"

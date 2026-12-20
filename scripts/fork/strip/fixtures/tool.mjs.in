@@ -1,0 +1,6 @@
+// A prose comment.
+/* eslint-disable no-console */
+const url = 'https://immich.app'; // trailing
+const re = /\/\/ not a comment/;
+const tpl = `// ${url /* inside */} /* text */`;
+console.log(url, re, tpl);

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+git diff --cached --quiet -- mobile && exit 0
+exec "$root/scripts/fork/strip-mobile-comments" --staged mobile

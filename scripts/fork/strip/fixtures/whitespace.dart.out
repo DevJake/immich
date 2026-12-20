@@ -1,0 +1,7 @@
+void a() {
+  final x = 1;
+
+  final y = 2;
+  final z = x +
+  y;
+}

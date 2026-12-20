@@ -1,0 +1,16 @@
+package app.alextran.immich
+
+// ktlint-disable no-wildcard-imports
+import android.util.Log
+
+class Thing {
+    val url = "https://immich.app/docs"
+    val slashes = "a // b /* c */"
+    val raw = """
+        // inside raw
+        /* also inside */
+    """
+    val interp = "value ${1 + 2} // still string $url"
+
+    fun f(a: Int): Int = a
+}

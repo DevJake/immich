@@ -1,0 +1,11 @@
+# Uncomment this line to define a global platform.
+platform :ios, '14.0'
+
+pod 'Foo' # trailing
+url = "https://example.com/#frag"
+
+=begin
+block comment
+=end
+target 'Runner' do
+end

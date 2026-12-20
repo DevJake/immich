@@ -1,0 +1,22 @@
+// swift-tools-version:5.9
+import Foundation
+
+let url = "https://immich.app/api"
+let slashes = "a // b /* c */"
+let raw = #"raw "// not" /* not */"#
+let multi = """
+// not a comment
+/* nor this */
+"""
+let interp = "value \(1 + 2) // string"
+
+#if DEBUG
+let debug = true
+#endif
+
+// swiftlint:disable:next force_cast
+let cast = (1 as Any) as! Int
+
+func f(a: Int) -> Int {
+  return a
+}
