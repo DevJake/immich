@@ -21,6 +21,7 @@ import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
+import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
@@ -55,6 +56,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
     freeSpace: ref.watch(backgroundWorkerFgServiceProvider).freeTempBytes,
+    hasWiFi: () async => (await ref.read(connectivityApiProvider).getCapabilities()).isUnmetered,
     tempFiles: ref.watch(uploadTempFileRepositoryProvider),
   );
 
@@ -115,6 +117,7 @@ class BackgroundUploadService {
     UploadClaims? claims,
     Future<int> Function(String path)? fileSize,
     this._freeSpace,
+    this._hasWiFi,
     UploadTempFileRepository? tempFiles,
   }) : _tempFiles = tempFiles ?? UploadTempFileRepository(),
        _claims = claims ?? UploadClaims(),
@@ -137,6 +140,7 @@ class BackgroundUploadService {
   final UploadTempFileRepository _tempFiles;
   final Future<int> Function(String path) _fileSize;
   final Future<int?> Function()? _freeSpace;
+  final Future<bool> Function()? _hasWiFi;
   static const _enqueueChunkSize = 10;
   final Logger _logger = Logger('BackgroundUploadService');
 
@@ -348,12 +352,17 @@ class BackgroundUploadService {
 
     _logger.info("Found ${candidates.length} backup candidates for background tasks");
 
-    final order = _UploadOrderGate(
-      queuedMetadata.map((metadata) => metadata?.uploadVisibility ?? UploadVisibility.timeline),
-    );
+    final order = _UploadOrderGate(onWiFi: await _onWiFi());
+    for (final (index, task) in queued.indexed) {
+      order.queued(
+        queuedMetadata[index]?.uploadVisibility ?? UploadVisibility.timeline,
+        requiresWiFi: task.requiresWiFi,
+      );
+    }
     var exportUnknownSizes = true;
     final pending = <UploadTask>[];
     for (final BackupCandidate(:asset, :uploadVisibility) in candidates) {
+      final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
       if (shouldAbortQueuingTasks || !(keepExporting?.call() ?? true)) {
         break;
       }
@@ -375,7 +384,7 @@ class BackgroundUploadService {
         final fit = _fit(budget, queuedCost, UploadByteBudget.tmpCost(knownBytes));
         if (fit != _Fit.now) {
           _claims.releaseHandOff(asset.id);
-          _refuse(asset.id, uploadVisibility, fit, order);
+          _refuse(asset.id, uploadVisibility, fit, order, requiresWiFi: requiresWiFi);
           continue;
         }
       }
@@ -391,7 +400,7 @@ class BackgroundUploadService {
       if (fit != _Fit.now) {
         _claims.releaseHandOff(asset.id);
         await _discardExport(task);
-        _refuse(asset.id, uploadVisibility, fit, order);
+        _refuse(asset.id, uploadVisibility, fit, order, requiresWiFi: requiresWiFi);
         if (knownBytes == null && fit == _Fit.later) {
           exportUnknownSizes = false;
         }
@@ -399,7 +408,7 @@ class BackgroundUploadService {
       }
       queuedCost += cost;
       pending.add(task);
-      order.queued(uploadVisibility);
+      order.queued(uploadVisibility, requiresWiFi: requiresWiFi);
       if (pending.length >= _enqueueChunkSize) {
         await _enqueuePending(pending);
       }
@@ -408,13 +417,20 @@ class BackgroundUploadService {
     _reportPrivateFailuresWhenDrained();
   }
 
-  void _refuse(String assetId, UploadVisibility visibility, _Fit fit, _UploadOrderGate order) {
+  void _refuse(
+    String assetId,
+    UploadVisibility visibility,
+    _Fit fit,
+    _UploadOrderGate order, {
+    required bool requiresWiFi,
+  }) {
     if (fit == _Fit.never) {
       _logger.info("Skipping $assetId for this run, it can never fit the temporary space");
       _skippedForRun.add(assetId);
+      _privateFailures.add(assetId, visibility, UploadFailureReason.noFreeSpace);
       return;
     }
-    order.queued(visibility);
+    order.queued(visibility, requiresWiFi: requiresWiFi);
   }
 
   _Fit _fit(UploadByteBudget budget, int queuedCost, int cost) {
@@ -466,6 +482,15 @@ class BackgroundUploadService {
     } catch (error) {
       _logger.warning("Could not read free space", error);
       return null;
+    }
+  }
+
+  Future<bool> _onWiFi() async {
+    try {
+      return await _hasWiFi?.call() ?? true;
+    } catch (error) {
+      _logger.warning("Could not read the network type", error);
+      return true;
     }
   }
 
@@ -921,13 +946,17 @@ class BackgroundUploadService {
 enum _Fit { now, later, never }
 
 class _UploadOrderGate {
-  _UploadOrderGate(Iterable<UploadVisibility> alreadyQueued) {
-    alreadyQueued.forEach(queued);
-  }
+  _UploadOrderGate({required this.onWiFi});
 
+  final bool onWiFi;
   final Set<UploadVisibility> _outstanding = {};
 
-  void queued(UploadVisibility visibility) => _outstanding.add(visibility);
+  void queued(UploadVisibility visibility, {required bool requiresWiFi}) {
+    if (requiresWiFi && !onWiFi) {
+      return;
+    }
+    _outstanding.add(visibility);
+  }
 
   bool holdsBack(UploadVisibility visibility) => _outstanding.any((earlier) => earlier.rank < visibility.rank);
 }

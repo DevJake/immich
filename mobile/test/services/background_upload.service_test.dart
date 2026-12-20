@@ -1072,6 +1072,7 @@ void main() {
     late Map<String, int> sizes;
     late Map<String, int> uploadSizes;
     late int freeBytes;
+    late bool onWiFi;
     late MockUploadFailureReportApiRepository reportApi;
     late MockDeviceAssetFileRepository deviceAssetFiles;
     late MockUploadTempFileRepository tempFiles;
@@ -1084,6 +1085,7 @@ void main() {
       sizes = {};
       uploadSizes = {};
       freeBytes = 100 * gib;
+      onWiFi = true;
       reportApi = MockUploadFailureReportApiRepository();
       when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
       deviceAssetFiles = MockDeviceAssetFileRepository();
@@ -1106,6 +1108,7 @@ void main() {
         failureReportDelay: Duration.zero,
         fileSize: (path) async => sizes[p.basenameWithoutExtension(path)] ?? mib,
         freeSpace: () async => freeBytes,
+        hasWiFi: () async => onWiFi,
         tempFiles: tempFiles,
       );
       onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
@@ -1135,19 +1138,21 @@ void main() {
           uploadVisibility: visibility,
         );
 
-    Future<UploadTask> queuedTask(String id, UploadVisibility visibility) => runSut.buildUploadTask(
-      File('/path/to/$id.jpg'),
-      group: kBackupGroup,
-      createdAt: DateTime(2025),
-      modifiedAt: DateTime(2025),
-      taskId: id,
-      metadata: UploadTaskMetadata(
-        localAssetId: id,
-        isLivePhotos: false,
-        livePhotoVideoId: '',
-        uploadVisibility: visibility,
-      ).toJson(),
-    );
+    Future<UploadTask> queuedTask(String id, UploadVisibility visibility, {bool requiresWiFi = false}) =>
+        runSut.buildUploadTask(
+          File('/path/to/$id.jpg'),
+          group: kBackupGroup,
+          requiresWiFi: requiresWiFi,
+          createdAt: DateTime(2025),
+          modifiedAt: DateTime(2025),
+          taskId: id,
+          metadata: UploadTaskMetadata(
+            localAssetId: id,
+            isLivePhotos: false,
+            livePhotoVideoId: '',
+            uploadVisibility: visibility,
+          ).toJson(),
+        );
 
     test('back-off: a private upload the server keeps refusing is queued once per run, then reported', () async {
       when(
@@ -1303,6 +1308,87 @@ void main() {
       onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete));
       await settle();
       expect(enqueued.map((task) => task.taskId), ['locked', 't0', 'net']);
+    });
+
+    test('private failures: a private item that can never fit free space is reported once per run', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      freeBytes = 4 * gib;
+      uploadSizes['huge'] = 5 * gib;
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          candidate('huge', visibility: UploadVisibility.locked),
+          candidate('net', visibility: UploadVisibility.safetyNet),
+          candidate('t0'),
+        ],
+      );
+      uploadSizes['net'] = 5 * gib;
+      uploadSizes['t0'] = 5 * gib;
+
+      await runSut.uploadBackupCandidates('user');
+      await settle();
+      await runSut.uploadBackupCandidates('user');
+      await settle();
+
+      final report = sentReports().single;
+      expect(report.locked, 1);
+      expect(report.safetyNet, 1);
+      expect(report.reasons, {'too large for free space': 2});
+    });
+
+    test('order: a locked video waiting for Wi-Fi does not hold back timeline uploads on mobile data', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.locked, requiresWiFi: true);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      final lockedVideo = photo('video', DateTime(2025)).copyWith(type: AssetType.video);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [BackupCandidate(asset: lockedVideo, uploadVisibility: UploadVisibility.locked), candidate('t0')],
+      );
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued.map((task) => task.taskId), ['video', 't0']);
+    });
+
+    test('order: locked uploads that may go now still hold back timeline uploads on mobile data', () async {
+      onWiFi = false;
+      final lockedPhoto = await queuedTask('lockedPhoto', UploadVisibility.locked);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [lockedPhoto]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued, isEmpty);
+    });
+
+    test('order: on Wi-Fi a queued locked video still holds back timeline uploads', () async {
+      final lockedVideo = await queuedTask('video', UploadVisibility.locked, requiresWiFi: true);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [lockedVideo]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued, isEmpty);
+    });
+
+    test('order: a timeline video waiting for Wi-Fi does not hold back safety-net uploads on mobile data', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.timeline, requiresWiFi: true);
+      final timelinePhoto = await queuedTask('photo', UploadVisibility.timeline);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('net', visibility: UploadVisibility.safetyNet)]);
+
+      await runSut.uploadBackupCandidates('user');
+      expect(enqueued.map((task) => task.taskId), ['net']);
+
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [timelinePhoto]);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('net2', visibility: UploadVisibility.safetyNet)]);
+
+      await runSut.uploadBackupCandidates('user');
+      expect(enqueued.map((task) => task.taskId), ['net']);
     });
 
     test('progress: reports finished timeline uploads, never queued, locked or safety-net ones', () async {
