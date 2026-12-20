@@ -3,7 +3,6 @@ part of 'image_request.dart';
 class RemoteImageRequest extends ImageRequest {
   final String uri;
 
-  /// Physical size to decode, or null for the source size.
   final ui.Size? decodeSize;
 
   RemoteImageRequest({required this.uri, this.decodeSize});
@@ -48,8 +47,6 @@ class RemoteImageRequest extends ImageRequest {
     return result?.$1;
   }
 
-  // Android falls back to encoded data if native decoding fails, and JPEG XL and AVIF the OS can't read arrive decoded
-  // even when the encoded image is requested, so check for both shapes of the response.
   Future<(ui.Codec, ui.ImageDescriptor)?> _codecFromResponse(Map<String, int>? info, {ui.Size? decodeSize}) =>
       switch (info) {
         {'pointer': final int pointer, 'length': final int length} => _codecFromEncodedPlatformImage(

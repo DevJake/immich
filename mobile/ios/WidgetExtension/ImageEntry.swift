@@ -52,10 +52,8 @@ struct ImageEntry: TimelineEntry {
         "\(key)_metadata.json"
       )
 
-      // build metadata JSON
       let entryMetadata = try JSONEncoder().encode(self.metadata)
 
-      // write to disk
       try self.image?.pngData()?.write(to: imageURL, options: .atomic)
       try entryMetadata.write(to: metadataURL, options: .atomic)
     }
@@ -102,9 +100,6 @@ struct ImageEntry: TimelineEntry {
       metadata: EntryMetadata(error: error)
     )
 
-    // use cache if generic failed error
-    // we want to show the other errors to the user since without intervention,
-    // it will never succeed
     if error == .fetchFailed, let cachedEntry = ImageEntry.loadCached(for: key)
     {
       timelineEntry = cachedEntry
@@ -115,7 +110,6 @@ struct ImageEntry: TimelineEntry {
 
 }
 
-// Required so that we can decode older versions of the metadata
 extension ImageEntry.Metadata {
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)

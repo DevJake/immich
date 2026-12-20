@@ -123,14 +123,12 @@ class _AddActionButtonState extends ConsumerState<AddActionButton> {
       return;
     }
 
-    // Only report the failure when nothing was added; if some succeeded we show "added".
     if (result.count > 0) {
       ImmichToast.show(
         context: context,
         msg: context.t.add_to_album_bottom_sheet_added(album: album.name),
       );
 
-      // Refresh the "Appears in" list on the asset's info panel.
       ref.invalidate(albumsContainingAssetProvider(latest.remoteId!));
     } else if (result.failedCount > 0) {
       ImmichToast.show(

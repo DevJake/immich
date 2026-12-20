@@ -30,8 +30,6 @@ class HashService {
     this._cancellation,
     int? batchSize,
   }) : _batchSize = batchSize ?? kBatchHashFileLimit {
-    // Stop the in-flight native hash call promptly on cancellation; the loops
-    // below also observe [isCancelled] to bail between batches.
     unawaited(_cancellation?.future.then((_) => _nativeSyncApi.cancelHashing().onError(_log.warning)));
   }
 
@@ -41,10 +39,10 @@ class HashService {
     _log.info("Starting hashing of assets");
     final Stopwatch stopwatch = Stopwatch()..start();
     try {
-      // Migrate hashes from cloud ID to local ID so we don't have to re-hash them
       await _localAssetRepository.reconcileHashesFromCloudId();
 
-      // Sorted by backupSelection followed by isCloud
+      await _hashHiddenAssets();
+
       final localAlbums = await _localAlbumRepository.getBackupAlbums();
 
       for (final album in localAlbums) {
@@ -62,10 +60,16 @@ class HashService {
         final backupAlbumIds = localAlbums.map((e) => e.id);
         final trashedToHash = await _trashedLocalAssetRepository.getAssetsToHash(backupAlbumIds);
         if (trashedToHash.isNotEmpty) {
-          final pseudoAlbum = LocalAlbum(id: '-pseudoAlbum', name: 'Trash', updatedAt: DateTime.now());
+          final pseudoAlbum = LocalAlbum(
+            id: '-pseudoAlbum',
+            name: 'Trash',
+            updatedAt: DateTime.now(),
+            backupSelection: BackupSelection.none,
+          );
           await _hashAssets(pseudoAlbum, trashedToHash, isTrashed: true);
         }
       }
+      await _hashPrivateAssets();
     } on PlatformException catch (e, s) {
       if (e.code == _kHashCancelledCode) {
         _log.warning("Hashing cancelled by platform");
@@ -80,9 +84,25 @@ class HashService {
     _log.info("Hashing took - ${stopwatch.elapsedMilliseconds}ms");
   }
 
-  /// Processes a list of [LocalAsset]s, storing their hash and updating the assets in the DB
-  /// with hash for those that were successfully hashed. Hashes are looked up in a table
-  /// [LocalAssetHashEntity] by local id. Only missing entries are newly hashed and added to the DB.
+  Future<void> _hashHiddenAssets() async {
+    final hiddenAssets = await _localAlbumRepository.getHiddenAssetsToHash();
+    if (hiddenAssets.isNotEmpty) {
+      final pseudoAlbum = LocalAlbum(id: '-hiddenAssets', name: 'Hidden', updatedAt: DateTime.now());
+      await _hashAssets(pseudoAlbum, hiddenAssets);
+    }
+  }
+
+  Future<void> _hashPrivateAssets() async {
+    if (isCancelled) {
+      return;
+    }
+    final privateAssets = await _localAlbumRepository.getPrivateAssetsToHash();
+    if (privateAssets.isNotEmpty) {
+      final pseudoAlbum = LocalAlbum(id: '-privateAssets', name: 'Hidden and safety net', updatedAt: DateTime.now());
+      await _hashAssets(pseudoAlbum, privateAssets);
+    }
+  }
+
   Future<void> _hashAssets(LocalAlbum album, List<LocalAsset> assetsToHash, {bool isTrashed = false}) async {
     final toHash = <String, LocalAsset>{};
 
@@ -102,7 +122,6 @@ class HashService {
     await _processBatch(album, toHash, isTrashed);
   }
 
-  /// Processes a batch of assets.
   Future<void> _processBatch(LocalAlbum album, Map<String, LocalAsset> toHash, bool isTrashed) async {
     if (toHash.isEmpty) {
       return;

@@ -17,13 +17,9 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 part 'scrubber.widget.freezed.dart';
 
-/// A widget that will display a BoxScrollView with a ScrollThumb that can be dragged
-/// for quick navigation of the BoxScrollView.
 class Scrubber extends ConsumerStatefulWidget {
-  /// The view that will be scrolled with the scroll thumb
   final CustomScrollView child;
 
-  /// The segments of the timeline
   final List<Segment> layoutSegments;
 
   final double timelineHeight;
@@ -36,7 +32,6 @@ class Scrubber extends ConsumerStatefulWidget {
 
   final bool snapToMonth;
 
-  /// Whether an app bar is present, affects coordinate calculations
   final bool hasAppBar;
 
   Scrubber({
@@ -167,7 +162,6 @@ class ScrubberState extends ConsumerState<Scrubber> with TickerProviderStateMixi
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (_isDragging) {
-      // If the user is dragging the thumb, we don't want to update the position
       return false;
     }
 
@@ -237,43 +231,24 @@ class ScrubberState extends ConsumerState<Scrubber> with TickerProviderStateMixi
     }
   }
 
-  /// Calculate the drag position relative to the scrubber area
-  ///
-  /// This method converts the global drag coordinates from the gesture detector
-  /// into a position relative to the scrubber's active area (excluding padding).
-  ///
-  /// The scrubber has padding at the top and bottom, so we need to:
-  /// 1. Calculate the actual draggable area (timelineHeight - topPadding - bottomPadding)
-  /// 2. Convert the global Y position to a position within this draggable area
-  /// 3. Clamp the result to ensure it stays within bounds (0 to dragAreaHeight)
-  ///
-  /// Example:
-  /// - If timelineHeight = 800, topPadding = 50, bottomPadding = 50
-  /// - Then dragAreaHeight = 700 (the actual scrubber area)
-  /// - If user drags to global Y position that's 100 pixels from the top
-  /// - The relative position would be 100 - 50 = 50 (50 pixels into the scrubber area)
   double _calculateDragPosition(DragUpdateDetails details) {
     if (widget.hasAppBar) {
       final relativePosition = details.globalPosition.dy - widget.topPadding;
 
-      // Make sure the position stays within the scrubber's bounds
       return relativePosition.clamp(0.0, _scrubberHeight);
     }
 
-    // Get the local position relative to the gesture detector
     final RenderBox? renderBox = context.findRenderObject() as RenderBox?;
     if (renderBox != null) {
       final localPosition = renderBox.globalToLocal(details.globalPosition);
       return localPosition.dy.clamp(0.0, _scrubberHeight);
     }
 
-    // Fallback to current logic if render box is not available
     final dragAreaTop = widget.topPadding;
     final relativePosition = details.globalPosition.dy - dragAreaTop;
     return relativePosition.clamp(0.0, _scrubberHeight);
   }
 
-  /// Find the segment closest to the given position
   _Segment? _findNearestMonthSegment(double position) {
     _Segment? nearestSegment;
     double minDistance = double.infinity;
@@ -289,7 +264,6 @@ class ScrubberState extends ConsumerState<Scrubber> with TickerProviderStateMixi
     return nearestSegment;
   }
 
-  /// Snap the scrubber thumb and scroll view to the given segment
   void _snapToSegment(_Segment segment) {
     setState(() {
       _thumbTopOffset = segment.startOffset;
@@ -338,7 +312,6 @@ class ScrubberState extends ConsumerState<Scrubber> with TickerProviderStateMixi
       child: Stack(
         children: [
           RepaintBoundary(child: widget.child),
-          // Scroll Segments - wrapped in RepaintBoundary for better performance
           RepaintBoundary(
             child: _SegmentsLayer(
               key: ValueKey('segments_${_isDragging}_${_segments.length}'),

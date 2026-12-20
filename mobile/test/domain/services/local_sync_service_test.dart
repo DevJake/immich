@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
@@ -236,5 +237,123 @@ void main() {
       expect(localAsset.updatedAt.millisecondsSinceEpoch ~/ 1000, 1732000000);
       expect(localAsset.updatedAt, isNot(localAsset.createdAt));
     });
+  });
+
+  PlatformAsset platformAsset(String id, {bool? isHidden, bool? isSafetyNet}) => PlatformAsset(
+    id: id,
+    name: '$id.jpg',
+    type: 1,
+    createdAt: 1700000000,
+    updatedAt: 1700000000,
+    durationMs: 0,
+    orientation: 0,
+    isFavorite: false,
+    playbackStyle: PlatformAssetPlaybackStyle.image,
+    isHidden: isHidden,
+    isSafetyNet: isSafetyNet,
+  );
+
+  Future<LocalAlbumRepository> useStoredAlbums() async {
+    await db.delete(db.localAlbumAssetEntity).go();
+    await db.delete(db.localAssetEntity).go();
+    await db.delete(db.localAlbumEntity).go();
+    final albumRepository = LocalAlbumRepository(db);
+    sut = LocalSyncService(
+      localAlbumRepository: albumRepository,
+      trashedLocalAssetRepository: mockTrashedLocalAssetRepository,
+      assetMediaRepository: mockAssetMediaRepository,
+      permissionRepository: mockPermissionRepository,
+      nativeSyncApi: mockNativeSyncApi,
+    );
+    when(() => mockNativeSyncApi.checkpointSync()).thenAnswer((_) async {});
+    return albumRepository;
+  }
+
+  Future<Map<String, LocalAlbum>> storedAlbums(LocalAlbumRepository albumRepository) async => {
+    for (final album in await albumRepository.getAll()) album.id: album,
+  };
+
+  Future<Map<String, (bool, bool)>> storedPrivacy() async => {
+    for (final row in await db.select(db.localAssetEntity).get()) row.id: (row.isHidden, row.isSafetyNet),
+  };
+
+  test('backup: every device album is selected for backup with no configuration', () async {
+    final albumRepository = await useStoredAlbums();
+    await albumRepository.upsert(
+      LocalAlbum(id: 'holiday', name: 'Holiday', updatedAt: DateTime.utc(2023), backupSelection: BackupSelection.none),
+    );
+    when(() => mockNativeSyncApi.getAlbums()).thenAnswer(
+      (_) async => [
+        PlatformAlbum(isCloud: false, id: 'hidden', name: 'Hidden', assetCount: 1, kind: PlatformAlbumKind.hidden),
+        PlatformAlbum(
+          assetCount: 0,
+          isCloud: false,
+          id: 'holiday',
+          name: 'Holiday',
+          updatedAt: DateTime.utc(2023).millisecondsSinceEpoch ~/ 1000,
+        ),
+        PlatformAlbum(isCloud: false, id: 'recents', name: 'Recents', assetCount: 2, kind: PlatformAlbumKind.smart),
+        PlatformAlbum(id: 'shared', name: 'Shared', isCloud: true, assetCount: 1),
+      ],
+    );
+    when(
+      () => mockNativeSyncApi.getAssetsForAlbum('recents'),
+    ).thenAnswer((_) async => [platformAsset('photo'), platformAsset('burst-frame', isSafetyNet: true)]);
+    when(
+      () => mockNativeSyncApi.getAssetsForAlbum('shared'),
+    ).thenAnswer((_) async => [platformAsset('shared-photo', isSafetyNet: true)]);
+    when(
+      () => mockNativeSyncApi.getAssetsForAlbum('hidden'),
+    ).thenAnswer((_) async => [platformAsset('secret', isHidden: true)]);
+
+    await sut.sync(full: true);
+
+    final albums = await storedAlbums(albumRepository);
+    expect(albums.keys, unorderedEquals(['holiday', 'recents', 'shared', 'hidden']));
+    expect(albums.values.map((album) => album.backupSelection), everyElement(BackupSelection.selected));
+    expect(albums['recents']!.kind, LocalAlbumKind.smart);
+    expect(albums['shared']!.kind, LocalAlbumKind.cloudShared);
+    expect(albums['hidden']!.kind, LocalAlbumKind.hidden);
+    expect(await storedPrivacy(), {
+      'photo': (false, false),
+      'burst-frame': (false, true),
+      'shared-photo': (false, true),
+      'secret': (true, false),
+    });
+  });
+
+  test('backup: a device album created after install is selected automatically', () async {
+    final albumRepository = await useStoredAlbums();
+    await albumRepository.upsert(
+      LocalAlbum(id: 'recents', name: 'Recents', updatedAt: DateTime.utc(2023), assetCount: 1),
+      toUpsert: [platformAsset('photo').toLocalAsset()],
+    );
+    when(() => mockNativeSyncApi.getMediaChanges()).thenAnswer(
+      (_) async => SyncDelta(
+        hasChanges: true,
+        deletes: const [],
+        updates: [platformAsset('trip-photo'), platformAsset('photo', isHidden: true)],
+        assetAlbums: const {
+          'trip-photo': ['recents', 'trip'],
+          'photo': ['recents'],
+        },
+      ),
+    );
+    when(() => mockNativeSyncApi.getAlbums()).thenAnswer(
+      (_) async => [
+        PlatformAlbum(isCloud: false, id: 'recents', name: 'Recents', assetCount: 2, kind: PlatformAlbumKind.smart),
+        PlatformAlbum(isCloud: false, id: 'trip', name: 'Trip', assetCount: 1, kind: PlatformAlbumKind.user),
+      ],
+    );
+    when(() => mockNativeSyncApi.getAssetIdsForAlbum('recents')).thenAnswer((_) async => ['photo', 'trip-photo']);
+    when(() => mockNativeSyncApi.getAssetIdsForAlbum('trip')).thenAnswer((_) async => ['trip-photo']);
+
+    await sut.sync();
+
+    final albums = await storedAlbums(albumRepository);
+    expect(albums['trip']?.backupSelection, BackupSelection.selected);
+    expect(albums['trip']?.kind, LocalAlbumKind.user);
+    expect(albums['recents']?.backupSelection, BackupSelection.selected);
+    expect(await storedPrivacy(), {'photo': (true, false), 'trip-photo': (false, false)});
   });
 }

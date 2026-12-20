@@ -231,80 +231,82 @@
       </HStack>
     </SettingAccordion>
 
-    <SettingAccordion key="partners" title={$t('partners')} subtitle={$t('partners_description')}>
-      {#if partners.length > 0}
-        {#each partners as partner (partner.user.id)}
-          <div class="mt-6 rounded-2xl border border-gray-200 bg-slate-50 p-5 dark:border-gray-800 dark:bg-gray-900">
-            <div class="flex justify-between gap-4 rounded-lg pb-4 transition-all">
-              <div class="flex gap-4">
-                <UserAvatar user={partner.user} size="md" />
-                <div class="text-start">
-                  <p class="text-immich-fg dark:text-immich-dark-fg">
-                    {partner.user.name}
-                  </p>
-                  <p class="text-sm text-immich-fg/75 dark:text-immich-dark-fg/75">
-                    {partner.user.email}
-                  </p>
+    {#if partners.length > 0}
+      <SettingAccordion key="partners" title={$t('partners')} subtitle={$t('partners_description')}>
+        {#if partners.length > 0}
+          {#each partners as partner (partner.user.id)}
+            <div class="mt-6 rounded-2xl border border-gray-200 bg-slate-50 p-5 dark:border-gray-800 dark:bg-gray-900">
+              <div class="flex justify-between gap-4 rounded-lg pb-4 transition-all">
+                <div class="flex gap-4">
+                  <UserAvatar user={partner.user} size="md" />
+                  <div class="text-start">
+                    <p class="text-immich-fg dark:text-immich-dark-fg">
+                      {partner.user.name}
+                    </p>
+                    <p class="text-sm text-immich-fg/75 dark:text-immich-dark-fg/75">
+                      {partner.user.email}
+                    </p>
+                  </div>
                 </div>
+
+                {#if partner.sharedByMe}
+                  <IconButton
+                    shape="round"
+                    color="secondary"
+                    variant="ghost"
+                    onclick={() => handleRemovePartner(partner.user)}
+                    icon={mdiClose}
+                    size="small"
+                    aria-label={$t('stop_sharing_photos_with_user')}
+                  />
+                {/if}
               </div>
 
-              {#if partner.sharedByMe}
-                <IconButton
-                  shape="round"
-                  color="secondary"
-                  variant="ghost"
-                  onclick={() => handleRemovePartner(partner.user)}
-                  icon={mdiClose}
-                  size="small"
-                  aria-label={$t('stop_sharing_photos_with_user')}
-                />
-              {/if}
+              <div class="text-immich-dark-gray dark:text-gray-200">
+                <!-- I am sharing my assets with this user -->
+                {#if partner.sharedByMe}
+                  <hr class="my-4 border border-gray-200 dark:border-gray-700" />
+                  <Text class="my-4" size="small" fontWeight="medium">
+                    {$t('shared_with_partner', { values: { partner: partner.user.name } })}
+                  </Text>
+                  <Text size="tiny" fontWeight="medium">
+                    {$t('partner_can_access', { values: { partner: partner.user.name } })}
+                  </Text>
+                  <ul class="text-sm">
+                    <li class="mt-2 flex place-items-center gap-2 py-1">
+                      <Icon icon={mdiCheck} />
+                      {$t('partner_can_access_assets')}
+                    </li>
+                    <li class="flex place-items-center gap-2 py-1">
+                      <Icon icon={mdiCheck} />
+                      {$t('partner_can_access_location')}
+                    </li>
+                  </ul>
+                {/if}
+
+                <!-- this user is sharing assets with me -->
+                {#if partner.sharedWithMe}
+                  <hr class="my-4 border border-gray-200 dark:border-gray-700" />
+                  <Text class="my-4" size="small" fontWeight="medium">
+                    {$t('shared_from_partner', { values: { partner: partner.user.name } })}
+                  </Text>
+
+                  <SettingSwitch
+                    title={$t('show_in_timeline')}
+                    subtitle={$t('show_in_timeline_setting_description')}
+                    checked={partner.user.inTimeline ?? false}
+                    onToggle={(isChecked) => handleShowOnTimelineChanged(partner, isChecked)}
+                  />
+                {/if}
+              </div>
             </div>
+          {/each}
+        {/if}
 
-            <div class="text-immich-dark-gray dark:text-gray-200">
-              <!-- I am sharing my assets with this user -->
-              {#if partner.sharedByMe}
-                <hr class="my-4 border border-gray-200 dark:border-gray-700" />
-                <Text class="my-4" size="small" fontWeight="medium">
-                  {$t('shared_with_partner', { values: { partner: partner.user.name } })}
-                </Text>
-                <Text size="tiny" fontWeight="medium">
-                  {$t('partner_can_access', { values: { partner: partner.user.name } })}
-                </Text>
-                <ul class="text-sm">
-                  <li class="mt-2 flex place-items-center gap-2 py-1">
-                    <Icon icon={mdiCheck} />
-                    {$t('partner_can_access_assets')}
-                  </li>
-                  <li class="flex place-items-center gap-2 py-1">
-                    <Icon icon={mdiCheck} />
-                    {$t('partner_can_access_location')}
-                  </li>
-                </ul>
-              {/if}
-
-              <!-- this user is sharing assets with me -->
-              {#if partner.sharedWithMe}
-                <hr class="my-4 border border-gray-200 dark:border-gray-700" />
-                <Text class="my-4" size="small" fontWeight="medium">
-                  {$t('shared_from_partner', { values: { partner: partner.user.name } })}
-                </Text>
-
-                <SettingSwitch
-                  title={$t('show_in_timeline')}
-                  subtitle={$t('show_in_timeline_setting_description')}
-                  checked={partner.user.inTimeline ?? false}
-                  onToggle={(isChecked) => handleShowOnTimelineChanged(partner, isChecked)}
-                />
-              {/if}
-            </div>
-          </div>
-        {/each}
-      {/if}
-
-      <div class="mt-5 flex justify-end">
-        <Button shape="round" size="small" onclick={() => handleCreatePartners()}>{$t('add_partner')}</Button>
-      </div>
-    </SettingAccordion>
+        <div class="mt-5 flex justify-end">
+          <Button shape="round" size="small" onclick={() => handleCreatePartners()}>{$t('add_partner')}</Button>
+        </div>
+      </SettingAccordion>
+    {/if}
   </div>
 </section>

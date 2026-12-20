@@ -4,7 +4,6 @@ import 'dart:ui' show Size;
 import "package:immich_mobile/widgets/photo_view/src/photo_view_computed_scale.dart";
 import 'package:immich_mobile/widgets/photo_view/src/photo_view_scale_state.dart';
 
-/// Given a [PhotoViewScaleState], returns a scale value considering [scaleBoundaries].
 double getScaleForScaleState(PhotoViewScaleState scaleState, ScaleBoundaries scaleBoundaries) {
   return switch (scaleState) {
     PhotoViewScaleState.initial ||
@@ -18,8 +17,6 @@ double getScaleForScaleState(PhotoViewScaleState scaleState, ScaleBoundaries sca
   };
 }
 
-/// Internal class to wraps custom scale boundaries (min, max and initial)
-/// Also, stores values regarding the two sizes: the container and the child.
 class ScaleBoundaries {
   const ScaleBoundaries(this._minScale, this._maxScale, this._initialScale, this.outerSize, this.childSize);
 
@@ -109,7 +106,6 @@ double _clampSize(double size, ScaleBoundaries scaleBoundaries) {
   return size.clamp(scaleBoundaries.minScale, scaleBoundaries.maxScale);
 }
 
-/// Simple class to store a min and a max value
 class CornersRange {
   const CornersRange(this.min, this.max);
   final double min;

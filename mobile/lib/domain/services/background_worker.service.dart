@@ -37,7 +37,6 @@ class BackgroundWorkerFgService {
 
   const BackgroundWorkerFgService(this._foregroundHostApi);
 
-  // TODO: Move this call to native side once old timeline is removed
   Future<void> enable() => _foregroundHostApi.enable();
 
   Future<void> saveNotificationMessage(String title, String body) =>
@@ -99,14 +98,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
           loadTranslations(),
           workerManagerPatch.init(dynamicSpawning: true),
           _ref?.read(authServiceProvider).setOpenApiServiceEndpoint(),
-          // Initialize the file downloader
           FileDownloader().configure(
-            globalConfig: [
-              // maxConcurrent: 6, maxConcurrentByHost(server):6, maxConcurrentByGroup: 3
-              (Config.holdingQueue, (6, 6, 3)),
-              // On Android, if files are larger than 256MB, run in foreground service
-              (Config.runInForegroundIfFileLargerThan, 256),
-            ],
+            globalConfig: [(Config.holdingQueue, (6, 6, 3)), (Config.runInForegroundIfFileLargerThan, 256)],
           ),
           FileDownloader().trackTasksInGroup(kDownloadGroupLivePhoto, markDownloadedComplete: false),
           FileDownloader().trackTasks(),
@@ -115,7 +108,6 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
       configureFileDownloaderNotifications();
 
-      // Notify the host that the background worker service has been initialized and is ready to use
       unawaited(_backgroundHostApi.onInitialized());
     } catch (error, stack) {
       _logger.severe("Failed to initialize background worker", error, stack);
@@ -142,16 +134,10 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     try {
       final budget = maxSeconds != null ? Duration(seconds: maxSeconds - 1) : null;
 
-      // Only for Background Processing tasks
       if (maxSeconds == null) {
         await _optimizeDB();
       }
 
-      // Run sync local, sync remote, hash and backup concurrently so the bg
-      // refresh task (20s budget) can make progress on all four instead of
-      // racing them sequentially. Hash tolerates stale reads, but a new backup
-      // batch waits for the remote sync. The single budget caps the
-      // whole batch; no phase needs its own timeout.
       final remoteSync = _remoteSyncService.sync();
       final all = Future.wait<dynamic>([
         _localSyncService.sync(),
@@ -249,7 +235,6 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
   }
 
   Future<void> _handleCleanup() async {
-    // If ref is null, it means the service was never initialized properly
     if (_isCleanedUp || _ref == null) {
       return;
     }
@@ -263,7 +248,6 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
         _cancellationToken.complete();
       }
 
-      // Workers share one sqlite connection, so DB teardown must wait until every worker has stopped using it.
       await Future.wait([if (nativeSyncApi != null) nativeSyncApi.cancelHashing()]);
       await workerManagerPatch.dispose().catchError((_) async {});
       await Future.wait([LogService.I.dispose(), dbStore.Store.dispose()]);
@@ -310,7 +294,6 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
         callbacks: UploadCallbacks(
           onSuccess: (_, _) {
             unlinked += 1;
-            // Sync albums without blocking uploads, skip if one is already running
             if (unlinked >= 10 && albumSync == null) {
               unlinked = 0;
               albumSync = _syncLinkedAlbums(currentUser.id).whenComplete(() => albumSync = null);
@@ -323,14 +306,13 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       await albumSync;
       _logger.info("Background backup finished, $failed uploads failed");
       await _syncLinkedAlbums(currentUser.id);
-      // Retry when at least one upload failed
       return failed > 0;
     }, (error, stack) => dPrint(() => "Error in backup zone $error, $stack"));
     return needsRetry ?? true;
   }
 
   Future<void> _syncLinkedAlbums(String userId) async {
-    if (_cancellationToken.isCompleted || !SettingsRepository.instance.appConfig.backup.syncAlbums) {
+    if (_cancellationToken.isCompleted) {
       return;
     }
 
@@ -355,12 +337,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
     var hashFuture = _hashService.hashAssets();
     if (hashTimeout != null) {
-      hashFuture = hashFuture.timeout(
-        hashTimeout,
-        onTimeout: () {
-          // Consume cancellation errors as we want to continue processing
-        },
-      );
+      hashFuture = hashFuture.timeout(hashTimeout, onTimeout: () {});
     }
 
     await hashFuture;
@@ -385,8 +362,6 @@ class BackgroundWorkerLockService {
   }
 }
 
-/// Native entry invoked from the background worker. If renaming or moving this to a different
-/// library, make sure to update the entry points and URI in native workers as well
 @pragma('vm:entry-point')
 Future<void> backgroundSyncNativeEntrypoint() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -1,8 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/utils/option.dart';
 
@@ -102,7 +106,6 @@ void main() {
       final album1 = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final album2 = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final asset = await ctx.newLocalAsset();
-      // Same asset in two selected albums
       await ctx.newLocalAlbumAsset(albumId: album1.id, assetId: asset.id);
       await ctx.newLocalAlbumAsset(albumId: album2.id, assetId: asset.id);
 
@@ -125,23 +128,20 @@ void main() {
     test('mixed assets produce correct combined counts', () async {
       final selectedAlbum = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
 
-      // backed up
       final remote1 = await ctx.newRemoteAsset(ownerId: userId);
       final local1 = await ctx.newLocalAsset(checksum: remote1.checksum);
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local1.id);
 
-      // not backed up, has checksum
       final local2 = await ctx.newLocalAsset();
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local2.id);
 
-      // processing (null checksum)
       final local3 = await ctx.newLocalAsset(checksumOption: const Option.none());
       await ctx.newLocalAlbumAsset(albumId: selectedAlbum.id, assetId: local3.id);
 
       final result = await sut.getAllCounts(userId);
       expect(result.total, 3);
-      expect(result.remainder, 2); // local2 + local3
-      expect(result.processing, 1); // local3
+      expect(result.remainder, 2);
+      expect(result.processing, 1);
     });
   });
 
@@ -169,7 +169,7 @@ void main() {
 
       final result = await sut.getCandidates(userId);
       expect(result.length, 1);
-      expect(result.first.id, asset.id);
+      expect(result.first.asset.id, asset.id);
     });
 
     test('excludes asset already backed up for the same user', () async {
@@ -191,7 +191,7 @@ void main() {
 
       final result = await sut.getCandidates(userId);
       expect(result.length, 1);
-      expect(result.first.id, local.id);
+      expect(result.first.asset.id, local.id);
     });
 
     test('excludes asset in excluded album even if also in selected album', () async {
@@ -221,7 +221,7 @@ void main() {
 
       final result = await sut.getCandidates(userId, onlyHashed: false);
       expect(result.length, 1);
-      expect(result.first.id, asset.id);
+      expect(result.first.asset.id, asset.id);
     });
 
     test('returns assets ordered by createdAt descending', () async {
@@ -234,7 +234,7 @@ void main() {
       await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset3.id);
 
       final result = await sut.getCandidates(userId);
-      expect(result.map((a) => a.id).toList(), [asset2.id, asset3.id, asset1.id]);
+      expect(result.map((a) => a.asset.id).toList(), [asset2.id, asset3.id, asset1.id]);
     });
 
     test('does not return duplicate when asset is in multiple selected albums', () async {
@@ -246,7 +246,7 @@ void main() {
 
       final result = await sut.getCandidates(userId);
       expect(result.length, 1);
-      expect(result.first.id, asset.id);
+      expect(result.first.asset.id, asset.id);
     });
 
     test('marks an asset only when the saved server list does not accept its upload extension', () async {
@@ -278,12 +278,118 @@ void main() {
       }
 
       expect(await sut.getAllCounts(userId), (total: 2, remainder: 1, processing: 0));
-      expect((await sut.getCandidates(userId)).map((asset) => asset.id), [photo.id]);
+      expect((await sut.getCandidates(userId)).map((candidate) => candidate.asset.id), [photo.id]);
 
       await sut.clearUnsupported();
 
       expect(await sut.getAllCounts(userId), (total: 3, remainder: 2, processing: 0));
-      expect((await sut.getCandidates(userId)).map((asset) => asset.id), unorderedEquals([photo.id, scan.id]));
+      expect(
+        (await sut.getCandidates(userId)).map((candidate) => candidate.asset.id),
+        unorderedEquals([photo.id, scan.id]),
+      );
     });
+  });
+
+  late String userId;
+
+  setUp(() async {
+    final user = await ctx.newUser();
+    userId = user.id;
+  });
+
+  Future<LocalAssetEntityData> markPrivacy(
+    LocalAssetEntityData asset, {
+    bool hidden = false,
+    bool safetyNet = false,
+  }) async {
+    await (ctx.db.update(ctx.db.localAssetEntity)..where((row) => row.id.equals(asset.id))).write(
+      LocalAssetEntityCompanion(isHidden: Value(hidden), isSafetyNet: Value(safetyNet)),
+    );
+    return asset;
+  }
+
+  test('backup: hidden assets are candidates with locked visibility', () async {
+    final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
+    final photo = await ctx.newLocalAsset();
+    await ctx.newLocalAlbumAsset(albumId: album.id, assetId: photo.id);
+    final hidden = await markPrivacy(await ctx.newLocalAsset(), hidden: true);
+    final hiddenSafetyNet = await markPrivacy(await ctx.newLocalAsset(), hidden: true, safetyNet: true);
+
+    final candidates = await sut.getCandidates(userId);
+
+    expect(
+      {for (final candidate in candidates) candidate.asset.id: candidate.uploadVisibility},
+      {
+        photo.id: UploadVisibility.timeline,
+        hidden.id: UploadVisibility.locked,
+        hiddenSafetyNet.id: UploadVisibility.locked,
+      },
+    );
+    expect(await sut.getAllCounts(userId), (total: 1, remainder: 1, processing: 0));
+  });
+
+  test('backup: safety-net assets are candidates with safety-net visibility', () async {
+    final unselected = await ctx.newLocalAlbum(backupSelection: BackupSelection.none);
+    final burstFrame = await markPrivacy(await ctx.newLocalAsset(), safetyNet: true);
+    final sharedAlbumAsset = await markPrivacy(await ctx.newLocalAsset(), safetyNet: true);
+    await ctx.newLocalAlbumAsset(albumId: unselected.id, assetId: sharedAlbumAsset.id);
+
+    final candidates = await sut.getCandidates(userId);
+
+    expect(
+      {for (final candidate in candidates) candidate.asset.id: candidate.uploadVisibility},
+      {burstFrame.id: UploadVisibility.safetyNet, sharedAlbumAsset.id: UploadVisibility.safetyNet},
+    );
+    expect(await sut.getAllCounts(userId), (total: 0, remainder: 0, processing: 0));
+  });
+
+  test('backup: candidates are ordered locked first, then timeline newest first, then safety net', () async {
+    final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
+    final newestSafetyNet = await markPrivacy(
+      await ctx.newLocalAsset(createdAt: DateTime(2025, 6, 1)),
+      safetyNet: true,
+    );
+    final olderTimeline = await ctx.newLocalAsset(createdAt: DateTime(2023, 1, 1));
+    final newerTimeline = await ctx.newLocalAsset(createdAt: DateTime(2024, 1, 1));
+    final oldestLocked = await markPrivacy(await ctx.newLocalAsset(createdAt: DateTime(2020, 1, 1)), hidden: true);
+    for (final asset in [newestSafetyNet, olderTimeline, newerTimeline, oldestLocked]) {
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset.id);
+    }
+
+    final candidates = await sut.getCandidates(userId);
+
+    expect(candidates.map((candidate) => candidate.asset.id), [
+      oldestLocked.id,
+      newerTimeline.id,
+      olderTimeline.id,
+      newestSafetyNet.id,
+    ]);
+  });
+
+  test('hidden and safety-net assets outside selected albums are still hashed', () async {
+    final unselected = await ctx.newLocalAlbum(backupSelection: BackupSelection.none);
+    final selected = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
+    final hidden = await markPrivacy(await ctx.newLocalAsset(checksumOption: const Option.none()), hidden: true);
+    final burstFrame = await markPrivacy(await ctx.newLocalAsset(checksumOption: const Option.none()), safetyNet: true);
+    await ctx.newLocalAlbumAsset(albumId: unselected.id, assetId: burstFrame.id);
+    final coveredByAlbum = await markPrivacy(
+      await ctx.newLocalAsset(checksumOption: const Option.none()),
+      hidden: true,
+    );
+    await ctx.newLocalAlbumAsset(albumId: selected.id, assetId: coveredByAlbum.id);
+    await markPrivacy(await ctx.newLocalAsset(), hidden: true);
+    await ctx.newLocalAsset(checksumOption: const Option.none());
+
+    final toHash = await LocalAlbumRepository(ctx.db).getPrivateAssetsToHash();
+
+    expect(toHash.map((asset) => asset.id), unorderedEquals([hidden.id, burstFrame.id]));
+  });
+
+  test('a hidden asset already uploaded to the locked folder is not uploaded again', () async {
+    final remote = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.locked);
+    await markPrivacy(await ctx.newLocalAsset(checksum: remote.checksum), hidden: true);
+
+    expect(await sut.getCandidates(userId), isEmpty);
+    expect(await sut.getAllCounts(userId), (total: 0, remainder: 0, processing: 0));
   });
 }

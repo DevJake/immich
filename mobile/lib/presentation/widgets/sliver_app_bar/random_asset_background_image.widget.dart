@@ -6,7 +6,6 @@ import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/progressive_image.widget.dart';
 
-/// Randomly selects an asset from the provided [TimelineService] for a persistent Ken Burns zoom
 class RandomAssetBackgroundImage extends StatefulWidget {
   final TimelineService timelineService;
 
@@ -119,7 +118,6 @@ class _RandomAssetBackgroundImageState extends State<RandomAssetBackgroundImage>
 
     try {
       if (widget.timelineService.totalAssets > 1) {
-        // Load next asset while keeping current one visible
         final nextAsset = widget.timelineService.getRandomAsset();
 
         setState(() {
@@ -160,7 +158,6 @@ class _RandomAssetBackgroundImageState extends State<RandomAssetBackgroundImage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Current image
                 if (_currentAsset != null)
                   Opacity(
                     opacity: _crossFadeAnimation.value,

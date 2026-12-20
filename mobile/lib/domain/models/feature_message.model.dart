@@ -10,7 +10,6 @@ enum FeatureHighlight {
   openInImmich(image: 'assets/feature_message/open_in_immich.webp', platform: [.android]),
   uploadToAlbum();
 
-  /// Asset path of the feature screenshot, or null to show a placeholder.
   final String? image;
   final List<TargetPlatform> platform;
 
@@ -37,10 +36,7 @@ enum FeatureHighlight {
   };
 }
 
-/// The release this batch of highlights was authored for. Content-defined:
-/// bump it only when publishing a new batch, never from the running app version.
 const featureMessageRelease = SemVer(major: 3, minor: 0, patch: 0);
 
-/// Highlights relevant to the current platform.
 List<FeatureHighlight> get visibleFeatureMessageHighlights =>
     FeatureHighlight.values.where((h) => h.isVisibleOnCurrentPlatform).toList();

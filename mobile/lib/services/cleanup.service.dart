@@ -54,7 +54,6 @@ class CleanupService {
     return deletedCount;
   }
 
-  /// Returns album IDs that should be kept by default (e.g., messaging app albums)
   Set<String> getDefaultKeepAlbumIds(List<(String id, String name)> albums) {
     const messagingApps = ['whatsapp', 'telegram', 'signal', 'messenger', 'viber', 'wechat', 'line'];
 

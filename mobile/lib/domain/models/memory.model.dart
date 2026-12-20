@@ -5,12 +5,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 
 part 'memory.model.freezed.dart';
 
-// TODO(agg23): Remove enum suffix
-enum MemoryTypeEnum {
-  // do not change this order!
-  onThisDay,
-  birthday,
-}
+enum MemoryTypeEnum { onThisDay, birthday }
 
 @Freezed(fromJson: false, toJson: false)
 abstract class MemoryData with _$MemoryData {
@@ -32,8 +27,6 @@ abstract class MemoryData with _$MemoryData {
   factory MemoryData.fromJson(String source) => MemoryData.fromMap(json.decode(source) as Map<String, dynamic>);
 }
 
-/// A specialized collection of assets with some novel display mechanism
-// TODO(agg23): DriftMemoryRepository currently mutates `assets`
 @freezed
 abstract class Memory with _$Memory {
   const factory Memory({

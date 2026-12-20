@@ -16,8 +16,6 @@ class NetworkRepository {
 
   Future<String?> getWifiName() {
     if (Platform.isAndroid) {
-      // remove quote around the return value on Android
-      // https://github.com/fluttercommunity/plus_plugins/tree/main/packages/network_info_plus/network_info_plus#android
       return _networkInfo.getWifiName().then((value) {
         if (value != null) {
           return value.replaceAll(RegExp(r'"'), '');

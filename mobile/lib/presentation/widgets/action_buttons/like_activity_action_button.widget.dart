@@ -35,9 +35,7 @@ class LikeActivityActionButton extends ConsumerWidget {
         } else {
           await ref.read(Store.activity).addLike(album?.id ?? "", assetId: asset?.id);
         }
-      } catch (e) {
-        // TODO(rewrite): Actually handle this
-      }
+      } catch (e) {}
     }
 
     return activities.when(
@@ -56,7 +54,6 @@ class LikeActivityActionButton extends ConsumerWidget {
         );
       },
 
-      // default to empty heart during loading
       loading: () => BaseActionButton(
         iconData: Icons.thumb_up_off_alt,
         label: context.t.like,

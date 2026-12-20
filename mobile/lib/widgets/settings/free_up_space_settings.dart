@@ -89,7 +89,6 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
 
     final expectedDate = daysAgo != null ? DateTime.now().subtract(Duration(days: daysAgo)) : DateTime(2000);
 
-    // Check if dates match (ignoring time component)
     return state.selectedDate!.year == expectedDate.year &&
         state.selectedDate!.month == expectedDate.month &&
         state.selectedDate!.day == expectedDate.day;
@@ -279,7 +278,6 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
               ),
             ),
 
-            // Keep on device settings card
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12.0),
               child: Card(
@@ -403,14 +401,12 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
               physics: const NeverScrollableScrollPhysics(),
               currentStep: _currentStep.index,
               onStepTapped: (step) {
-                // Only allow going back or to completed steps
                 if (step <= _calculatedStep.index) {
                   setState(() => _currentStep = CleanupStep.values[step]);
                 }
               },
               controlsBuilder: (_, _) => const SizedBox.shrink(),
               steps: [
-                // Step 1: Select Cutoff Date
                 Step(
                   stepStyle: styleForState(step1State),
                   title: Text(
@@ -504,7 +500,6 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                   state: step1State,
                 ),
 
-                // Step 2: Scan Assets
                 Step(
                   stepStyle: styleForState(step2State),
                   title: Text(
@@ -600,7 +595,6 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
                   state: step2State,
                 ),
 
-                // Step 3: Delete Assets
                 Step(
                   stepStyle: styleForState(step3State, isDestructive: true),
                   title: Text(

@@ -19,7 +19,6 @@ class AssetPreloader {
 
   AssetPreloader({required this.timelineService, required this.mounted});
 
-  /// Preloads adjacent images with the current thumbnail size.
   void preload(int index, Size size, {Size? thumbnailSize}) {
     unawaited(timelineService.preloadAssets(index));
     _timer?.cancel();

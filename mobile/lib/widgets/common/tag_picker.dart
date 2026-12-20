@@ -74,10 +74,8 @@ class TagPicker extends HookConsumerWidget {
 
   final Set<String> initialSelection;
 
-  /// Callback when existing tags are selected/deselected.
   final Function(Iterable<Tag>) onSelectExistingTag;
 
-  /// If not null, shows a tile to create a new tag with user's filter input.
   final Function(Set<String>)? onSelectNewTag;
 
   @override
@@ -117,7 +115,6 @@ class TagPicker extends HookConsumerWidget {
                   trimmedQuery.isNotEmpty &&
                   !tags.any((t) => t.value.toLowerCase() == trimmedQuery.toLowerCase());
               final isCreateSelected = selectedNewTagValues.value.contains(trimmedQuery);
-              // ListTile paints its tile color on the nearest Material, clip it to the list
               return Material(
                 type: MaterialType.transparency,
                 clipBehavior: Clip.hardEdge,
@@ -126,7 +123,6 @@ class TagPicker extends HookConsumerWidget {
                   padding: const EdgeInsets.all(8),
                   itemBuilder: (context, index) {
                     if (showCreateTile && index == queryResult.length) {
-                      // Create new tag tile
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 2.0),
                         child: ListTile(

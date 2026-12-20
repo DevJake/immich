@@ -8,35 +8,29 @@ import 'package:immich_mobile/providers/album/album_sort_by_options.provider.dar
 import 'package:immich_mobile/utils/semver.dart';
 
 enum SettingsKey<T> {
-  // Theme
   themePrimaryColor<ImmichColorPreset>(codec: EnumCodec(ImmichColorPreset.values)),
   themeMode<ThemeMode>(codec: EnumCodec(ThemeMode.values)),
   themeDynamic<bool>(),
   themeColorfulInterface<bool>(),
 
-  // Image
   imagePreferRemote<bool>(),
   imageLoadOriginal<bool>(),
 
-  // Viewer
   viewerLoopVideo<bool>(),
   viewerLoadOriginalVideo<bool>(),
   viewerAutoPlayVideo<bool>(),
   viewerTapToNavigate<bool>(),
 
-  // Network
   networkAutoEndpointSwitching<bool>(),
   networkExternalEndpointList<List<String>>(codec: ListCodec(PrimitiveCodec.string)),
   networkCustomHeaders<Map<String, String>>(codec: MapCodec(PrimitiveCodec.string, PrimitiveCodec.string)),
   networkPreferredWifiName<String?>(),
   networkLocalEndpoint<String?>(),
 
-  // Album
   albumSortMode<AlbumSortMode>(codec: EnumCodec(AlbumSortMode.values)),
   albumIsReverse<bool>(),
   albumIsGrid<bool>(),
 
-  // Backup
   backupEnabled<bool>(),
   backupUseCellularForVideos<bool>(),
   backupUseCellularForPhotos<bool>(),
@@ -44,16 +38,13 @@ enum SettingsKey<T> {
   backupTriggerDelay<int>(),
   backupSyncAlbums<bool>(),
 
-  // Timeline
   timelineTilesPerRow<int>(),
   timelineGroupAssetsBy<GroupAssetsBy>(codec: EnumCodec(GroupAssetsBy.values)),
   timelineStorageIndicator<bool>(),
   timelineSmoothScrubbing<bool>(),
 
-  // Log
   logLevel<LogLevel>(codec: EnumCodec(LogLevel.values)),
 
-  // Map
   mapShowFavoriteOnly<bool>(),
   mapRelativeDate<int>(),
   mapCustomFrom<DateTime?>(),
@@ -62,26 +53,21 @@ enum SettingsKey<T> {
   mapThemeMode<ThemeMode>(codec: EnumCodec(ThemeMode.values)),
   mapWithPartners<bool>(),
 
-  // Cleanup
   cleanupKeepFavorites<bool>(),
   cleanupKeepMediaType<AssetKeepType>(codec: EnumCodec(AssetKeepType.values)),
   cleanupKeepAlbumIds<List<String>>(codec: ListCodec(PrimitiveCodec.string)),
   cleanupCutoffDaysAgo<int>(),
   cleanupDefaultsInitialized<bool>(),
 
-  // Share
   shareFileType<ShareAssetType>(codec: EnumCodec(ShareAssetType.values)),
 
-  // Slideshow
   slideshowRepeat<bool>(),
   slideshowDuration<int>(),
   slideshowLook<SlideshowLook>(codec: EnumCodec(SlideshowLook.values)),
   slideshowDirection<SlideshowDirection>(codec: EnumCodec(SlideshowDirection.values)),
 
-  // Server
   supportedFileExtensions<Set<String>?>(codec: SetCodec(PrimitiveCodec.string)),
 
-  // Feature message
   featureMessageSeenRelease<SemVer>(codec: SemVerCodec());
 
   final ValueCodec<T>? _codecOverride;

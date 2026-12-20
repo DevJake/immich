@@ -19,8 +19,6 @@ class TrashedLocalAssetRepository extends DatabaseAccessor<Drift> with $TrashedL
 
   Drift get _db => attachedDatabase;
 
-  /// Matches remote_asset_entity rows owned by the current user. The asset is unique over (owner, checksum),
-  /// so partners can have a duplicate checksum
   Expression<bool> get _ownedByCurrentUser =>
       _db.remoteAssetEntity.ownerId.isInQuery(_db.selectOnly(_db.authUserEntity)..addColumns([_db.authUserEntity.id]));
 
@@ -65,9 +63,6 @@ class TrashedLocalAssetRepository extends DatabaseAccessor<Drift> with $TrashedL
     return rows.map((result) => result.readTable(_db.trashedLocalAssetEntity).toLocalAsset());
   }
 
-  /// Applies resulted snapshot of trashed assets:
-  /// - upserts incoming rows
-  /// - deletes rows that are not present in the snapshot
   Future<void> processTrashSnapshot(Iterable<TrashedAsset> trashedAssets) async {
     if (trashedAssets.isEmpty) {
       await _db.delete(_db.trashedLocalAssetEntity).go();
@@ -299,7 +294,6 @@ class TrashedLocalAssetRepository extends DatabaseAccessor<Drift> with $TrashedL
     return result;
   }
 
-  //attempt to reuse existing checksums
   Future<Map<String, String>> _getCachedChecksums(Set<String> assetIds) async {
     final localChecksumById = <String, String>{};
 

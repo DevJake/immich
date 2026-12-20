@@ -72,12 +72,9 @@ private enum class AuthCookie(val cookieName: String, val httpOnly: Boolean) {
   }
 }
 
-/**
- * Manages a shared OkHttpClient with SSL configuration support.
- */
 object HttpClientManager {
-  private const val CACHE_SIZE_BYTES = 100L * 1024 * 1024  // 100MiB
-  const val MEDIA_CACHE_SIZE_BYTES = 1024L * 1024 * 1024  // 1GiB
+  private const val CACHE_SIZE_BYTES = 100L * 1024 * 1024
+  const val MEDIA_CACHE_SIZE_BYTES = 1024L * 1024 * 1024
   private const val KEEP_ALIVE_CONNECTIONS = 10
   private const val KEEP_ALIVE_DURATION_MINUTES = 5L
   private const val MAX_REQUESTS_PER_HOST = 64
@@ -379,7 +376,6 @@ object HttpClientManager {
       .connectionPool(connectionPool)
       .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
       .cache(Cache(cacheDir.apply { mkdirs() }, CACHE_SIZE_BYTES))
-      // Don't cache failures or redirects, allowing future requests to hit the actual resource if available
       .addNetworkInterceptor {
         val response = it.proceed(it.request())
         if (response.isRedirect || response.code >= 400) {
@@ -392,10 +388,6 @@ object HttpClientManager {
       .build()
   }
 
-  /**
-   * Resolves client certificates dynamically at TLS handshake time.
-   * Checks the system KeyChain alias first, then falls back to the app's private KeyStore.
-   */
   private class DynamicKeyManager : X509KeyManager {
     override fun getClientAliases(keyType: String, issuers: Array<Principal>?): Array<String>? {
       val alias = chooseClientAlias(arrayOf(keyType), issuers, null) ?: return null
@@ -436,11 +428,6 @@ object HttpClientManager {
     ): String? = null
   }
 
-  /**
-   * Persistent CookieJar that duplicates auth cookies across equivalent server URLs.
-   * When the server sets cookies for one domain, copies are created for all other known
-   * server domains (for URL switching between local/remote endpoints of the same server).
-   */
   private class PersistentCookieJar : CookieJar {
     private val store = mutableListOf<Cookie>()
     private var serverUrls = listOf<HttpUrl>()

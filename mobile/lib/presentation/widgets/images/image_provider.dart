@@ -14,8 +14,6 @@ import 'package:logging/logging.dart';
 
 const kLargeDecodedImageBytes = 100 * 1024 * 1024;
 
-// The provider is also the cache key and can be resolved more than once.
-// Keep mutable state per load so cancelling one cannot affect the next load.
 class ImageLoader {
   static final _log = Logger('ImageLoader');
   static final _latest = <ImageProvider, ImageLoader>{};
@@ -184,7 +182,6 @@ ImageProvider getFullImageProvider(
   Size? remoteThumbnailSize,
   bool previewOnly = false,
 }) {
-  // Create new provider and cache it
   final ImageProvider provider;
   if (localFilePath != null) {
     provider = FileImage(File(localFilePath));
@@ -230,7 +227,6 @@ ImageProvider? getThumbnailImageProvider(
   BaseAsset asset, {
   Size size = kThumbnailResolution,
 
-  /// Physical size to decode for remote thumbnails, or null for the source size.
   Size? remoteSize,
   bool edited = true,
 }) {

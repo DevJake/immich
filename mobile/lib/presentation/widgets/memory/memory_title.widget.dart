@@ -6,7 +6,6 @@ import 'package:immich_mobile/extensions/object_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:intl/intl.dart';
 
-/// [asset] adds the age at that asset to birthday titles
 String getMemoryTitle(Translations t, Memory memory, {RemoteAsset? asset, bool preferDate = false}) =>
     switch (memory.type) {
       MemoryTypeEnum.onThisDay =>
@@ -34,7 +33,6 @@ class MemoryTitle extends StatelessWidget {
   final Memory memory;
   final TextStyle? style;
 
-  /// If true, the title will prefer to display a full date, if that is an option (onThisDay)
   final bool preferDate;
 
   const MemoryTitle({super.key, required this.memory, this.style, this.preferDate = false});

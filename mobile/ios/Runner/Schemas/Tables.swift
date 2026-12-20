@@ -37,6 +37,7 @@ struct LocalAlbum {
   let marker_: Bool?
   let name: String
   let isIosSharedAlbum: Bool
+  let kind: LocalAlbumKind
   let updatedAt: Date
 }
 
@@ -65,6 +66,8 @@ struct LocalAsset {
   let type: Int
   let updatedAt: Date
   let width: Int?
+  let isHidden: Bool
+  let isSafetyNet: Bool
 }
 
 @Table("memory_asset_entity")

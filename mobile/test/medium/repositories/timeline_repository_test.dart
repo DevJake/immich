@@ -24,8 +24,6 @@ void main() {
 
   group('remoteAlbum assets', () {
     test('no duplicate assets when identical checksum appears in multiple local asset rows', () async {
-      // Regression check for #23273: a LEFT OUTER JOIN on checksum would fan out and create duplicates
-      // happens when same photo exists in multiple albums on device
       final user = await ctx.newUser();
       const checksum = 'yolo';
       final album = await ctx.newRemoteAlbum(ownerId: user.id);
@@ -120,8 +118,6 @@ void main() {
     });
 
     test('does not duplicate an asset that has multiple face records for the same person', () async {
-      // Regression check for #26723: an INNER JOIN between remote_asset_entity and asset_face_entity
-      // fanned out one asset into N rows when N face records pointed at the same (asset, person) pair
       final user = await ctx.newUser();
       final asset = await ctx.newRemoteAsset(ownerId: user.id);
 
@@ -198,6 +194,52 @@ void main() {
     });
   });
 
+  group('locked folder', () {
+    test('locked folder: excludes a locked asset whose checksum matches a device-hidden local asset', () async {
+      final user = await ctx.newUser();
+      final lockedInImmich = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final deviceImport = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newLocalAsset(checksum: deviceImport.checksum, isHidden: true);
+      await ctx.newLocalAsset(checksum: deviceImport.checksum);
+      await ctx.newLocalAsset(checksum: lockedInImmich.checksum);
+
+      final query = sut.locked(user.id, .day);
+
+      final buckets = await query.bucketSource().first;
+      expect(buckets.map((bucket) => bucket.assetCount), [1]);
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), [lockedInImmich.id]);
+    });
+
+    test('locked folder: excludes a marked device import that is not hidden on this device', () async {
+      final user = await ctx.newUser();
+      final lockedInImmich = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final fromOtherPhone = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newRemoteAssetDeviceImport(assetId: fromOtherPhone.id);
+      await ctx.newLocalAsset(checksum: fromOtherPhone.checksum);
+
+      final query = sut.locked(user.id, .day);
+
+      final buckets = await query.bucketSource().first;
+      expect(buckets.map((bucket) => bucket.assetCount), [1]);
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), [lockedInImmich.id]);
+    });
+
+    test('locked folder: unmarked locked assets still show beside a marked one', () async {
+      final user = await ctx.newUser();
+      final first = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final second = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final marked = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newRemoteAssetDeviceImport(assetId: marked.id);
+
+      final query = sut.locked(user.id, .day);
+
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), unorderedEquals([first.id, second.id]));
+    });
+  });
+
   group('localAlbum assets', () {
     late String userId;
     late String otherUserId;
@@ -223,7 +265,6 @@ void main() {
       expect(assets, hasLength(1));
       final asset = assets.single as LocalAsset;
       expect(asset.id, local.id);
-      // Must resolve the current user's remote id
       expect(asset.remoteId, myRemote.id);
     });
 

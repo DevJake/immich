@@ -35,7 +35,6 @@ abstract class ShareIntentAttachment with _$ShareIntentAttachment {
 
   String get fileSize => formatHumanReadableBytes(fileLength, 2);
 
-  // Identity is sourced from the backing file, not from upload progress
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {

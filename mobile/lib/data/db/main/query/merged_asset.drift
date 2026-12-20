@@ -86,6 +86,8 @@ AND NOT EXISTS (
     INNER JOIN local_album_entity la on laa.album_id = la.id
     WHERE laa.asset_id = lae.id AND la.backup_selection = 2 -- excluded
 )
+AND lae.is_hidden = 0
+AND lae.is_safety_net = 0
 AND lae.group_date IS NOT NULL
 ORDER BY group_date DESC, created_at DESC
 LIMIT $limit;
@@ -135,6 +137,8 @@ FROM
 		INNER JOIN local_album_entity la on laa.album_id = la.id
 		WHERE laa.asset_id = lae.id AND la.backup_selection = 2 -- excluded
 	)
+	AND lae.is_hidden = 0
+	AND lae.is_safety_net = 0
 	AND lae.group_date IS NOT NULL
 )
 GROUP BY bucket_date

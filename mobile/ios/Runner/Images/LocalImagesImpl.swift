@@ -157,7 +157,6 @@ class LocalImageApiImpl: LocalImageApi {
         return request.completion(.failure(PigeonError(code: "", message: "Could not get pixel data for \(assetId)", details: nil)))
       }
 
-      // .fast can return larger than the target, so retry with .exact to guarantee the bound.
       if max(cgImage.width, cgImage.height) > ImageProcessing.maxPixelSize {
         let exactOptions = Self.requestOptions.copy() as! PHImageRequestOptions
         exactOptions.resizeMode = .exact

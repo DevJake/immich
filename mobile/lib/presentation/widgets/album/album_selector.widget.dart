@@ -131,8 +131,6 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
       sortedAlbums = sorted;
     });
 
-    // we need to re-filter the albums after sorting
-    // so shownAlbums gets updated
     unawaited(filterAlbums());
   }
 
@@ -173,7 +171,6 @@ class _AlbumSelectorState extends ConsumerState<AlbumSelector> {
   Widget build(BuildContext context) {
     final userId = ref.watch(currentUserProvider.select((user) => user?.id));
 
-    // refilter and sort when albums change
     ref.listen(remoteAlbumProvider.select((state) => state.albums), (_, _) async {
       await sortAlbums();
     });
@@ -256,7 +253,6 @@ class _SortButtonState extends ConsumerState<_SortButton> {
 
   Future<void> onMenuTapped(AlbumSortMode sortMode) async {
     final selected = albumSortOption == sortMode;
-    // Switch direction
     if (selected) {
       setState(() {
         albumSortIsReverse = !albumSortIsReverse;
@@ -266,7 +262,6 @@ class _SortButtonState extends ConsumerState<_SortButton> {
       setState(() {
         albumSortOption = sortMode;
         isSorting = true;
-        // reset sort order to default state when switching option
         albumSortIsReverse = false;
       });
     }
@@ -764,9 +759,9 @@ class AddToAlbumHeader extends ConsumerWidget {
             Text(context.t.add_to_album, style: context.textTheme.titleSmall),
             TextButton.icon(
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), // remove internal padding
-                minimumSize: Size.zero, // allow shrinking
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap, // remove extra height
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: onCreateAlbum,
               icon: Icon(Icons.add, color: context.primaryColor),
@@ -818,7 +813,6 @@ class CreateAlbumButton extends ConsumerWidget {
         msg: context.t.add_to_album_bottom_sheet_added(album: album.name),
       );
 
-      // Invalidate using the asset's remote ID to refresh the "Appears in" list
       ref.invalidate(albumsContainingAssetProvider(asset.remoteId!));
 
       ContextHelper(context).pop();

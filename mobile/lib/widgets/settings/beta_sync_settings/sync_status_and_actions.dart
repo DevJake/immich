@@ -43,7 +43,6 @@ class _SyncStatusAndActionsState extends ConsumerState<SyncStatusAndActions> {
   Widget build(BuildContext context) {
     Future<void> exportDatabase() async {
       try {
-        // WAL Checkpoint to ensure all changes are written to the database
         await ref.read(driftProvider).customStatement("pragma wal_checkpoint(truncate)");
         final documentsDir = await getApplicationDocumentsDirectory();
         final dbFile = File(path.join(documentsDir.path, 'immich.sqlite'));
@@ -320,12 +319,10 @@ class _SyncStatsCounts extends ConsumerWidget {
             SettingGroupTitle(title: context.t.assets),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              // 1. Wrap in IntrinsicHeight
               child: IntrinsicHeight(
                 child: Flex(
                   direction: Axis.horizontal,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  // 2. Stretch children vertically to fill the IntrinsicHeight
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8.0,
                   children: [
@@ -346,7 +343,7 @@ class _SyncStatsCounts extends ConsumerWidget {
                 child: Flex(
                   direction: Axis.horizontal,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.stretch, // Added
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8.0,
                   children: [
                     Expanded(
@@ -366,7 +363,7 @@ class _SyncStatsCounts extends ConsumerWidget {
                 child: Flex(
                   direction: Axis.horizontal,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.stretch, // Added
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8.0,
                   children: [
                     Expanded(
@@ -379,7 +376,6 @@ class _SyncStatsCounts extends ConsumerWidget {
                 ),
               ),
             ),
-            // To be removed once the experimental feature is stable
             if (CurrentPlatform.isAndroid &&
                 appSettingsService.getSetting<bool>(AppSettingsEnum.manageLocalMediaAndroid)) ...[
               SettingGroupTitle(title: context.t.trash),
@@ -393,7 +389,7 @@ class _SyncStatsCounts extends ConsumerWidget {
                         child: Flex(
                           direction: Axis.horizontal,
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.stretch, // Added
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           spacing: 8.0,
                           children: [
                             Expanded(

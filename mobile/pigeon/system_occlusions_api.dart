@@ -20,6 +20,5 @@ class OcclusionRect {
 
 @FlutterApi()
 abstract class SystemOcclusionsFlutterApi {
-  /// New occlusion reserved regions (e.g. a status bar)
   void onChanged(List<OcclusionRect> occlusions);
 }

@@ -22,8 +22,6 @@ import 'package:path/path.dart' as p;
 import 'package:photo_manager/photo_manager.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// A file staged for the share sheet. [tempEntity] is the temp file or
-/// directory to delete afterwards, null when [file] is a gallery original.
 typedef _ShareFile = ({File file, FileSystemEntity? tempEntity, String displayName});
 
 final assetMediaRepositoryProvider = Provider(
@@ -84,10 +82,7 @@ class AssetMediaRepository {
     }
 
     try {
-      // titleAsync gets the correct original filename for some assets on iOS
-      // otherwise using the `entity.title` would return a random GUID
       final originalFilename = await entity.titleAsync;
-      // treat empty filename as missing
       return originalFilename.isNotEmpty ? originalFilename : null;
     } catch (e) {
       _log.warning("Failed to get original filename for asset: $id. Error: $e");
@@ -109,7 +104,6 @@ class AssetMediaRepository {
         }
       }),
     );
-    // a share download lives in a directory named after its task
     await FileDownloader().database.deleteRecordsWithIds(
       tempFiles.whereType<Directory>().map((directory) => p.basename(directory.path)),
     );
@@ -293,12 +287,6 @@ class AssetMediaRepository {
     return null;
   }
 
-  /// As of share_plus 10.1.4, sharing copies every file into a single cache
-  /// folder regardless of where it came from, and equal names overwrite each
-  /// other there. Downloads are renamed to their display name first since
-  /// receivers only see the on-disk filename, and a name already taken in the
-  /// batch gets the first free ` (n)` suffix because gallery originals cannot
-  /// be renamed.
   Future<void> _resolveShareFiles(List<_ShareFile> files) async {
     final usedNames = {
       for (final shareFile in files)
@@ -414,8 +402,6 @@ class AssetMediaRepository {
     }
     final downloadedXFiles = shareFiles.map((shareFile) => XFile(shareFile.file.path)).toList();
 
-    // we dont want to await the share result since the
-    // "preparing" dialog will not disappear until
     final size = context.sizeData;
     unawaited(
       Share.shareXFiles(

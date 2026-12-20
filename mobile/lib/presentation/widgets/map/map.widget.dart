@@ -29,14 +29,7 @@ class CustomSourceProperties implements SourceProperties {
 
   @override
   Map<String, dynamic> toJson() {
-    return {
-      "type": "geojson",
-      "data": data,
-      // "cluster": true,
-      // "clusterRadius": 1,
-      // "clusterMinPoints": 5,
-      // "tolerance": 0.1,
-    };
+    return {"type": "geojson", "data": data};
   }
 }
 
@@ -84,7 +77,6 @@ class _MapViewState extends ConsumerState<MapView> {
       return;
     }
 
-    // Start the fetch as soon as possible
     final attributionLoaded = MapUtils.getAttribution(controller);
 
     await controller.addSource(
@@ -139,9 +131,6 @@ class _MapViewState extends ConsumerState<MapView> {
       return;
     }
 
-    // When the AssetViewer is open, the DriftMap route stays alive in the background.
-    // If we continue to update bounds, the map-scoped timeline service gets recreated and the previous one disposed,
-    // which can invalidate the TimelineService instance that was passed into AssetViewerRoute (causing "loading forever").
     if (ref.read(isAssetViewerOpenProvider)) {
       return;
     }
@@ -233,7 +222,6 @@ class _Map extends StatelessWidget {
           styleString: style,
           onMapCreated: onMapCreated,
           onStyleLoadedCallback: onMapReady,
-          // Hide offscreen so we can draw our own
           attributionButtonMargins: const Point(-200, 0),
         ),
       ),
@@ -318,14 +306,12 @@ class _AttributionButton extends StatefulWidget {
 }
 
 class _AttributionButtonState extends State<_AttributionButton> {
-  // OSM's attribution guidelines require it to be visible by default
   bool _expanded = true;
 
   @override
   Widget build(BuildContext context) {
     final (:text, :url) = widget.attribution;
     return TapRegion(
-      // Any interaction outside of the popup causes it to close
       onTapOutside: _expanded ? (_) => setState(() => _expanded = false) : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -339,7 +325,6 @@ class _AttributionButtonState extends State<_AttributionButton> {
             duration: const Duration(milliseconds: 100),
             child: _expanded
                 ? Material(
-                    // Without a key the transition remotes pill instantly instead of fading it out
                     key: const ValueKey('attribution'),
                     color: context.colorScheme.surfaceContainerLow,
                     elevation: 1,

@@ -21,7 +21,6 @@ class SliverSegmentedList extends SliverMultiBoxAdaptorWidget {
   }
 }
 
-/// Modified version of [RenderSliverFixedExtentBoxAdaptor] to use precomputed offsets
 class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
   List<Segment> _segments;
 
@@ -51,7 +50,6 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
   @override
   void performLayout() {
     childManager.didStartLayout();
-    // Assume initially that we have enough children to fill the viewport/cache area.
     childManager.setDidUnderflow(false);
 
     final double scrollOffset = constraints.scrollOffset + constraints.cacheOrigin;
@@ -62,15 +60,12 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
     final double targetScrollOffset = scrollOffset + remainingExtent;
 
-    // Find the index of the first child that should be visible or in the leading cache area.
     final int firstRequiredChildIndex = getMinChildIndexForScrollOffset(scrollOffset);
 
-    // Find the index of the last child that should be visible or in the trailing cache area.
     final int? lastRequiredChildIndex = targetScrollOffset.isFinite
         ? getMaxChildIndexForScrollOffset(targetScrollOffset)
         : null;
 
-    // Remove children that are no longer visible or within the cache area.
     if (firstChild == null) {
       collectGarbage(0, 0);
     } else {
@@ -81,14 +76,11 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       collectGarbage(leadingChildrenToRemove, trailingChildrenToRemove);
     }
 
-    // If there are currently no children laid out (e.g., initial load),
-    // try to add the first child needed for the current scroll offset.
     if (firstChild == null) {
       final double firstChildLayoutOffset = indexToLayoutOffset(firstRequiredChildIndex);
       final bool childAdded = addInitialChild(index: firstRequiredChildIndex, layoutOffset: firstChildLayoutOffset);
 
       if (!childAdded) {
-        // There are either no children, or we are past the end of all our children.
         final double max = firstRequiredChildIndex <= 0 ? 0.0 : computeMaxScrollOffset();
         geometry = SliverGeometry(scrollExtent: max, maxPaintExtent: max);
         childManager.didFinishLayout();
@@ -96,21 +88,14 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       }
     }
 
-    // Layout children that might have scrolled into view from the top (before the current firstChild).
     RenderBox? highestLaidOutChild;
     final childConstraints = constraints.asBoxConstraints();
 
     for (int currentIndex = indexOf(firstChild!) - 1; currentIndex >= firstRequiredChildIndex; --currentIndex) {
       final RenderBox? newLeadingChild = insertAndLayoutLeadingChild(childConstraints);
       if (newLeadingChild == null) {
-        // If a child is missing where we expect one, it indicates
-        // an inconsistency in offset that needs correction.
         final Segment? segment = _segments.findByIndex(currentIndex) ?? _segments.firstOrNull;
-        geometry = SliverGeometry(
-          // Request a scroll correction based on where the missing child should have been.
-          scrollOffsetCorrection: segment?.indexToLayoutOffset(currentIndex) ?? 0.0,
-        );
-        // Parent will re-layout everything.
+        geometry = SliverGeometry(scrollOffsetCorrection: segment?.indexToLayoutOffset(currentIndex) ?? 0.0);
         return;
       }
       final childParentData = newLeadingChild.parentData! as SliverMultiBoxAdaptorParentData;
@@ -119,12 +104,6 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       highestLaidOutChild ??= newLeadingChild;
     }
 
-    // If the loop above didn't run (meaning the firstChild was already the correct [firstRequiredChildIndex]),
-    // or even if it did, we need to ensure the first visible child is correctly laid out
-    // and establish our starting point for laying out trailing children.
-
-    // If [highestLaidOutChild] is still null, it means the loop above didn't add any new leading children.
-    // The [firstChild] that existed at the start of performLayout is still the first one we need.
     if (highestLaidOutChild == null) {
       firstChild!.layout(childConstraints);
       final childParentData = firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
@@ -134,8 +113,6 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
     RenderBox? mostRecentlyLaidOutChild = highestLaidOutChild;
 
-    // Starting from the child after [mostRecentlyLaidOutChild], layout subsequent children
-    // until we reach the [lastRequiredChildIndex] or run out of children.
     double calculatedMaxScrollOffset = double.infinity;
 
     for (
@@ -191,17 +168,12 @@ class RenderSliverTimelineBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       scrollExtent: calculatedMaxScrollOffset,
       paintExtent: paintExtent,
       maxPaintExtent: maxPaintExtent,
-      // Indicates if there's content scrolled off-screen.
-      // This is true if the last child needed for painting is actually laid out,
-      // or if the first child is partially visible.
       hasVisualOverflow:
           (targetLastIndexForPaint != null && lastLaidOutChildIndex >= targetLastIndexForPaint) ||
           constraints.scrollOffset > 0.0,
       cacheExtent: cacheExtent,
     );
 
-    // We may have started the layout while scrolled to the end, which would not
-    // expose a new child.
     if (calculatedMaxScrollOffset == trailingScrollOffset) {
       childManager.setDidUnderflow(true);
     }

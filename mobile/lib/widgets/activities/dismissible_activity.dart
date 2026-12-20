@@ -31,9 +31,7 @@ class DismissibleActivity extends StatelessWidget {
             )
           : Future.value(false),
       onDismissed: (_) async => onDismiss?.call(activityId),
-      // LTR
       background: _DismissBackground(withDeleteIcon: onDismiss != null),
-      // RTL
       secondaryBackground: _DismissBackground(
         withDeleteIcon: onDismiss != null,
         alignment: AlignmentDirectional.centerEnd,

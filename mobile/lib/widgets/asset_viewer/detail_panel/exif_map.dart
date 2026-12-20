@@ -10,9 +10,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 class ExifMap extends StatelessWidget {
   final ExifInfo exifInfo;
-  // TODO: Pass in a BaseAsset instead of the ID and thumbhash when removing old timeline
-  // This is currently structured this way because of the old timeline implementation
-  // reusing this component
   final String? markerId;
   final String? markerAssetThumbhash;
   final MapCreatedCallback? onMapCreated;

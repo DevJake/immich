@@ -1,12 +1,26 @@
 import { BadRequestException } from '@nestjs/common';
 import { Kysely } from 'kysely';
-import { AssetOrderBy, AssetVisibility, SharedLinkType } from 'src/enum.js';
+import { DateTime } from 'luxon';
+import { AssetFileType, AssetOrderBy, AssetType, AssetVisibility, SharedLinkType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MapRepository } from 'src/repositories/map.repository.js';
+import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
+import { ResourceRepository } from 'src/repositories/resource.repository.js';
+import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
+import { MapService } from 'src/services/map.service.js';
+import { MemoryService } from 'src/services/memory.service.js';
+import { SearchService } from 'src/services/search.service.js';
 import { TimelineService } from 'src/services/timeline.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -18,7 +32,7 @@ let defaultDatabase: Kysely<DB>;
 const setup = (db?: Kysely<DB>) => {
   return newMediumService(TimelineService, {
     database: db || defaultDatabase,
-    real: [AssetRepository, AccessRepository, PartnerRepository],
+    real: [AssetRepository, AccessRepository, PartnerRepository, UserRepository],
     mock: [LoggingRepository],
   });
 };
@@ -347,5 +361,121 @@ describe(TimelineService.name, () => {
 
     const response = sut.getTimeBuckets(auth, { albumId: album.id, hasCoordinates: true });
     await expect(response).resolves.toEqual([{ count: 2, timeBucket: '1970-01-01' }]);
+  });
+});
+
+const mediumService = <S extends Parameters<typeof newMediumService>[0]>(
+  Service: S,
+  real: Parameters<typeof newMediumService>[1]['real'],
+) =>
+  newMediumService(Service, {
+    database: defaultDatabase,
+    real: [AccessRepository, AssetRepository, PartnerRepository, ...real],
+    mock: [LoggingRepository],
+  });
+
+const newBucketAsset = async (ctx: ReturnType<typeof setup>['ctx'], dto: Parameters<typeof ctx.newAsset>[0]) => {
+  const { asset } = await ctx.newAsset({ localDateTime: new Date('2024-03-05'), ...dto });
+  await ctx.newExif({ assetId: asset.id, make: 'Canon', latitude: 51.5, longitude: -0.12 });
+  return asset;
+};
+
+describe('safety net', () => {
+  it('safety net: live photo video parts are not safety-net assets', async () => {
+    const { sut, ctx } = setup();
+    const { user } = await ctx.newUser({ isAdmin: true });
+    const auth = factory.auth({ user: { id: user.id, isAdmin: true } });
+    const motionPart = await newBucketAsset(ctx, {
+      ownerId: user.id,
+      type: AssetType.Video,
+      visibility: AssetVisibility.Hidden,
+    });
+    await newBucketAsset(ctx, { ownerId: user.id, livePhotoVideoId: motionPart.id });
+    const burstFrame = await newBucketAsset(ctx, { ownerId: user.id, visibility: AssetVisibility.Hidden });
+    await newBucketAsset(ctx, { ownerId: user.id, visibility: AssetVisibility.Hidden, deletedAt: new Date() });
+    await newBucketAsset(ctx, { ownerId: user.id, visibility: AssetVisibility.Locked });
+
+    await expect(sut.getTimeBuckets(auth, { safetyNet: true })).resolves.toEqual([
+      { count: 1, timeBucket: '2024-03-01' },
+    ]);
+    const bucket = JSON.parse(await sut.getTimeBucket(auth, { safetyNet: true, timeBucket: '2024-03-01' }));
+    expect(bucket.id).toEqual([burstFrame.id]);
+    expect(bucket.visibility).toEqual([AssetVisibility.Hidden]);
+  });
+
+  it('safety net: safety-net assets never appear in the timeline, albums, search, map or memories', async () => {
+    const now = DateTime.fromObject({ year: 2025, month: 3, day: 5 }, { zone: 'utc' }) as DateTime<true>;
+    const { sut, ctx } = setup();
+    const { user } = await ctx.newUser();
+    const auth = factory.auth({ user });
+    const localDateTime = now.minus({ years: 1 }).toJSDate();
+    const shown = await newBucketAsset(ctx, { ownerId: user.id, localDateTime });
+    const safetyNet = await newBucketAsset(ctx, {
+      ownerId: user.id,
+      localDateTime,
+      visibility: AssetVisibility.Hidden,
+    });
+    for (const asset of [shown, safetyNet]) {
+      await ctx.newJobStatus({ assetId: asset.id });
+      await ctx.get(AssetRepository).upsertFiles([
+        { assetId: asset.id, type: AssetFileType.Preview, path: `/preview/${asset.id}.jpg` },
+        { assetId: asset.id, type: AssetFileType.Thumbnail, path: `/thumbnail/${asset.id}.webp` },
+      ]);
+    }
+    const { album } = await ctx.newAlbum({ ownerId: user.id }, [shown.id, safetyNet.id]);
+
+    const timeline = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '2024-03-01' }));
+    expect(timeline.id).toEqual([shown.id]);
+
+    const albumTimeline = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '2024-03-01', albumId: album.id }));
+    expect(albumTimeline.id).toEqual([shown.id]);
+
+    const search = mediumService(SearchService, [DatabaseRepository, SearchRepository, PersonRepository]);
+    for (const visibility of [AssetVisibility.Timeline, AssetVisibility.Archive]) {
+      const found = await search.sut.searchMetadata(auth, { size: 250, visibility });
+      expect(found.assets.items.map(({ id }) => id)).not.toContain(safetyNet.id);
+    }
+    const timelineSearch = await search.sut.searchMetadata(auth, { size: 250, visibility: AssetVisibility.Timeline });
+    expect(timelineSearch.assets.items.map(({ id }) => id)).toEqual([shown.id]);
+
+    const map = newMediumService(MapService, {
+      database: defaultDatabase,
+      real: [AccessRepository, AlbumRepository, PartnerRepository],
+      mock: [LoggingRepository, MapRepository],
+    });
+    const realMapRepository = new MapRepository(
+      new ConfigRepository(),
+      new SystemMetadataRepository(defaultDatabase),
+      LoggingRepository.create(),
+      defaultDatabase,
+    );
+    map.ctx
+      .getMock(MapRepository)
+      .getMapMarkers.mockImplementation((...args) => realMapRepository.getMapMarkers(...args));
+    const markers = await map.sut.getMapMarkers(auth, {});
+    expect(markers.map(({ id }) => id)).toEqual([shown.id]);
+
+    const memory = newMediumService(MemoryService, {
+      database: defaultDatabase,
+      real: [
+        AccessRepository,
+        AssetRepository,
+        DatabaseRepository,
+        MemoryRepository,
+        PartnerRepository,
+        PersonRepository,
+        SystemMetadataRepository,
+        UserRepository,
+      ],
+      mock: [ResourceRepository, LoggingRepository],
+    });
+    vi.setSystemTime(now.toJSDate());
+    try {
+      await memory.sut.onMemoriesCreate();
+    } finally {
+      vi.useRealTimers();
+    }
+    const memories = await memory.ctx.get(MemoryRepository).search(user.id, {});
+    expect(memories.flatMap(({ assets }) => assets.map(({ id }) => id))).toEqual([shown.id]);
   });
 });

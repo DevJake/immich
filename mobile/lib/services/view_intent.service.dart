@@ -20,7 +20,6 @@ class ViewIntentService {
     try {
       return await _viewIntentHostApi.consumeViewIntent();
     } catch (_) {
-      // Ignore errors - view intent might not be present
       return null;
     }
   }
@@ -58,9 +57,7 @@ class ViewIntentService {
       if (await file.exists()) {
         await file.delete();
       }
-    } catch (_) {
-      // Best-effort cleanup only.
-    }
+    } catch (_) {}
   }
 
   Future<void> cleanupStaleTempFiles() async {
@@ -78,9 +75,7 @@ class ViewIntentService {
 
         await entity.delete();
       }
-    } catch (_) {
-      // Best-effort cleanup only.
-    }
+    } catch (_) {}
   }
 
   bool _isManagedTempFile(String path) {

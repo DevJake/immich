@@ -18,7 +18,6 @@ import 'test_utils/fake_immich_server.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  // These tests do real I/O without pumping a widget tree, so disable the fake async clock
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   late Drift drift;
@@ -71,7 +70,6 @@ void main() {
 
   Future<int> userCount() async => (await drift.select(drift.userEntity).get()).length;
 
-  // Starts a remote sync and resolves once its /sync/stream request is open.
   Future<(Future<bool>, SyncStream)> startSync() async {
     final sync = BackgroundSyncManager().syncRemote();
     final stream = await server.streamOpened.timeout(
@@ -115,8 +113,6 @@ void main() {
   testWidgets('tearing down a worker blocked mid-write leaves the DB usable', (tester) async {
     final (sync, stream) = await startSync();
 
-    // Hold an exclusive write transaction so the worker's write is blocked. The lock is taken only
-    // after the stream opens to avoid blocking the worker's own startup DB reads.
     final releaseTxn = Completer<void>();
     final txnHeld = Completer<void>();
     final txn = drift.transaction(() async {
@@ -139,8 +135,6 @@ void main() {
     sendUser(stream, 'u1', 'Alice');
     await stream.close();
 
-    // dispose() can only finish once the worker unwinds, which is blocked on the
-    // lock — so start it, release the lock, then await completion.
     final disposed = workerManagerPatch.dispose();
     releaseTxn.complete();
     await txn;

@@ -28,8 +28,6 @@ class ConnectivityApiImpl(context: Context) : ConnectivityApi {
         add(NetworkCapability.VPN)
         if (!hasWifi && !hasCellular) {
           if (wifiManager.isWifiEnabled) add(NetworkCapability.WIFI)
-          // If VPN is active, but neither WIFI nor CELLULAR is reported as active,
-          // assume CELLULAR if WIFI is not enabled
           else add(NetworkCapability.CELLULAR)
         }
       }

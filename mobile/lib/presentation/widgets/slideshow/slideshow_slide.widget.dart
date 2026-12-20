@@ -13,7 +13,6 @@ import 'package:immich_mobile/widgets/photo_view/photo_view.dart';
 
 void _noop() {}
 
-/// A single slideshow slide
 class SlideshowSlide extends StatelessWidget {
   static const double _kenBurnsZoomMultiplier = 0.1;
 
@@ -40,7 +39,6 @@ class SlideshowSlide extends StatelessWidget {
     required this.onCompleted,
   }) : frozen = false;
 
-  /// A static slide frozen at a given zoom level for use transitions
   SlideshowSlide.frozen({super.key, required this.asset, required this.index, required this.look, required double zoom})
     : zoom = AlwaysStoppedAnimation(zoom),
       isCurrent = false,
@@ -149,7 +147,6 @@ class _SlideshowVideo extends ConsumerWidget {
       child: NativeVideoViewer(
         asset: asset,
         isCurrent: isCurrent,
-        // Disable video looping
         loopOverride: false,
         image: ProgressiveImage(
           provider: imageProvider,

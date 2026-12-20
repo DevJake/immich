@@ -42,7 +42,6 @@ void main() {
     ],
   );
 
-  // TODO: Replace with button tap once long press support in ui is merged
   Future<void> invokeSecondaryAction() async {
     final resolved = const ShareAction(source: .timeline).create(actionContext, actionRef);
     await resolved!.onSecondaryAction!();

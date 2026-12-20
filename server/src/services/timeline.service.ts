@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthDto, isMetadataHidden } from 'src/dtos/auth.dto.js';
 import { TimeBucketAssetDto, TimeBucketDto, TimeBucketsResponseDto } from 'src/dtos/time-bucket.dto.js';
 import { AssetVisibility, Permission } from 'src/enum.js';
@@ -6,6 +6,7 @@ import { TimeBucketOptions } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { isAdminStartedViewAs, lockedDeviceImportsOption } from 'src/utils/device-import.js';
 
 @Injectable()
 export class TimelineService extends BaseService {
@@ -41,10 +42,43 @@ export class TimelineService extends BaseService {
       }
     }
 
-    return { ...options, userIds };
+    return {
+      ...options,
+      visibility: options.safetyNet ? AssetVisibility.Hidden : options.visibility,
+      userIds,
+      ...(await lockedDeviceImportsOption(auth, this.userRepository, options.visibility === AssetVisibility.Locked)),
+    };
+  }
+
+  private async requireSafetyNetAccess(auth: AuthDto, dto: TimeBucketDto) {
+    await this.requireHiddenAccess(auth);
+
+    const isOnlyTheViewedUser =
+      (!dto.userId || dto.userId === auth.user.id) && !dto.withPartners && !dto.albumId && !dto.personId && !dto.tagId;
+    if (!isOnlyTheViewedUser) {
+      throw new ForbiddenException("The safety net only shows the viewed account's own assets");
+    }
+  }
+
+  private async requireHiddenAccess(auth: AuthDto) {
+    if (auth.sharedLink || !(await this.isAdminOrAdminViewingAs(auth))) {
+      throw new ForbiddenException('Only an admin, or an admin viewing as a user, can see hidden assets');
+    }
+  }
+
+  private async isAdminOrAdminViewingAs(auth: AuthDto) {
+    if (!auth.session?.viewAsBy) {
+      return auth.user.isAdmin;
+    }
+
+    return isAdminStartedViewAs(auth, this.userRepository);
   }
 
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
+    if (dto.safetyNet) {
+      await this.requireSafetyNetAccess(auth, dto);
+    }
+
     if (dto.visibility === AssetVisibility.Locked) {
       requireElevatedPermission(auth);
     }
@@ -67,6 +101,10 @@ export class TimelineService extends BaseService {
           'Only non-archived, non-trashed, non-favorited, non-locked assets can be requested for other users',
         );
       }
+    }
+
+    if (!dto.safetyNet && dto.visibility === AssetVisibility.Hidden) {
+      await this.requireHiddenAccess(auth);
     }
 
     if (dto.tagId) {

@@ -42,7 +42,6 @@ class DeepLinkService {
   );
 
   Future<PageRouteInfo?> handleScheme(PlatformDeepLink link, WidgetRef ref) async {
-    // get everything after the scheme, since Uri cannot parse path
     final intent = link.uri.host;
     final queryParams = link.uri.queryParameters;
 
@@ -66,8 +65,6 @@ class DeepLinkService {
 
     if (assetRegex.hasMatch(path)) {
       final assetId = assetRegex.firstMatch(path)?.group(1) ?? '';
-      // /albums/<albumId>/photos/<assetId> links carry the album context,
-      // which drives the like/comment UI in the viewer
       final albumId = albumRegex.firstMatch(path)?.group(1);
       return _buildAssetDeepLink(assetId, ref, albumId: albumId);
     }

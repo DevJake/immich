@@ -38,7 +38,6 @@ final _stateProvider = Provider.family.autoDispose<_State?, ActionSource>((ref, 
   }
 
   final trashEnabled = ref.watch(serverInfoProvider.select((state) => state.serverFeatures.trash));
-  // Assets already in the trash or in the locked folder are deleted outright, irrespective of the server setting.
   final trash =
       ownedRemote.isEmpty || (trashEnabled && !ownedRemote.every((asset) => asset.isTrashed || asset.isLocked));
   final remoteIds = ownedRemote.map((asset) => asset.id).toList(growable: false);
@@ -77,7 +76,6 @@ class DeleteAction extends AssetActionBuilder {
 
     try {
       final String? message;
-      // Only trashing is reversible; a permanent delete and a device cleanup are not.
       ToastOption? undo;
       if (remoteIds.isEmpty) {
         message = await _removeLocalAssets(context, ref, localIds, isLocalOnly: isLocalOnly);
@@ -153,7 +151,6 @@ class DeleteAction extends AssetActionBuilder {
     }
 
     final message = context.t.delete_permanently_action_prompt(count: remoteIds.length);
-    // Server first, so a failed request will not remove the local copy
     await assetService.delete(remoteIds);
     if (localIds.isNotEmpty && context.mounted) {
       await _cleanupLocalAssets(context, ref, localIds, requestCustomPrompt: false);
@@ -209,7 +206,6 @@ class CleanupLocalAction extends AssetActionBuilder {
   }
 }
 
-/// Removes the device copies of [assetIds], returning how many were deleted.
 Future<int> _cleanupLocalAssets(
   BuildContext context,
   WidgetRef ref,
@@ -229,12 +225,6 @@ Future<int> _cleanupLocalAssets(
   return cleanupService.deleteLocalAssets(assetIds);
 }
 
-/// iOS always shows a prompt and adds to on device trash
-/// Android varies by API version:
-///   < 30: Does not prompt by default. Immediately deletes. We provide a prompt to notify the user
-///   30: Prompts by default. Immediately deletes
-///   > 30: When `MANAGE_MEDIA` is present, does not prompt by default. When `MANAGE_MEDIA` is not present, does prompt
-///         by default. Either way adds to trash. We provide a prompt to notify the user in the `MANAGE_MEDIA` case
 Future<bool> _allowsDeletion(
   BuildContext context,
   WidgetRef ref, {

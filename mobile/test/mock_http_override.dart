@@ -3,8 +3,6 @@ import 'dart:typed_data';
 
 import 'package:mocktail/mocktail.dart';
 
-/// Mocks the http client to always return a transparent image for all the requests. Only useful in widget
-/// tests to return network images
 class MockHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
@@ -13,14 +11,11 @@ class MockHttpOverrides extends HttpOverrides {
     final response = _MockHttpClientResponse();
     final headers = _MockHttpHeaders();
 
-    // Client mocks
     when(() => client.autoUncompress).thenReturn(true);
 
-    // Request mocks
     when(() => request.headers).thenAnswer((_) => headers);
     when(() => request.close()).thenAnswer((_) => Future<HttpClientResponse>.value(response));
 
-    // Response mocks
     when(() => response.statusCode).thenReturn(HttpStatus.ok);
     when(() => response.compressionState).thenReturn(HttpClientResponseCompressionState.decompressed);
     when(() => response.contentLength).thenAnswer((_) => _kTransparentImage.length);

@@ -23,9 +23,7 @@ class BackupInfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(
-          Radius.circular(20), // if you need this
-        ),
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
         side: BorderSide(color: context.colorScheme.outlineVariant, width: 1),
       ),
       elevation: 0,

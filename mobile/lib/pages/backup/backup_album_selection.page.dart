@@ -85,7 +85,6 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
     final isLoading = ref.watch(backupAlbumCountProvider).isLoading;
     final albums = ref.watch(backupAlbumProvider);
     final albumCount = albums.length;
-    // Filter albums based on search query
     final filteredAlbums = albums.where((album) {
       if (_searchQuery.isEmpty) {
         return true;
@@ -122,7 +121,6 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
           final backgroundSync = ref.read(backgroundSyncProvider);
           final nativeSync = ref.read(nativeSyncApiProvider);
           if (totalChanged) {
-            // Waits for hashing to be cancelled before starting a new one
             unawaited(nativeSync.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
             if (isBackupEnabled) {
               backupNotifier.stopForegroundBackup(reason: "backup albums updated");
@@ -198,7 +196,6 @@ class _BackupAlbumSelectionPageState extends ConsumerState<BackupAlbumSelectionP
                         ),
                       ),
 
-                      // Selected Album Chips
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16.0),
                         child: Wrap(

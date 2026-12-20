@@ -12,11 +12,6 @@ import 'package:immich_mobile/utils/debug_print.dart';
 import 'package:logging/logging.dart';
 import 'package:openapi/api.dart' show ApiException;
 
-/// Service responsible for handling application logging.
-///
-/// It listens to Dart's [Logger.root], buffers logs in memory (optionally),
-/// writes them to a persistent [LogRepository], and manages log levels via
-/// [SettingsRepository].
 class LogService {
   static final _schemeAndHost = RegExp(r'''https?://[^\s/?#'"<>(),]*''');
   static final _ipAddress = RegExp(
@@ -30,9 +25,6 @@ class LogService {
 
   final List<LogMessage> _msgBuffer = [];
 
-  /// Whether to buffer logs in memory before writing to the database.
-  /// This is useful when logging in quick succession, as it increases performance
-  /// and reduces NAND wear. However, it may cause the logs to be lost in case of a crash / in isolates.
   final bool _shouldBuffer;
 
   Timer? _flushTimer;
@@ -120,7 +112,6 @@ class LogService {
     if (accessToken != null) {
       redacted = redacted.replaceAll(accessToken, '[ACCESS TOKEN]');
     }
-    // as a header map prints it, so a short value like "1" can't match other text
     for (final header in _settingsRepository.appConfig.network.customHeaders.entries) {
       redacted = redacted.replaceAll(
         RegExp('${RegExp.escape(header.key)}:\\s+${RegExp.escape(header.value)}'),
@@ -137,7 +128,6 @@ class LogService {
       return redacted;
     }
 
-    // ok_http also prints the host and its ip on their own: "Failed to connect to host/203.0.113.9:443"
     final url = httpError.uri;
     final withoutHost = url == null || url.host.isEmpty
         ? redacted
@@ -150,7 +140,6 @@ class LogService {
       return '[OTHER URL]';
     }
 
-    // a server url that is also a switching entry gets the entry's label
     final network = _settingsRepository.appConfig.network;
     for (var i = 0; i < network.externalEndpointList.length; i++) {
       if (_isSameAddress(url, network.externalEndpointList[i])) {
@@ -189,8 +178,6 @@ class LogService {
     _flushTimer = null;
     await _logSubscription.cancel();
     await _flushBuffer();
-    // Allow a subsequent init() (e.g. when a worker isolate is reused) to
-    // create a fresh instance instead of returning this disposed one.
     if (identical(_instance, this)) {
       _instance = null;
     }
@@ -216,7 +203,6 @@ class LoggerUnInitializedException implements Exception {
   String toString() => 'Logger is not initialized. Call init()';
 }
 
-/// Log levels according to dart logging [Level]
 extension LevelDomainToInfraExtension on Level {
   LogLevel toLogLevel() => LogLevel.values.elementAtOrNull(Level.LEVELS.indexOf(this)) ?? LogLevel.info;
 }

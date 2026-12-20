@@ -44,8 +44,6 @@ void main() {
   });
 
   testWidgets('status bar icons are light while the asset viewer is open in light mode', (tester) async {
-    // Emulate arriving from a light-themed page whose AppBar set dark status
-    // bar icons (the state the viewer is opened from in light mode).
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark);
 
     await tester.pumpWidget(
@@ -76,14 +74,9 @@ void main() {
       ),
     );
 
-    // Let post-frame callbacks and the initial frames run without waiting for
-    // infinite animations (loading spinners) to settle.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    // Asset thumbnails cannot load in the test environment (no platform
-    // channels / real HTTP). Those image errors are irrelevant to the system
-    // chrome behaviour under test, so drain them.
     tester.takeException();
 
     expect(

@@ -307,7 +307,6 @@ void main() {
 
     group('owner vs non-owner scenarios', () {
       testWidgets('owner sees all management options', (tester) async {
-        // Simulating owner scenario - all callbacks provided
         await tester.pumpConsumerWidget(
           RemoteAlbumOption(
             onEditAlbum: () {},
@@ -323,19 +322,16 @@ void main() {
         await tester.tap(find.byIcon(Icons.more_vert_rounded));
         await tester.pumpAndSettle();
 
-        // Owner should see all management options
         expect(find.byIcon(Icons.edit), findsOneWidget);
         expect(find.byIcon(Icons.add_a_photo), findsOneWidget);
         expect(find.byIcon(Icons.group_add), findsOneWidget);
         expect(find.byIcon(Icons.swap_vert_rounded), findsOneWidget);
         expect(find.byIcon(Icons.link), findsOneWidget);
         expect(find.byIcon(Icons.delete), findsOneWidget);
-        // Owner should NOT see leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsNothing);
       });
 
       testWidgets('non-owner with editor role sees limited options', (tester) async {
-        // Simulating non-owner with editor role - can add photos, show options, leave
         await tester.pumpConsumerWidget(
           RemoteAlbumOption(onAddPhotos: () {}, onShowOptions: () {}, onLeaveAlbum: () {}),
         );
@@ -343,13 +339,9 @@ void main() {
         await tester.tap(find.byIcon(Icons.more_vert_rounded));
         await tester.pumpAndSettle();
 
-        // Editor can add photos
         expect(find.byIcon(Icons.add_a_photo), findsOneWidget);
-        // Can see options
         expect(find.byIcon(Icons.settings), findsOneWidget);
-        // Can leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
-        // Cannot see owner-only options
         expect(find.byIcon(Icons.edit), findsNothing);
         expect(find.byIcon(Icons.group_add), findsNothing);
         expect(find.byIcon(Icons.swap_vert_rounded), findsNothing);
@@ -358,17 +350,13 @@ void main() {
       });
 
       testWidgets('non-owner viewer sees minimal options', (tester) async {
-        // Simulating viewer - can only show options and leave
         await tester.pumpConsumerWidget(RemoteAlbumOption(onShowOptions: () {}, onLeaveAlbum: () {}));
 
         await tester.tap(find.byIcon(Icons.more_vert_rounded));
         await tester.pumpAndSettle();
 
-        // Can see options
         expect(find.byIcon(Icons.settings), findsOneWidget);
-        // Can leave album
         expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
-        // Cannot see any other options
         expect(find.byIcon(Icons.edit), findsNothing);
         expect(find.byIcon(Icons.add_a_photo), findsNothing);
         expect(find.byIcon(Icons.group_add), findsNothing);

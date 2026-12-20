@@ -81,6 +81,8 @@ class RepositoryMocks {
 
   void _stubLocalAlbumRepository() {
     when(localAlbum.getBackupAlbums).thenAnswer((_) async => []);
+    when(localAlbum.getHiddenAssetsToHash).thenAnswer((_) async => []);
+    when(localAlbum.getPrivateAssetsToHash).thenAnswer((_) async => []);
     when(localAlbum.getAssetsToHash).thenAnswer((_) async => []);
   }
 
@@ -255,6 +257,12 @@ extension type const LocalAlbumRepositoryStub(MockLocalAlbumRepository repo) imp
 
   Future<List<LocalAsset>> Function() get getAssetsToHash =>
       () => repo.getAssetsToHash(any());
+
+  Future<List<LocalAsset>> Function() get getHiddenAssetsToHash =>
+      () => repo.getHiddenAssetsToHash();
+
+  Future<List<LocalAsset>> Function() get getPrivateAssetsToHash =>
+      () => repo.getPrivateAssetsToHash();
 }
 
 extension type const LocalAssetRepositoryStub(MockLocalAssetRepository repo) implements Stub<MockLocalAssetRepository> {

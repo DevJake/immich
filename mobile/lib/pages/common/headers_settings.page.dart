@@ -29,7 +29,6 @@ class HeaderSettingsPage extends HookConsumerWidget {
         headers.value.add(header);
       });
 
-      // add first one to help the user
       if (headers.value.isEmpty) {
         final header = SettingsHeader();
         header.key = '';

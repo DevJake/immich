@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_privacy.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/utils/cloud_id_resolver.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -75,11 +76,10 @@ class LocalSyncService {
         updates: newAssets,
         deletes: delta.deletes,
         assetAlbums: delta.assetAlbums,
+        privacy: delta.updates.toPrivacy(),
       );
 
       final dbAlbums = await _localAlbumRepository.getAll();
-      // On Android, we need to sync all albums since it is not possible to
-      // detect album deletions from the native side
       if (CurrentPlatform.isAndroid) {
         for (final album in dbAlbums) {
           if (_isCancelled) {
@@ -92,8 +92,6 @@ class LocalSyncService {
       }
 
       if (CurrentPlatform.isIOS) {
-        // On iOS, we need to full sync albums that are marked as cloud as the delta sync
-        // does not include changes for cloud albums.
         final cloudAlbums = deviceAlbums.where((a) => a.isCloud).toLocalAlbums();
         for (final album in cloudAlbums) {
           if (_isCancelled) {
@@ -162,11 +160,16 @@ class LocalSyncService {
     try {
       _log.fine("Adding device album ${album.name}");
 
-      final assets = album.assetCount > 0
-          ? await _nativeSyncApi.getAssetsForAlbum(album.id).then((a) => a.toLocalAssets())
-          : <LocalAsset>[];
+      final platformAssets = album.assetCount > 0
+          ? await _nativeSyncApi.getAssetsForAlbum(album.id)
+          : <PlatformAsset>[];
+      final assets = platformAssets.toLocalAssets();
 
-      await _localAlbumRepository.upsert(album, toUpsert: assets);
+      await _localAlbumRepository.upsert(
+        album.copyWith(backupSelection: BackupSelection.selected),
+        toUpsert: assets,
+        privacy: platformAssets.toPrivacy(),
+      );
       await _resolveCloudIds(assets);
       _log.fine("Successfully added device album ${album.name}");
     } catch (e, s) {
@@ -177,14 +180,12 @@ class LocalSyncService {
   Future<void> removeAlbum(LocalAlbum a) async {
     _log.fine("Removing device album ${a.name}");
     try {
-      // Asset deletion is handled in the repository
       await _localAlbumRepository.deleteAlbum(a.id);
     } catch (e, s) {
       _log.warning("Error while removing device album", e, s);
     }
   }
 
-  // The deviceAlbum is ignored since we are going to refresh it anyways
   FutureOr<bool> updateAlbum(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     if (_isCancelled) {
       return false;
@@ -194,18 +195,21 @@ class LocalSyncService {
 
       if (_albumsEqual(deviceAlbum, dbAlbum)) {
         _log.fine("Device album ${dbAlbum.name} has not changed. Skipping sync.");
+        if (dbAlbum.backupSelection != BackupSelection.selected || dbAlbum.kind != deviceAlbum.kind) {
+          await _localAlbumRepository.upsert(
+            dbAlbum.copyWith(backupSelection: BackupSelection.selected, kind: deviceAlbum.kind),
+          );
+        }
         return false;
       }
 
       _log.fine("Device album ${dbAlbum.name} has changed. Syncing...");
 
-      // Faster path - only new assets added
       if (await checkAddition(dbAlbum, deviceAlbum)) {
         _log.fine("Fast synced device album ${dbAlbum.name}");
         return true;
       }
 
-      // Slower path - full sync
       return await fullDiff(dbAlbum, deviceAlbum);
     } catch (e, s) {
       _log.warning("Error while diff device album", e, s);
@@ -214,12 +218,9 @@ class LocalSyncService {
   }
 
   @visibleForTesting
-  // The [deviceAlbum] is expected to be refreshed before calling this method
-  // with modified time and asset count
   Future<bool> checkAddition(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     try {
       _log.fine("Fast syncing device album ${dbAlbum.name}");
-      // Assets has been modified
       if (deviceAlbum.assetCount <= dbAlbum.assetCount) {
         _log.fine("Local album has modifications. Proceeding to full sync");
         return false;
@@ -228,25 +229,23 @@ class LocalSyncService {
       final updatedTime = (dbAlbum.updatedAt.millisecondsSinceEpoch ~/ 1000) + 1;
       final newAssetsCount = await _nativeSyncApi.getAssetsCountSince(deviceAlbum.id, updatedTime);
 
-      // Early return if no new assets were found
       if (newAssetsCount == 0) {
         _log.fine("No new assets found despite album having changes. Proceeding to full sync for ${dbAlbum.name}");
         return false;
       }
 
-      // Check whether there is only addition or if there has been deletions
       if (deviceAlbum.assetCount != dbAlbum.assetCount + newAssetsCount) {
         _log.fine("Local album has modifications. Proceeding to full sync");
         return false;
       }
 
-      final newAssets = await _nativeSyncApi
-          .getAssetsForAlbum(deviceAlbum.id, updatedTimeCond: updatedTime)
-          .then((a) => a.toLocalAssets());
+      final newPlatformAssets = await _nativeSyncApi.getAssetsForAlbum(deviceAlbum.id, updatedTimeCond: updatedTime);
+      final newAssets = newPlatformAssets.toLocalAssets();
 
       await _localAlbumRepository.upsert(
-        deviceAlbum.copyWith(backupSelection: dbAlbum.backupSelection),
+        deviceAlbum.copyWith(backupSelection: BackupSelection.selected),
         toUpsert: newAssets,
+        privacy: newPlatformAssets.toPrivacy(),
       );
 
       await _resolveCloudIds(newAssets);
@@ -258,29 +257,29 @@ class LocalSyncService {
   }
 
   @visibleForTesting
-  // The [deviceAlbum] is expected to be refreshed before calling this method
-  // with modified time and asset count
   Future<bool> fullDiff(LocalAlbum dbAlbum, LocalAlbum deviceAlbum) async {
     try {
-      final assetsInDevice = deviceAlbum.assetCount > 0
-          ? await _nativeSyncApi.getAssetsForAlbum(deviceAlbum.id).then((a) => a.toLocalAssets())
-          : <LocalAsset>[];
+      final platformAssetsInDevice = deviceAlbum.assetCount > 0
+          ? await _nativeSyncApi.getAssetsForAlbum(deviceAlbum.id)
+          : <PlatformAsset>[];
+      final assetsInDevice = platformAssetsInDevice.toLocalAssets();
+      final privacyInDevice = platformAssetsInDevice.toPrivacy();
       final assetsInDb = dbAlbum.assetCount > 0 ? await _localAlbumRepository.getAssets(dbAlbum.id) : <LocalAsset>[];
 
       if (deviceAlbum.assetCount == 0) {
         _log.fine("Device album ${deviceAlbum.name} is empty. Removing assets from DB.");
         await _localAlbumRepository.upsert(
-          deviceAlbum.copyWith(backupSelection: dbAlbum.backupSelection),
+          deviceAlbum.copyWith(backupSelection: BackupSelection.selected),
           toDelete: assetsInDb.map((a) => a.id),
         );
         return true;
       }
 
-      final updatedDeviceAlbum = deviceAlbum.copyWith(backupSelection: dbAlbum.backupSelection);
+      final updatedDeviceAlbum = deviceAlbum.copyWith(backupSelection: BackupSelection.selected);
 
       if (dbAlbum.assetCount == 0) {
         _log.fine("Device album ${deviceAlbum.name} is empty. Adding assets to DB.");
-        await _localAlbumRepository.upsert(updatedDeviceAlbum, toUpsert: assetsInDevice);
+        await _localAlbumRepository.upsert(updatedDeviceAlbum, toUpsert: assetsInDevice, privacy: privacyInDevice);
         await _resolveCloudIds(assetsInDevice);
         return true;
       }
@@ -296,8 +295,6 @@ class LocalSyncService {
         assetsInDevice,
         compare: (a, b) => a.id.compareTo(b.id),
         both: (dbAsset, deviceAsset) {
-          // Custom comparison to check if the asset has been modified without
-          // comparing the checksum
           if (!_assetsEqual(dbAsset, deviceAsset)) {
             assetsToUpsert.add(deviceAsset);
             return true;
@@ -314,11 +311,16 @@ class LocalSyncService {
 
       if (assetsToUpsert.isEmpty && assetsToDelete.isEmpty) {
         _log.fine("No asset changes detected in album ${deviceAlbum.name}. Updating metadata.");
-        await _localAlbumRepository.upsert(updatedDeviceAlbum);
+        await _localAlbumRepository.upsert(updatedDeviceAlbum, privacy: privacyInDevice);
         return true;
       }
 
-      await _localAlbumRepository.upsert(updatedDeviceAlbum, toUpsert: assetsToUpsert, toDelete: assetsToDelete);
+      await _localAlbumRepository.upsert(
+        updatedDeviceAlbum,
+        toUpsert: assetsToUpsert,
+        toDelete: assetsToDelete,
+        privacy: privacyInDevice,
+      );
       await _resolveCloudIds(assetsToUpsert);
 
       return true;
@@ -406,15 +408,31 @@ extension on Iterable<PlatformAlbum> {
         name: e.name,
         updatedAt: tryFromSecondsSinceEpoch(e.updatedAt, isUtc: true) ?? DateTime.timestamp(),
         assetCount: e.assetCount,
+        backupSelection: BackupSelection.selected,
         isIosSharedAlbum: e.isCloud,
+        kind: e.localAlbumKind,
       ),
     ).toList();
   }
 }
 
+extension on PlatformAlbum {
+  LocalAlbumKind get localAlbumKind => switch (kind) {
+    PlatformAlbumKind.user => LocalAlbumKind.user,
+    PlatformAlbumKind.smart => LocalAlbumKind.smart,
+    PlatformAlbumKind.cloudShared => LocalAlbumKind.cloudShared,
+    PlatformAlbumKind.hidden => LocalAlbumKind.hidden,
+    null => isCloud ? LocalAlbumKind.cloudShared : LocalAlbumKind.user,
+  };
+}
+
 extension on Iterable<PlatformAsset> {
   List<LocalAsset> toLocalAssets() {
     return map((e) => e.toLocalAsset()).toList();
+  }
+
+  Map<String, DeviceAssetPrivacy> toPrivacy() {
+    return {for (final e in this) e.id: (isHidden: e.isHidden ?? false, isSafetyNet: e.isSafetyNet ?? false)};
   }
 
   Iterable<TrashedAsset> toTrashedAssets(String albumId) {

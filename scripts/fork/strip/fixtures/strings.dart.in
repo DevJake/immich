@@ -1,0 +1,40 @@
+// ignore_for_file: avoid_print
+// @dart=3.6
+// Leading prose comment.
+
+import 'package:flutter/material.dart';
+
+/// Documentation for [Thing].
+/// More documentation.
+class Thing {
+  final url = 'https://immich.app/docs'; // trailing
+  final slashes = "a // b /* c */ d";
+  final raw = r'C:\// not a comment';
+  final multi = '''
+// inside a multi-line string
+/* also inside */
+''';
+  final interp = 'value ${1 /* inside interpolation */ + 2} // still string';
+
+  /* block before */ int get value => 1;
+
+  int sum(int a, /* inline */ int b) => a + b;
+
+  /* nested /* block */ comment */
+  // ignore: unused_element
+  void _unused() {}
+
+  void run() {
+    // coverage:ignore-start
+    print(url);
+    // coverage:ignore-end
+    // dart format off
+    final x = 1 /* mid */ + 2;
+    print(x);
+  }
+}
+
+/**
+ * Old style block doc.
+ */
+int answer() => 42;

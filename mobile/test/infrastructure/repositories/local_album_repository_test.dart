@@ -35,10 +35,10 @@ void main() {
         sortBy: {SortLocalAlbumsBy.backupSelection, SortLocalAlbumsBy.isIosSharedAlbum},
       );
       expect(albums.length, 4);
-      expect(albums[0].id, '4'); // selected
-      expect(albums[1].id, '3'); // selected & isIosSharedAlbum
-      expect(albums[2].id, '1'); // none
-      expect(albums[3].id, '2'); // excluded
+      expect(albums[0].id, '4');
+      expect(albums[1].id, '3');
+      expect(albums[2].id, '1');
+      expect(albums[3].id, '2');
     });
   });
 
@@ -57,9 +57,6 @@ void main() {
   });
 
   group('processDelta', () {
-    // Regression for #22844: an asset moved (not copied) into a backup album on
-    // Android was dropped. The delta reports only the asset's new album, and the
-    // stale link to its old album made the per-album delete sweep wipe the asset.
     test('keeps an asset moved to another album that still holds other assets', () async {
       final localAlbumRepo = mediumFactory.getRepository<LocalAlbumRepository>();
 
@@ -75,7 +72,6 @@ void main() {
         toUpsert: [anchor],
       );
 
-      // Delta reports the moved asset now living only in the destination album.
       await localAlbumRepo.processDelta(
         updates: [moved],
         deletes: [],
@@ -84,17 +80,15 @@ void main() {
         },
       );
 
-      // Per-album delete sweep, as sync() runs on Android. src now physically
-      // holds only `other`; dst holds `anchor` and the moved asset.
       await localAlbumRepo.syncDeletes('src', ['other']);
       await localAlbumRepo.syncDeletes('dst', ['anchor', 'moved']);
 
       final dstIds = (await localAlbumRepo.getAssets('dst')).map((a) => a.id).toSet();
       final srcIds = await localAlbumRepo.getAssetIds('src');
 
-      expect(dstIds, contains('moved')); // survived and linked to the backed-up album
-      expect(srcIds, isNot(contains('moved'))); // stale source link cleared
-      expect(srcIds, contains('other')); // untouched asset stays put
+      expect(dstIds, contains('moved'));
+      expect(srcIds, isNot(contains('moved')));
+      expect(srcIds, contains('other'));
     });
 
     test('replaces album membership with exactly what the delta reports', () async {

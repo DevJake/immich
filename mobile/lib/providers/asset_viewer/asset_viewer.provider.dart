@@ -20,7 +20,6 @@ abstract class AssetViewerState with _$AssetViewerState {
     @Default(false) bool showingOcr,
     BaseAsset? currentAsset,
 
-    /// Physical thumbnail size retained while paging through the viewer.
     Size? thumbnailSize,
     @Default(0) int stackIndex,
   }) = _AssetViewerState;
@@ -45,7 +44,6 @@ class AssetViewerStateNotifier extends Notifier<AssetViewerState> {
     if (asset == state.currentAsset) {
       return;
     }
-    // Swiping to a neighbor passes no size; keep the tapped tile's so neighbors reuse it.
     state = state.copyWith(
       currentAsset: asset,
       thumbnailSize: thumbnailSize ?? state.thumbnailSize,

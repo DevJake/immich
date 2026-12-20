@@ -3,12 +3,10 @@ import 'package:immich_mobile/presentation/widgets/images/local_image_provider.d
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumb_hash_provider.dart';
 
-/// [ImageCache] that uses two caches for small and large images
-/// so that a single large image does not evict all small images
 final class CustomImageCache implements ImageCache {
   final _thumbhash = ImageCache()..maximumSize = 0;
   final _small = ImageCache();
-  final _large = ImageCache()..maximumSize = 5; // Maximum 5 images
+  final _large = ImageCache()..maximumSize = 5;
   final _preview = ImageCache()..maximumSize = 5;
 
   @override
@@ -37,7 +35,6 @@ final class CustomImageCache implements ImageCache {
     _preview.clearLiveImages();
   }
 
-  /// Gets the cache for the given key
   ImageCache _cacheForKey(Object key) {
     return switch (key) {
       LocalFullImageProvider(previewOnly: true) || RemoteFullImageProvider(previewOnly: true) => _preview,
@@ -49,8 +46,6 @@ final class CustomImageCache implements ImageCache {
 
   @override
   bool containsKey(Object key) {
-    // [ImmichLocalImageProvider] and [ImmichRemoteImageProvider] are both
-    // large size images while the other thumbnail providers are small
     return _cacheForKey(key).containsKey(key);
   }
 

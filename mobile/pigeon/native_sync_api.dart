@@ -15,14 +15,14 @@ const String kUnsupportedOSError = 'UNSUPPORTED_OS';
 
 enum PlatformAssetPlaybackStyle { unknown, image, video, imageAnimated, livePhoto, videoLooping }
 
+enum PlatformAlbumKind { user, smart, cloudShared, hidden }
+
 class PlatformAsset {
   final String id;
   final String name;
 
-  // Follows AssetType enum from base_asset.model.dart
   final int type;
 
-  // Seconds since epoch
   final int? createdAt;
   final int? updatedAt;
   final int? width;
@@ -36,6 +36,9 @@ class PlatformAsset {
   final double? longitude;
 
   final PlatformAssetPlaybackStyle playbackStyle;
+
+  final bool? isHidden;
+  final bool? isSafetyNet;
 
   const PlatformAsset({
     required this.id,
@@ -52,6 +55,8 @@ class PlatformAsset {
     this.latitude,
     this.longitude,
     this.playbackStyle = PlatformAssetPlaybackStyle.unknown,
+    this.isHidden,
+    this.isSafetyNet,
   });
 }
 
@@ -59,10 +64,10 @@ class PlatformAlbum {
   final String id;
   final String name;
 
-  // Seconds since epoch
   final int? updatedAt;
   final bool isCloud;
   final int assetCount;
+  final PlatformAlbumKind? kind;
 
   const PlatformAlbum({
     required this.id,
@@ -70,6 +75,7 @@ class PlatformAlbum {
     this.updatedAt,
     this.isCloud = false,
     this.assetCount = 0,
+    this.kind,
   });
 }
 
@@ -78,7 +84,6 @@ class SyncDelta {
   final List<PlatformAsset> updates;
   final List<String> deletes;
 
-  // Asset -> Album mapping
   final Map<String, List<String>> assetAlbums;
 
   const SyncDelta({
@@ -97,15 +102,7 @@ class HashResult {
   const HashResult({required this.assetId, this.error, this.hash});
 }
 
-enum CloudIdErrorKind {
-  // PHPhotosErrorIdentifierNotFound
-  notFound,
-  // PHPhotosErrorMultipleIdentifiersFound
-  ambiguous,
-  // PhotoKit returned a partially synced identifier ("GUID:ID:" with no trailing hash)
-  incomplete,
-  unknown,
-}
+enum CloudIdErrorKind { notFound, ambiguous, incomplete, unknown }
 
 class CloudIdResult {
   final String assetId;
@@ -114,6 +111,13 @@ class CloudIdResult {
   final CloudIdErrorKind? errorKind;
 
   const CloudIdResult({required this.assetId, this.error, this.cloudId, this.errorKind});
+}
+
+class PlatformAssetFiles {
+  final String filePath;
+  final String? motionFilePath;
+
+  const PlatformAssetFiles({required this.filePath, this.motionFilePath});
 }
 
 @HostApi()
@@ -156,4 +160,7 @@ abstract class NativeSyncApi {
 
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   List<CloudIdResult> getCloudIdForAssetIds(List<String> assetIds);
+
+  @async
+  PlatformAssetFiles? getAssetFiles(String assetId, {bool allowNetworkAccess = true});
 }

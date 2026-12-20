@@ -12,9 +12,6 @@ import 'package:immich_mobile/repositories/album_api_repository.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:logging/logging.dart';
 
-/// Categorizes a heterogeneous asset selection into the candidates that can
-/// be added to an album immediately (already on the server) and the local-only
-/// candidates that must be uploaded first.
 class AlbumAssetCandidates {
   final List<String> remoteAssetIds;
   final List<LocalAsset> localAssetsToUpload;
@@ -31,8 +28,6 @@ class RemoteAlbumService {
 
   const RemoteAlbumService(this._repository, this._albumApiRepository, this._uploadService);
 
-  /// Categorizes a heterogeneous asset selection into already-on-server IDs
-  /// and local assets that still need to be uploaded.
   static AlbumAssetCandidates categorizeCandidates(Iterable<BaseAsset> assets) {
     final remoteIds = <String>[];
     final localToUpload = <LocalAsset>[];
@@ -68,7 +63,6 @@ class RemoteAlbumService {
     AlbumSortMode sortMode, {
     bool isReverse = false,
   }) async {
-    // list of albums sorted ascendingly according to the selected sort mode
     final List<RemoteAlbum> sorted = switch (sortMode) {
       AlbumSortMode.created => albums.sortedBy((album) => album.createdAt),
       AlbumSortMode.title => albums.sortedBy((album) => album.name),
@@ -93,7 +87,6 @@ class RemoteAlbumService {
     final lowerQuery = query.toLowerCase();
     List<RemoteAlbum> filtered = albums;
 
-    // Apply text search filter
     if (query.isNotEmpty) {
       filtered = filtered
           .where(
@@ -155,7 +148,6 @@ class RemoteAlbumService {
       order: order,
     );
 
-    // Update the local database
     await _repository.updateAlbum(updatedAlbum);
 
     return updatedAlbum;
@@ -185,10 +177,6 @@ class RemoteAlbumService {
     return (added: album.added.length, failed: album.failed.length);
   }
 
-  /// !TODO The name here is not clear as we have addAssets method above,
-  /// which is only add remote assets to album, for the next PR, we will allow
-  /// adding local assets from album from the timeline as well with this flow.
-  /// So saving that for the next refactor
   Future<int> addAssetsToAlbum({
     required String albumId,
     required UserDto uploader,
@@ -271,12 +259,6 @@ class RemoteAlbumService {
     }
   }
 
-  /// Links a freshly-uploaded asset to an album, ensuring the local DB
-  /// reflects the change without waiting for the next sync. We call the API
-  /// (server is the source of truth), then upsert a placeholder
-  /// `remote_asset_entity` row from the local source so the FK-protected
-  /// junction insert succeeds. Sync overwrites the placeholder later with
-  /// the authoritative server data.
   Future<int> linkUploadedAssetToAlbum(String albumId, String remoteId, UserDto uploader, LocalAsset source) async {
     final result = await _albumApiRepository.addAssets(albumId, [remoteId]);
     if (result.added.isEmpty) {

@@ -1,6 +1,5 @@
 import Darwin
 
-// Can be replaced with std Mutex when the deployment target is iOS 18+
 struct Mutex<Value: ~Copyable>: ~Copyable, @unchecked Sendable {
   struct _Buffer: ~Copyable {
     var lock: os_unfair_lock = .init()
@@ -35,7 +34,6 @@ struct Mutex<Value: ~Copyable>: ~Copyable, @unchecked Sendable {
   }
 }
 
-// Can be replaced with OSAllocatedUnfairLock when the deployment target is iOS 16+
 typealias UnfairLock = Mutex<Void>
 
 extension Mutex where Value == Void {

@@ -42,7 +42,6 @@ class SearchPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final serverFeatures = ref.watch(serverInfoProvider.select((v) => v.serverFeatures));
-    // Stays null until the user picks a type, so the default follows the server features once they are loaded
     final selectedTextSearchType = useState<TextSearchType?>(null);
     final textSearchType =
         selectedTextSearchType.value ?? (serverFeatures.smartSearch ? TextSearchType.context : TextSearchType.filename);
@@ -118,7 +117,6 @@ class SearchPage extends HookConsumerWidget {
       search(preFilter);
     }
 
-    // TODO: Use ref.listen with `fireImmediately` in the new riverpod version.
     final preFilter = ref.watch(searchPreFilterProvider);
     useEffect(() {
       if (preFilter == null) {
@@ -324,8 +322,6 @@ class SearchPage extends HookConsumerWidget {
         end: filter.value.date.takenBefore ?? lastDate,
       );
 
-      // datePicked() may increase the date, this will make the date picker fail an assertion
-      // Fixup the end date to be at most now.
       if (dateRange.end.isAfter(lastDate)) {
         dateRange = DateTimeRange(start: dateRange.start, end: lastDate);
       }
@@ -379,7 +375,6 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
-    // MEDIA PICKER
     void showMediaTypePicker() {
       var mediaType = filter.value.mediaType;
 
@@ -415,7 +410,6 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
-    // STAR RATING PICKER
     void showStarRatingPicker() {
       var rating = filter.value.rating;
 
@@ -449,7 +443,6 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
-    // DISPLAY OPTION
     void showDisplayOptionPicker() {
       var display = filter.value.display;
 

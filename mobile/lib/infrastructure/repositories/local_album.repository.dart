@@ -11,9 +11,14 @@ import 'package:immich_mobile/data/db/main/table/local/asset.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_privacy.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.drift.dart';
 import 'package:immich_mobile/utils/datetime_helpers.dart';
+
+extension LocalAssetShownInApp on $LocalAssetEntityTable {
+  Expression<bool> get isShownInApp => isHidden.equals(false) & isSafetyNet.equals(false);
+}
 
 enum SortLocalAlbumsBy { id, backupSelection, isIosSharedAlbum, name, assetCount, newestAsset }
 
@@ -27,8 +32,16 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
 
   Stream<List<LocalAlbum>> watchAll({Set<SortLocalAlbumsBy> sortBy = const {}}) => _selectAll(sortBy: sortBy).watch();
 
-  Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}}) {
-    final assetCount = _db.localAlbumAssetEntity.assetId.count();
+  Future<List<LocalAlbum>> getAllShownInApp({Set<SortLocalAlbumsBy> sortBy = const {}}) =>
+      _selectAll(sortBy: sortBy, onlyShownInApp: true).get();
+
+  Stream<List<LocalAlbum>> watchAllShownInApp({Set<SortLocalAlbumsBy> sortBy = const {}}) =>
+      _selectAll(sortBy: sortBy, onlyShownInApp: true).watch();
+
+  Selectable<LocalAlbum> _selectAll({Set<SortLocalAlbumsBy> sortBy = const {}, bool onlyShownInApp = false}) {
+    final assetCount = onlyShownInApp
+        ? _db.localAssetEntity.id.count(filter: _db.localAssetEntity.isShownInApp)
+        : _db.localAlbumAssetEntity.assetId.count();
 
     final query = _db.localAlbumEntity.select().join([
       leftOuterJoin(
@@ -36,10 +49,20 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
         useColumns: false,
       ),
+      if (onlyShownInApp)
+        leftOuterJoin(
+          _db.localAssetEntity,
+          _db.localAssetEntity.id.equalsExp(_db.localAlbumAssetEntity.assetId),
+          useColumns: false,
+        ),
     ]);
     query
       ..addColumns([assetCount])
       ..groupBy([_db.localAlbumEntity.id]);
+
+    if (onlyShownInApp) {
+      query.where(_db.localAlbumEntity.kind.equalsValue(LocalAlbumKind.hidden).not());
+    }
 
     if (sortBy.isNotEmpty) {
       final orderings = <OrderingTerm>[];
@@ -67,9 +90,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
   }
 
   Future<void> deleteAlbum(String albumId) => transaction(() async {
-    // Remove all assets that are only in this particular album
-    // We cannot remove all assets in the album because they might be in other albums in iOS
-    // That is not the case on Android since asset <-> album has one:one mapping
     final assetsToDelete = CurrentPlatform.isIOS ? await _getUniqueAssetsInAlbum(albumId) : await getAssetIds(albumId);
     await _deleteAssets(assetsToDelete);
 
@@ -116,6 +136,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     LocalAlbum localAlbum, {
     Iterable<LocalAsset> toUpsert = const [],
     Iterable<String> toDelete = const [],
+    Map<String, DeviceAssetPrivacy> privacy = const {},
   }) {
     final companion = LocalAlbumEntityCompanion.insert(
       id: localAlbum.id,
@@ -123,6 +144,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       updatedAt: Value(localAlbum.updatedAt),
       backupSelection: localAlbum.backupSelection,
       isIosSharedAlbum: Value(localAlbum.isIosSharedAlbum),
+      kind: Value(localAlbum.kind),
     );
 
     return _db.transaction(() async {
@@ -134,7 +156,26 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           mode: InsertMode.insertOrIgnore,
         );
       }
+      await _writePrivacy(privacy);
       await _removeAssets(localAlbum.id, toDelete);
+    });
+  }
+
+  Future<void> _writePrivacy(Map<String, DeviceAssetPrivacy> privacy) {
+    if (privacy.isEmpty) {
+      return Future.value();
+    }
+
+    return _db.batch((batch) {
+      for (final MapEntry(key: assetId, value: flags) in privacy.entries) {
+        batch.update(
+          _db.localAssetEntity,
+          LocalAssetEntityCompanion(isHidden: Value(flags.isHidden), isSafetyNet: Value(flags.isSafetyNet)),
+          where: (row) =>
+              row.id.equals(assetId) &
+              (row.isHidden.equals(flags.isHidden).not() | row.isSafetyNet.equals(flags.isSafetyNet).not()),
+        );
+      }
     });
   }
 
@@ -150,6 +191,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
             updatedAt: Value(album.updatedAt),
             backupSelection: album.backupSelection,
             isIosSharedAlbum: Value(album.isIosSharedAlbum),
+            kind: Value(album.kind),
             marker_: const Value(null),
           );
 
@@ -161,7 +203,9 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
                 id: companion.id,
                 name: companion.name,
                 updatedAt: companion.updatedAt,
+                backupSelection: companion.backupSelection,
                 isIosSharedAlbum: companion.isIosSharedAlbum,
+                kind: companion.kind,
                 marker_: companion.marker_,
               ),
             ),
@@ -170,9 +214,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       });
 
       if (CurrentPlatform.isAndroid) {
-        // On Android, an asset can only be in one album
-        // So, get the albums that are marked for deletion
-        // and delete all the assets that are in those albums
         final deleteSmt = _db.localAssetEntity.delete();
         deleteSmt.where((localAsset) {
           final subQuery = _db.localAlbumAssetEntity.selectOnly()
@@ -186,7 +227,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         await deleteSmt.go();
       }
 
-      // Only remove albums that are not explicitly selected or excluded from backups
       await _db.localAlbumEntity.deleteWhere(
         (f) => f.marker_.isNotNull() & f.backupSelection.equalsValue(BackupSelection.none),
       );
@@ -214,30 +254,23 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     required List<LocalAsset> updates,
     required List<String> deletes,
     required Map<String, List<String>> assetAlbums,
+    Map<String, DeviceAssetPrivacy> privacy = const {},
   }) {
     return _db.transaction(() async {
       await _deleteAssets(deletes);
 
       await _upsertAssets(updates);
-      // A changed asset may have a new file type, so let backup check it again
+      await _writePrivacy(privacy);
       for (final slice in updates.map((asset) => asset.id).slices(kDriftMaxChunk)) {
         await _db.managers.localAssetEntity
             .filter((row) => row.id.isIn(slice) & row.unsupported.equals(true))
             .update((o) => o(unsupported: const Value(false)));
       }
-      // Drop every existing album link for each changed asset before re-adding the
-      // ones the native side reports. A moved asset only reports its new album here,
-      // so leaving the old link around makes the per-album delete sweep wipe the
-      // asset entirely (it is still linked to a bucket it no longer lives in).
       await _db.batch((batch) async {
         for (final assetId in assetAlbums.keys) {
           batch.deleteWhere(_db.localAlbumAssetEntity, (f) => f.assetId.equals(assetId));
         }
       });
-      // The ugly casting below is required for now because the generated code
-      // casts the returned values from the platform during decoding them
-      // and iterating over them causes the type to be List<Object?> instead of
-      // List<String>
       await _db.batch((batch) async {
         assetAlbums.cast<String, List<Object?>>().forEach((assetId, albumIds) {
           batch.insertAll(
@@ -261,6 +294,41 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)]);
 
     return query.map((row) => row.readTable(_db.localAssetEntity).toDto()).get();
+  }
+
+  Future<List<LocalAsset>> getHiddenAssetsToHash() {
+    final query = _db.localAssetEntity.select()
+      ..where((row) => row.checksum.isNull() & row.isHidden.equals(true))
+      ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]);
+
+    return query.map((row) => row.toDto()).get();
+  }
+
+  Future<List<LocalAsset>> getPrivateAssetsToHash() {
+    final inSelectedAlbum = existsQuery(
+      _db.localAlbumAssetEntity.selectOnly()
+        ..addColumns([_db.localAlbumAssetEntity.assetId])
+        ..join([
+          innerJoin(
+            _db.localAlbumEntity,
+            _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id),
+            useColumns: false,
+          ),
+        ])
+        ..where(
+          _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id) &
+              _db.localAlbumEntity.backupSelection.equalsValue(BackupSelection.selected),
+        ),
+    );
+
+    final query = _db.localAssetEntity.select()
+      ..where(
+        (row) =>
+            row.checksum.isNull() & (row.isHidden.equals(true) | row.isSafetyNet.equals(true)) & inSelectedAlbum.not(),
+      )
+      ..orderBy([(row) => OrderingTerm.desc(row.createdAt)]);
+
+    return query.map((row) => row.toDto()).get();
   }
 
   Future<void> updateCloudMapping(Map<String, String> cloudMapping) {
@@ -290,7 +358,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       return Future.value();
     }
 
-    // Reset checksum if asset changed
     await _db.batch((batch) async {
       for (final asset in localAssets) {
         final companion = LocalAssetEntityCompanion.custom(
@@ -360,7 +427,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           _db.localAssetEntity,
           companion,
           onConflict: DoUpdate(
-            // SET reads the existing row, so this keeps the checksum being cleared
             (_) => RawValuesInsertable({
               ...companion.toColumns(true),
               'previous_checksum': coalesce([_db.localAssetEntity.previousChecksum, _db.localAssetEntity.checksum]),
@@ -388,7 +454,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     if (uniqueAssets.isEmpty) {
       assetsToUnLink = assetIds.toList();
     } else {
-      // Delete unique assets and unlink others
       final uniqueSet = uniqueAssets.toSet();
 
       for (final assetId in assetIds) {
@@ -416,8 +481,6 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     });
   }
 
-  /// Get all asset ids that are only in this album and not in other albums.
-  /// This is useful in cases where the album is a smart album or a user-created album, especially on iOS
   Future<List<String>> _getUniqueAssetsInAlbum(String albumId) {
     final assetId = _db.localAlbumAssetEntity.assetId;
     final query = _db.localAlbumAssetEntity.selectOnly()
@@ -447,7 +510,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         _db.localAlbumAssetEntity.select().join([
             innerJoin(_db.localAssetEntity, _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id)),
           ])
-          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId))
+          ..where(_db.localAlbumAssetEntity.albumId.equals(albumId) & _db.localAssetEntity.isShownInApp)
           ..orderBy([OrderingTerm.desc(_db.localAssetEntity.createdAt)])
           ..limit(1);
 

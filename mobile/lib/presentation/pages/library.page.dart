@@ -410,7 +410,6 @@ class _MemoriesCollectionCard extends ConsumerWidget {
 final sharedWithPartnerProvider = StreamProvider.autoDispose<Iterable<Partner>>((ref) {
   final currentUser = ref.watch(currentUserProvider);
   if (currentUser == null) {
-    // TODO: Refactor with a route guard to avoid this check in every provider
     return const .empty();
   }
 

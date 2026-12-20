@@ -1,16 +1,21 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
+import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
@@ -21,11 +26,9 @@ import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
 import 'package:logging/logging.dart';
-import 'package:openapi/api.dart';
 import 'package:path/path.dart' as p;
 import 'package:photo_manager/photo_manager.dart' show PMProgressHandler;
 
-/// Callbacks for upload progress and status updates
 class UploadCallbacks {
   final void Function(String id, String filename, int bytes, int totalBytes)? onProgress;
   final void Function(String localId, String remoteId)? onSuccess;
@@ -44,14 +47,12 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(connectivityApiProvider),
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
+    visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
+    deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
+    failureReports: ref.watch(uploadFailureReportServiceProvider),
   );
 });
 
-/// Service for handling foreground HTTP uploads
-///
-/// This service handles synchronous uploads using HTTP client with
-/// concurrent worker pools. Used for manual backups, auto backups
-/// (foreground mode), and share intent uploads.
 class ForegroundUploadService {
   ForegroundUploadService(
     this._uploadRepository,
@@ -59,8 +60,11 @@ class ForegroundUploadService {
     this._backupRepository,
     this._connectivityApi,
     this._assetMediaRepository,
-    this._assetService,
-  );
+    this._assetService, {
+    this._visibilityReconcile,
+    this._deviceAssetFiles,
+    this._failureReports,
+  });
 
   final UploadRepository _uploadRepository;
   final StorageRepository _storageRepository;
@@ -68,6 +72,9 @@ class ForegroundUploadService {
   final ConnectivityApi _connectivityApi;
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
+  final VisibilityReconcileService? _visibilityReconcile;
+  final DeviceAssetFileRepository? _deviceAssetFiles;
+  final UploadFailureReportService? _failureReports;
   final Logger _logger = Logger('ForegroundUploadService');
 
   bool shouldAbortUpload = false;
@@ -76,17 +83,19 @@ class ForegroundUploadService {
     return _backupRepository.getAllCounts(userId);
   }
 
-  Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) {
-    return _backupRepository.getCandidates(userId, onlyHashed: onlyHashed);
+  Future<List<LocalAsset>> getBackupCandidates(String userId, {bool onlyHashed = true}) async {
+    final candidates = await _backupRepository.getCandidates(userId, onlyHashed: onlyHashed);
+    return candidates.map((candidate) => candidate.asset).toList();
   }
 
-  /// Bulk upload of backup candidates from selected albums
   Future<void> uploadCandidates(
     String userId,
     Completer<void> cancelToken, {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
   }) async {
+    await _visibilityReconcile?.reconcileSafely(userId);
+
     final candidates = await _backupRepository.getCandidates(userId);
     if (candidates.isEmpty) {
       return;
@@ -96,32 +105,80 @@ class ForegroundUploadService {
     final hasWifi = networkCapabilities.isUnmetered;
     _logger.info('Network capabilities: $networkCapabilities, hasWifi/isUnmetered: $hasWifi');
 
+    final privateFailures = PrivateUploadFailures();
     if (useSequentialUpload) {
-      await _uploadSequentially(items: candidates, cancelToken: cancelToken, hasWifi: hasWifi, callbacks: callbacks);
-    } else {
-      await _executeWithWorkerPool<LocalAsset>(
+      await _uploadSequentially(
         items: candidates,
         cancelToken: cancelToken,
-        shouldSkip: (asset) {
-          final requireWifi = _shouldRequireWiFi(asset);
+        hasWifi: hasWifi,
+        callbacks: callbacks,
+        privateFailures: privateFailures,
+      );
+    } else {
+      await _executeWithWorkerPool<BackupCandidate>(
+        items: candidates,
+        cancelToken: cancelToken,
+        shouldSkip: (candidate) {
+          final requireWifi = _shouldRequireWiFi(candidate.asset);
           return requireWifi && !hasWifi;
         },
-        processItem: (asset) => uploadSingleAsset(asset, cancelToken, callbacks: callbacks),
+        processItem: (candidate) => uploadSingleAsset(
+          candidate.asset,
+          cancelToken,
+          callbacks: _recordingPrivateFailures(callbacks, candidate.uploadVisibility, cancelToken, privateFailures),
+          uploadVisibility: candidate.uploadVisibility,
+        ),
       );
     }
+    await _failureReports?.report(privateFailures);
   }
 
-  /// Sequential upload - used for background isolate where concurrent HTTP clients may cause issues
+  UploadCallbacks _recordingPrivateFailures(
+    UploadCallbacks callbacks,
+    UploadVisibility uploadVisibility,
+    Completer<void> cancelToken,
+    PrivateUploadFailures failures,
+  ) {
+    if (uploadVisibility == UploadVisibility.timeline) {
+      return callbacks;
+    }
+    final t = StaticTranslations.instance;
+    final assetNotFoundMessages = {
+      t.asset_not_found_on_device_android,
+      t.asset_not_found_on_device_ios,
+      t.asset_not_found_on_icloud,
+    };
+    return UploadCallbacks(
+      onProgress: callbacks.onProgress,
+      onICloudProgress: callbacks.onICloudProgress,
+      onSuccess: (localId, remoteId) {
+        failures.succeed(localId);
+        callbacks.onSuccess?.call(localId, remoteId);
+      },
+      onError: (localId, errorMessage) {
+        if (!cancelToken.isCompleted) {
+          final reason = UploadFailureReason.fromUploadError(
+            errorMessage,
+            assetNotFoundMessages: assetNotFoundMessages,
+          );
+          failures.add(localId, uploadVisibility, reason);
+        }
+        callbacks.onError?.call(localId, errorMessage);
+      },
+    );
+  }
+
   Future<void> _uploadSequentially({
-    required List<LocalAsset> items,
+    required List<BackupCandidate> items,
     required Completer<void> cancelToken,
     required bool hasWifi,
     required UploadCallbacks callbacks,
+    required PrivateUploadFailures privateFailures,
   }) async {
     await _storageRepository.clearCache();
     shouldAbortUpload = false;
 
-    for (final asset in items) {
+    for (final BackupCandidate(:asset, :uploadVisibility) in items) {
       if (shouldAbortUpload || cancelToken.isCompleted) {
         break;
       }
@@ -132,11 +189,15 @@ class ForegroundUploadService {
         continue;
       }
 
-      await uploadSingleAsset(asset, cancelToken, callbacks: callbacks);
+      await uploadSingleAsset(
+        asset,
+        cancelToken,
+        callbacks: _recordingPrivateFailures(callbacks, uploadVisibility, cancelToken, privateFailures),
+        uploadVisibility: uploadVisibility,
+      );
     }
   }
 
-  /// Manually upload picked local assets
   Future<void> uploadManual(
     List<LocalAsset> localAssets, {
     Completer<void>? cancelToken,
@@ -153,7 +214,6 @@ class ForegroundUploadService {
     );
   }
 
-  /// Upload files from shared intent
   Future<void> uploadShareIntent(
     List<File> files, {
     Completer<void>? cancelToken,
@@ -191,13 +251,6 @@ class ForegroundUploadService {
     shouldAbortUpload = true;
   }
 
-  /// Generic worker pool for concurrent uploads
-  ///
-  /// [items] - List of items to process
-  /// [cancelToken] - Token to cancel the operation
-  /// [processItem] - Function to process each item with an HTTP client
-  /// [shouldSkip] - Optional function to skip items (e.g., WiFi requirement check)
-  /// [concurrentWorkers] - Number of concurrent workers (default: 3)
   Future<void> _executeWithWorkerPool<T>({
     required List<T> items,
     required Completer<void>? cancelToken,
@@ -245,6 +298,7 @@ class ForegroundUploadService {
     LocalAsset asset,
     Completer<void>? cancelToken, {
     required UploadCallbacks callbacks,
+    UploadVisibility uploadVisibility = UploadVisibility.timeline,
   }) async {
     final t = StaticTranslations.instance;
     final assetNotFoundOnDevice = CurrentPlatform.isAndroid
@@ -260,18 +314,23 @@ class ForegroundUploadService {
         return;
       }
 
-      final entity = await _storageRepository.getAssetEntityForAsset(asset);
-      if (entity == null) {
+      final nativeFiles = CurrentPlatform.isIOS && uploadVisibility.needsNativeFiles;
+      final entity = nativeFiles ? null : await _storageRepository.getAssetEntityForAsset(asset);
+      final exportedFiles = entity == null && CurrentPlatform.isIOS
+          ? await _deviceAssetFiles?.getFiles(asset.id)
+          : null;
+      if (entity == null && exportedFiles == null) {
         callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
         return;
       }
+      final isLivePhoto = exportedFiles?.isLivePhoto ?? entity!.isLivePhoto;
 
-      final isAvailableLocally = await _storageRepository.isAssetAvailableLocally(asset.id);
-
-      if (!isAvailableLocally && CurrentPlatform.isIOS) {
+      if (exportedFiles != null) {
+        file = exportedFiles.file;
+        livePhotoFile = exportedFiles.motionFile;
+      } else if (CurrentPlatform.isIOS && !await _storageRepository.isAssetAvailableLocally(asset.id)) {
         _logger.info("Loading iCloud asset ${asset.id} - ${asset.name}");
 
-        // Create progress handler for iCloud download
         PMProgressHandler? progressHandler;
         StreamSubscription? progressSubscription;
 
@@ -282,7 +341,7 @@ class ForegroundUploadService {
 
         try {
           file = await _storageRepository.loadFileFromCloud(asset.id, progressHandler: progressHandler);
-          if (entity.isLivePhoto) {
+          if (isLivePhoto) {
             livePhotoFile = await _storageRepository.loadMotionFileFromCloud(
               asset.id,
               progressHandler: progressHandler,
@@ -292,7 +351,6 @@ class ForegroundUploadService {
           await progressSubscription.cancel();
         }
       } else {
-        // Get files locally
         file = await _storageRepository.getFileForAsset(asset.id);
         if (file == null) {
           _logger.warning("Failed to get file ${asset.id} - ${asset.name}");
@@ -300,8 +358,7 @@ class ForegroundUploadService {
           return;
         }
 
-        // For live photos, get the motion video file
-        if (entity.isLivePhoto) {
+        if (isLivePhoto) {
           livePhotoFile = await _storageRepository.getMotionFileForAsset(asset);
           if (livePhotoFile == null) {
             _logger.warning("Failed to obtain motion part of the livePhoto - ${asset.name}");
@@ -317,7 +374,6 @@ class ForegroundUploadService {
       }
 
       final fileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
-      // Some apps (e.g. DJI/Fusion) return names without an extension; fall back to the asset name for those.
       final extension = p.extension(file.path).isNotEmpty ? p.extension(file.path) : p.extension(asset.name);
       final originalFileName = p.setExtension(fileName, extension);
       if (await _backupRepository.markIfUnsupported(asset.id, extension)) {
@@ -331,19 +387,22 @@ class ForegroundUploadService {
         'fileModifiedAt': asset.updatedAt.toUtc().toIso8601String(),
         'isFavorite': asset.isFavorite.toString(),
         'duration': (asset.durationMs ?? 0).toString(),
+        ...uploadVisibility.uploadFields,
       };
 
-      // Upload live photo video first if available
       String? livePhotoVideoId;
-      if (entity.isLivePhoto && livePhotoFile != null) {
+      if (isLivePhoto && livePhotoFile != null) {
         final livePhotoTitle = p.setExtension(originalFileName, p.extension(livePhotoFile.path));
 
         final onProgress = callbacks.onProgress;
         final livePhotoResult = await _uploadRepository.uploadFile(
           file: livePhotoFile,
           originalFileName: livePhotoTitle,
-          // Visibility hidden on upload to prevent the server from running regular jobs on the live photo asset
-          fields: {...fields, 'visibility': AssetVisibility.hidden.toString()},
+          fields: {
+            ...fields,
+            'visibility': uploadVisibility.motionPartVisibility.name,
+            ...uploadMetadataField(uploadVisibility.uploadMetadata),
+          },
           cancelToken: cancelToken,
           onProgress: onProgress != null
               ? (bytes, totalBytes) => onProgress(asset.localId!, livePhotoTitle, bytes, totalBytes)
@@ -360,21 +419,22 @@ class ForegroundUploadService {
         fields['livePhotoVideoId'] = livePhotoVideoId;
       }
 
-      // Add cloudId metadata only to the still image, not the motion video, becasue when the sync id happens, the motion video can get associated with the wrong still image.
-      if (CurrentPlatform.isIOS && asset.cloudId != null) {
-        fields['metadata'] = jsonEncode([
-          RemoteAssetMetadataItem(
-            key: RemoteAssetMetadataKey.mobileApp,
-            value: RemoteAssetMobileAppMetadata(
-              cloudId: asset.cloudId,
-              createdAt: asset.createdAt.toIso8601String(),
-              adjustmentTime: asset.adjustmentTime?.toIso8601String(),
-              latitude: asset.latitude?.toString(),
-              longitude: asset.longitude?.toString(),
+      fields.addAll(
+        uploadMetadataField([
+          if (CurrentPlatform.isIOS && asset.cloudId != null)
+            RemoteAssetMetadataItem(
+              key: RemoteAssetMetadataKey.mobileApp,
+              value: RemoteAssetMobileAppMetadata(
+                cloudId: asset.cloudId,
+                createdAt: asset.createdAt.toIso8601String(),
+                adjustmentTime: asset.adjustmentTime?.toIso8601String(),
+                latitude: asset.latitude?.toString(),
+                longitude: asset.longitude?.toString(),
+              ),
             ),
-          ),
-        ]);
-      }
+          ...uploadVisibility.uploadMetadata,
+        ]),
+      );
 
       final onProgress = callbacks.onProgress;
       final result = await _uploadRepository.uploadFile(

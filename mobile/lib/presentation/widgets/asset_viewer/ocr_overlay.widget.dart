@@ -30,9 +30,6 @@ class OcrOverlay extends ConsumerStatefulWidget {
 class _OcrOverlayState extends ConsumerState<OcrOverlay> {
   int? _selectedBoxIndex;
 
-  // Current transform read from the PhotoView controller.
-  // Null until the controller has emitted at least one real event or until
-  // we can seed a reliable value from controller.value on init.
   PhotoViewControllerValue? _controllerValue;
   StreamSubscription<PhotoViewControllerValue>? _controllerSub;
 
@@ -62,13 +59,6 @@ class _OcrOverlayState extends ConsumerState<OcrOverlay> {
       return;
     }
 
-    // Seed with the current value only when scaleBoundaries is already set.
-    // Before the image finishes loading, PhotoView uses childSize = outerSize
-    // (viewport) as a placeholder, which sets scale = 1.0.  That placeholder
-    // is wrong for any image that doesn't exactly fill the viewport.
-    // Once scaleBoundaries is set the value is trustworthy (the image has rendered
-    // at least one frame and setScaleInvisibly has been called with the real
-    // initial/zoomed scale).
     if (controller.scaleBoundaries != null) {
       _controllerValue = controller.value;
     }
@@ -135,11 +125,6 @@ class _OcrBoxes extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Use the actual decoded image size from PhotoView's scaleBoundaries when
-    // available. The image provider may serve a downscaled preview (e.g. Immich
-    // serves a ~1440px preview for large originals), so the decoded dimensions
-    // can differ significantly from the stored asset dimensions. Using the wrong
-    // size would scale every coordinate by the ratio between the two resolutions.
     final resolvedImageSize = controller?.scaleBoundaries?.childSize ?? imageSize;
 
     final scale =
@@ -152,7 +137,6 @@ class _OcrBoxes extends StatelessWidget {
     final viewportWidth = viewportSize.width;
     final viewportHeight = viewportSize.height;
 
-    // Image center in viewport space, accounting for pan
     final cx = viewportWidth / 2 + position.dx;
     final cy = viewportHeight / 2 + position.dy;
 
@@ -163,7 +147,6 @@ class _OcrBoxes extends StatelessWidget {
       final index = entry.key;
       final ocr = entry.value;
 
-      // Map normalized image coords (0–1) to viewport space
       final x1 = cx + (ocr.x1 - 0.5) * imageWidth * scale;
       final y1 = cy + (ocr.y1 - 0.5) * imageHeight * scale;
       final x2 = cx + (ocr.x2 - 0.5) * imageWidth * scale;
@@ -173,7 +156,6 @@ class _OcrBoxes extends StatelessWidget {
       final x4 = cx + (ocr.x4 - 0.5) * imageWidth * scale;
       final y4 = cy + (ocr.y4 - 0.5) * imageHeight * scale;
 
-      // Bounding rectangle for hit testing and Positioned placement
       final minX = [x1, x2, x3, x4].reduce((a, b) => a < b ? a : b);
       final maxX = [x1, x2, x3, x4].reduce((a, b) => a > b ? a : b);
       final minY = [y1, y2, y3, y4].reduce((a, b) => a < b ? a : b);
@@ -211,9 +193,7 @@ class _OcrBoxes extends StatelessWidget {
       child: ClipRect(
         child: Stack(
           children: [
-            // Fills the viewport so taps outside boxes deselect
             SizedBox(width: viewportWidth, height: viewportHeight),
-            // Dark scrim with the text boxes punched out
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(painter: _OcrScrimPainter(quads: quads)),
@@ -328,8 +308,6 @@ class _OcrScrimPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Fill the whole viewport, then subtract each text quad using the even-odd
-    // rule so the original image shows through the boxes.
     final path = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size);

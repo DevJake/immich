@@ -9,11 +9,6 @@ import 'package:immich_mobile/widgets/map/asset_marker_icon.dart';
 import 'package:immich_mobile/widgets/map/map_theme_override.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-/// A non-interactive thumbnail of a map in the given coordinates with optional markers
-///
-/// User can provide either a [assetMarkerRemoteId] to display the asset's thumbnail or set
-/// [showMarkerPin] to true which would display a marker pin instead. If both are provided,
-/// [assetMarkerRemoteId] will take precedence
 class MapThumbnail extends HookWidget {
   final Function(Point<double>, LatLng)? onTap;
   final LatLng centre;
@@ -58,11 +53,7 @@ class MapThumbnail extends HookWidget {
         if (showMarkerPin && controller.value != null) {
           await controller.value?.addMarkerAtLatLng(centre);
         }
-      } finally {
-        // Calling methods on the controller after it is disposed will throw an error
-        // We do not have a way to check if the controller is disposed for now
-        // https://github.com/maplibre/flutter-maplibre-gl/issues/192
-      }
+      } finally {}
       styleLoaded.value = true;
     }
 

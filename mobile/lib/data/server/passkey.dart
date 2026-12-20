@@ -17,19 +17,16 @@ class PasskeyApiRepository extends ApiRepository {
 
   const PasskeyApiRepository(this._api, this._configApi, this._authApi);
 
-  /// Whether the server has passkey login turned on
   Future<bool> isEnabled() async {
     final config = await checkNull(_configApi.getPublicConfig());
     return config.passkey.enabled;
   }
 
-  /// Log in with the one-time code from the passkey page and the verifier of its code challenge
   Future<LoginResponse> exchangeCode(String code, String codeVerifier) async {
     final dto = AuthCodeExchangeDto(code: code, codeVerifier: codeVerifier);
     return LoginResponse.fromDto(await checkNull(_authApi.exchangeAuthCode(dto)));
   }
 
-  /// Every passkey of the current user
   Future<List<Passkey>> getAll() async {
     final response = await checkNull(_api.searchPasskeys());
     return response.map(_toPasskey).toList();

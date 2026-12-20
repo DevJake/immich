@@ -2,29 +2,18 @@ import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/domain/models/timeline.model.dart';
 
-// Segments are the time groups buckets in the timeline view.
-// Each segment contains a header and a list of asset rows.
 abstract class Segment {
-  // The index of the first row of the segment, usually the header, but if not, it can be any asset.
   final int firstIndex;
-  // The index of the last asset of the segment.
   final int lastIndex;
-  // The offset of the first row from beginning of the timeline.
   final double startOffset;
-  // The offset of the last row from beginning of the timeline.
   final double endOffset;
-  // The spacing between the header and the first row of the segment.
   final double spacing;
   final double headerExtent;
-  // the start index of the asset of this segment from the beginning of the timeline.
   final int firstAssetIndex;
   final Bucket bucket;
 
-  // The index of the row after the header
   final int gridIndex;
-  // The offset of the row after the header
   final double gridOffset;
-  // The type of the header
   final HeaderType header;
 
   const Segment({

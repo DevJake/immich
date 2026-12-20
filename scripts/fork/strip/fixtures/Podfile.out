@@ -1,0 +1,7 @@
+platform :ios, '14.0'
+
+pod 'Foo'
+url = "https://example.com/#frag"
+
+target 'Runner' do
+end

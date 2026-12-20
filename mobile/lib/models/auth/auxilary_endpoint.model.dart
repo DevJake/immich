@@ -21,7 +21,6 @@ abstract class AuxilaryEndpoint with _$AuxilaryEndpoint {
       AuxilaryEndpoint.fromMap(json.decode(source) as Map<String, dynamic>);
 }
 
-// TODO(agg23): Should be an enum
 @freezed
 abstract class AuxCheckStatus with _$AuxCheckStatus {
   const AuxCheckStatus._();

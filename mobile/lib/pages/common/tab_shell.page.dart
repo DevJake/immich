@@ -105,7 +105,6 @@ class _TabShellPageState extends ConsumerState<TabShellPage> {
 }
 
 void _onNavigationSelected(TabsRouter router, int index, WidgetRef ref) {
-  // On Photos page menu tapped
   if (router.activeIndex == kPhotoTabIndex && index == kPhotoTabIndex) {
     EventStream.shared.emit(const ScrollToTopEvent());
   }
@@ -118,12 +117,10 @@ void _onNavigationSelected(TabsRouter router, int index, WidgetRef ref) {
     ref.read(searchPreFilterProvider.notifier).clear();
   }
 
-  // On Search page tapped
   if (router.activeIndex == kSearchTabIndex && index == kSearchTabIndex) {
     ref.read(searchInputFocusProvider).requestFocus();
   }
 
-  // Album page
   if (index == kAlbumTabIndex) {
     unawaited(ref.read(remoteAlbumProvider.notifier).refresh());
   }

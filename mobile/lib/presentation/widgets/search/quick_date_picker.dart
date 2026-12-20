@@ -8,8 +8,6 @@ sealed class DateFilterInputModel {
   DateTimeRange<DateTime> asDateTimeRange();
 
   String asHumanReadable(BuildContext context) {
-    // General implementation for arbitrary date and time ranges
-    // If date range is less than 24 hours, set the end date to the end of the day
     final date = asDateTimeRange();
     if (date.end.difference(date.start).inHours < 24) {
       return DateFormat.yMMMd(resolvedDateTimeLocale()).format(date.start.toLocal());
@@ -29,7 +27,6 @@ class RecentMonthRangeFilter extends DateFilterInputModel {
   @override
   DateTimeRange<DateTime> asDateTimeRange() {
     final now = DateTime.now();
-    // Note that DateTime's constructor properly handles month overflow.
     final from = DateTime(now.year, now.month - monthDelta, 1);
     return DateTimeRange<DateTime>(start: from, end: now);
   }
@@ -50,7 +47,6 @@ class YearFilter extends DateFilterInputModel {
     final from = DateTime(year, 1, 1);
 
     if (now.year == year) {
-      // To not go beyond today if the user picks the current year
       return DateTimeRange<DateTime>(start: from, end: now);
     }
 
@@ -94,7 +90,6 @@ class QuickDatePicker extends HookWidget {
   final _QuickPickerType? _selection;
   final int _initialYear;
 
-  // Generate a list of recent years from 2000 to the current year (including the current one)
   final List<int> _recentYears = List.generate(1 + DateTime.now().year - 2000, (index) {
     return index + 2000;
   });
@@ -144,9 +139,6 @@ class QuickDatePicker extends HookWidget {
     );
   }
 
-  // We want the exact date picker to always be selectable.
-  // Even if it's already toggled it should always open the full date picker, RadioListTiles don't do that by default
-  // so we wrap it in a InkWell
   Widget _exactPicker(BuildContext context) {
     final hasPreviousInput = currentInput != null && currentInput is CustomDateFilter;
 
@@ -170,9 +162,6 @@ class QuickDatePicker extends HookWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Scrollbar(
-        // Depending on the screen size the last option might get cut off
-        // Add a clear visual cue that there are more options when scrolling
-        // When the screen size is large enough the scrollbar is hidden automatically
         trackVisibility: true,
         thumbVisibility: true,
         child: SingleChildScrollView(
@@ -186,8 +175,6 @@ class QuickDatePicker extends HookWidget {
                 _QuickPickerType.last1Month => onSelect(RecentMonthRangeFilter(1)),
                 _QuickPickerType.last3Months => onSelect(RecentMonthRangeFilter(3)),
                 _QuickPickerType.last9Months => onSelect(RecentMonthRangeFilter(9)),
-                // When a year is selected the combobox triggers onSelect() on its own.
-                // Here we handle the radio button being selected which can only ever be the initial year
                 _QuickPickerType.year => onSelect(YearFilter(_initialYear)),
               };
             },

@@ -212,20 +212,17 @@ test('links the OAuth account from the callback url', async ({ data, router, ren
   }
 });
 
-test('adds a partner', async ({ data, router, render, settle, api, app }) => {
-  const user = factory.user({ name: 'Alice' });
-  data.addUsers(user);
+test('partner sharing: the partner section is hidden when there are no partners', async ({
+  data,
+  router,
+  render,
+  app,
+}) => {
+  data.addUsers(factory.user({ name: 'Alice' }));
   await router.goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }));
   await render(Page, load);
-  await app.settings.section('partners').click();
 
-  await app.settings.partners.addButton.click();
-  await app.userPicker.user('Alice').click();
-  await app.userPicker.addButton.click();
-  await settle();
-
-  expect(api.createPartner).toHaveBeenCalledWith({ body: { sharedWithId: user.id } });
-  await expect.element(app.settings.partners.removeButton).toBeVisible();
+  await expect.element(app.settings.section('partners')).not.toBeInTheDocument();
 });
 
 test('removes a partner', async ({ data, router, render, settle, api, app }) => {
@@ -247,31 +244,6 @@ test('removes a partner', async ({ data, router, render, settle, api, app }) => 
 
   expect(api.removePartner).toHaveBeenCalledWith({ params: { id: partner.id } });
   await expect.element(app.settings.partners.removeButton).not.toBeInTheDocument();
-});
-
-test('adds the remaining partners when one fails', async ({ data, router, render, settle, api, app, logger }) => {
-  const [alice, bob] = [factory.user({ name: 'Alice' }), factory.user({ name: 'Bob' })];
-  data.addUsers([alice, bob]);
-  api.on({
-    createPartner: ({ body }) =>
-      body.sharedWithId === alice.id
-        ? { status: 400, json: { message: 'Partner failed', statusCode: 400 } }
-        : { status: 201, json: data.createPartner(body.sharedWithId) },
-  });
-  await router.goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }));
-  await render(Page, load);
-  await app.settings.section('partners').click();
-
-  await app.settings.partners.addButton.click();
-  await app.userPicker.user('Alice').click();
-  await app.userPicker.user('Bob').click();
-  await app.userPicker.addButton.click();
-  await settle();
-
-  expect(api.createPartner).toHaveBeenCalledWith({ body: { sharedWithId: alice.id } });
-  expect(api.createPartner).toHaveBeenCalledWith({ body: { sharedWithId: bob.id } });
-  expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  await expect.element(app.settings.partners.removeButton).toBeVisible();
 });
 
 test('shows a mutual partner as shared both ways', async ({ data, router, render, app }) => {

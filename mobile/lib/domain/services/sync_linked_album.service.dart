@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/models/backup/album_mirror_policy.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_album.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/remote_album.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/remote_asset.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/store.provider.dart';
 import 'package:immich_mobile/repositories/album_api_repository.dart';
@@ -17,6 +19,7 @@ final syncLinkedAlbumServiceProvider = Provider((ref) {
   return SyncLinkedAlbumService(
     db.localAlbumRepository,
     db.remoteAlbumRepository,
+    db.remoteAssetRepository,
     ref.watch(albumApiRepositoryProvider),
     ref.watch(storeServiceProvider),
   );
@@ -25,37 +28,40 @@ final syncLinkedAlbumServiceProvider = Provider((ref) {
 class SyncLinkedAlbumService {
   final LocalAlbumRepository _localAlbumRepository;
   final RemoteAlbumRepository _remoteAlbumRepository;
+  final RemoteAssetRepository _remoteAssetRepository;
   final AlbumApiRepository _albumApiRepository;
   final StoreService _storeService;
+  final AlbumMirrorPolicy _mirrorPolicy;
 
   SyncLinkedAlbumService(
     this._localAlbumRepository,
     this._remoteAlbumRepository,
+    this._remoteAssetRepository,
     this._albumApiRepository,
-    this._storeService,
-  );
+    this._storeService, {
+    this._mirrorPolicy = const AlbumMirrorPolicy(),
+  });
 
   final _log = Logger("SyncLinkedAlbumService");
 
   Future<void> syncLinkedAlbums(String userId, {Completer<void>? cancellation}) async {
-    final selectedAlbums = await _localAlbumRepository.getBackupAlbums();
+    final links = await _linkMirroredAlbums(await _localAlbumRepository.getAll(), userId);
 
     await Future.wait(
-      selectedAlbums.map((localAlbum) async {
-        final linkedRemoteAlbumId = localAlbum.linkedRemoteAlbumId;
-        if (linkedRemoteAlbumId == null) {
-          _log.warning("No linked remote album ID found for local album: ${localAlbum.name}");
-          return;
-        }
-
+      links.entries.map((link) async {
+        final MapEntry(key: localAlbum, value: linkedRemoteAlbumId) = link;
         final remoteAlbum = await _remoteAlbumRepository.get(linkedRemoteAlbumId);
         if (remoteAlbum == null) {
           _log.warning("Linked remote album not found for ID: $linkedRemoteAlbumId");
           return;
         }
 
-        // get assets that are uploaded but not in the remote album
-        final assetIds = await _remoteAlbumRepository.getLinkedAssetIds(userId, localAlbum.id, linkedRemoteAlbumId);
+        final unlinkedAssetIds = await _remoteAlbumRepository.getLinkedAssetIds(
+          userId,
+          localAlbum.id,
+          linkedRemoteAlbumId,
+        );
+        final assetIds = await _remoteAssetRepository.getMirrorableAssetIds(unlinkedAssetIds);
         _log.fine("Syncing ${assetIds.length} assets to remote album: ${remoteAlbum.name}");
         if (assetIds.isNotEmpty) {
           final album = await _albumApiRepository.addAssets(
@@ -70,17 +76,25 @@ class SyncLinkedAlbumService {
   }
 
   Future<void> manageLinkedAlbums(List<LocalAlbum> localAlbums, String ownerId) async {
+    await _linkMirroredAlbums(localAlbums, ownerId);
+  }
+
+  Future<Map<LocalAlbum, String>> _linkMirroredAlbums(List<LocalAlbum> localAlbums, String ownerId) async {
+    final links = <LocalAlbum, String>{};
     try {
-      for (final album in localAlbums) {
-        await _processLocalAlbum(album, ownerId);
+      for (final album in localAlbums.where(_mirrorPolicy.shouldMirror)) {
+        final linkedRemoteAlbumId = await _processLocalAlbum(album, ownerId);
+        if (linkedRemoteAlbumId != null) {
+          links[album] = linkedRemoteAlbumId;
+        }
       }
     } catch (error, stackTrace) {
       _log.severe("Error managing linked albums", error, stackTrace);
     }
+    return links;
   }
 
-  /// Processes a single local album to ensure proper linking with remote albums
-  Future<void> _processLocalAlbum(LocalAlbum localAlbum, String ownerId) {
+  Future<String?> _processLocalAlbum(LocalAlbum localAlbum, String ownerId) {
     final hasLinkedRemoteAlbum = localAlbum.linkedRemoteAlbumId != null;
 
     if (hasLinkedRemoteAlbum) {
@@ -90,19 +104,19 @@ class SyncLinkedAlbumService {
     }
   }
 
-  /// Handles albums that are already linked to a remote album
-  Future<void> _handleLinkedAlbum(LocalAlbum localAlbum) async {
+  Future<String?> _handleLinkedAlbum(LocalAlbum localAlbum) async {
     final remoteAlbumId = localAlbum.linkedRemoteAlbumId!;
     final remoteAlbum = await _remoteAlbumRepository.get(remoteAlbumId);
 
     final remoteAlbumExists = remoteAlbum != null;
     if (!remoteAlbumExists) {
-      return _localAlbumRepository.unlinkRemoteAlbum(localAlbum.id);
+      await _localAlbumRepository.unlinkRemoteAlbum(localAlbum.id);
+      return null;
     }
+    return remoteAlbumId;
   }
 
-  /// Handles albums that are not linked to any remote album
-  Future<void> _handleUnlinkedAlbum(LocalAlbum localAlbum, String ownerId) async {
+  Future<String> _handleUnlinkedAlbum(LocalAlbum localAlbum, String ownerId) async {
     final existingRemoteAlbum = await _remoteAlbumRepository.getByName(localAlbum.name, ownerId);
 
     if (existingRemoteAlbum != null) {
@@ -112,13 +126,12 @@ class SyncLinkedAlbumService {
     }
   }
 
-  /// Links a local album to an existing remote album
-  Future<void> _linkToExistingRemoteAlbum(LocalAlbum localAlbum, dynamic existingRemoteAlbum) {
-    return _localAlbumRepository.linkRemoteAlbum(localAlbum.id, existingRemoteAlbum.id);
+  Future<String> _linkToExistingRemoteAlbum(LocalAlbum localAlbum, dynamic existingRemoteAlbum) async {
+    await _localAlbumRepository.linkRemoteAlbum(localAlbum.id, existingRemoteAlbum.id);
+    return existingRemoteAlbum.id;
   }
 
-  /// Creates a new remote album and links it to the local album
-  Future<void> _createAndLinkNewRemoteAlbum(LocalAlbum localAlbum) async {
+  Future<String> _createAndLinkNewRemoteAlbum(LocalAlbum localAlbum) async {
     dPrint(() => "Creating new remote album for local album: ${localAlbum.name}");
     final newRemoteAlbum = await _albumApiRepository.createDriftAlbum(
       localAlbum.name,
@@ -126,6 +139,7 @@ class SyncLinkedAlbumService {
       assetIds: [],
     );
     await _remoteAlbumRepository.create(newRemoteAlbum, []);
-    return _localAlbumRepository.linkRemoteAlbum(localAlbum.id, newRemoteAlbum.id);
+    await _localAlbumRepository.linkRemoteAlbum(localAlbum.id, newRemoteAlbum.id);
+    return newRemoteAlbum.id;
   }
 }

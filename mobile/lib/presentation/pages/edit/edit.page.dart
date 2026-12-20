@@ -392,7 +392,6 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
     final editorNotifier = ref.watch(editorStateProvider.notifier);
 
     ref.listen(editorStateProvider, (previous, current) {
-      // Only re-apply the aspect ratio when it changes, otherwise the crop rect will shrink on every rotation
       if (previous?.aspectRatio != current.aspectRatio) {
         double? ratio;
 
@@ -415,7 +414,6 @@ class _EditorPreviewState extends ConsumerState<_EditorPreview> with TickerProvi
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        // Calculate the bounding box size needed for the rotated container
         final baseWidth = constraints.maxWidth * 0.9;
         final baseHeight = constraints.maxHeight * 0.95;
 

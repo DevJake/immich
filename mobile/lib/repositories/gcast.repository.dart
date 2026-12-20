@@ -32,7 +32,6 @@ class GCastRepository {
       }
     });
 
-    // open the default receiver
     sendMessage(CastSession.kNamespaceReceiver, {'type': 'LAUNCH', 'appId': 'CC1AD845'});
   }
 
@@ -41,7 +40,6 @@ class GCastRepository {
 
     sendMessage(CastSession.kNamespaceReceiver, {'type': "STOP", "sessionId": sessionID});
 
-    // wait 500ms to ensure the stop command is processed
     await Future.delayed(const Duration(milliseconds: 500));
 
     await _castSession?.close();

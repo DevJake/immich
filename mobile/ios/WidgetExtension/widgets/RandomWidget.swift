@@ -2,8 +2,6 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// MARK: Widget Configuration
-
 extension Album: @unchecked Sendable, AppEntity, Identifiable {
 
   struct AlbumQuery: EntityQuery {
@@ -52,8 +50,6 @@ struct RandomConfigurationAppIntent: WidgetConfigurationIntent {
   var forceFullColor: Bool
 }
 
-// MARK: Provider
-
 struct ImmichRandomProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> ImageEntry {
     ImageEntry(date: Date())
@@ -98,20 +94,15 @@ struct ImmichRandomProvider: AppIntentTimelineProvider {
     var entries: [ImageEntry] = []
     let now = Date()
 
-    // nil if album is NONE or nil
     let album = configuration.album ?? Album.NONE
     let albumName = album.isVirtual ? nil : album.albumName
 
     let cacheKey = "random_\(album.id)_\(context.family.rawValue)"
 
-    // If we don't have a server config, return an entry with an error
     guard let api = try? await ImmichAPI() else {
       return ImageEntry.handleError(for: cacheKey, error: .noLogin)
     }
 
-    // build entries
-    // this must be a do/catch since we need to
-    // distinguish between a network fail and an empty search
     do {
       let targetSize = CGSize(width: context.displaySize.width * UIScreen.main.scale, height: context.displaySize.height * UIScreen.main.scale)
       let search = try await generateRandomEntries(
@@ -124,7 +115,6 @@ struct ImmichRandomProvider: AppIntentTimelineProvider {
         targetSize: targetSize
       )
 
-      // Load or save a cached asset for when network conditions are bad
       if search.count == 0 {
         return ImageEntry.handleError(for: cacheKey, error: .noAssetsAvailable)
       }
@@ -134,7 +124,6 @@ struct ImmichRandomProvider: AppIntentTimelineProvider {
       return ImageEntry.handleError(for: cacheKey)
     }
 
-    // cache the last image
     try? entries.last!.cache(for: cacheKey)
 
     return Timeline(entries: entries, policy: .atEnd)
@@ -153,10 +142,8 @@ struct ImmichRandomWidget: Widget {
       ImmichWidgetView(entry: entry)
         .containerBackground(.regularMaterial, for: .widget)
     }
-    // allow image to take up entire widget
     .contentMarginsDisabled()
 
-    // widget picker info
     .configurationDisplayName("Random")
     .description("View a random image from your library or a specific album.")
   }

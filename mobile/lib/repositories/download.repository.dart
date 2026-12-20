@@ -31,8 +31,6 @@ class DownloadRepository {
 
   void Function(TaskProgressUpdate)? onTaskProgress;
 
-  // #29900: `taskStatusCallback` is called before the DB has been updated, causing a race between the two Live Photo tasks
-  // This callback instead listens directly to DB updates
   void Function(TaskRecord)? onLivePhotoRecordComplete;
 
   DownloadRepository() {
@@ -86,8 +84,6 @@ class DownloadRepository {
       final isVideo = asset.isVideo;
       final url = getOriginalUrlForRemoteId(id);
 
-      // on iOS it cannot link the image, check if the filename has .MP extension
-      // to avoid downloading the video part
       final isAndroidMotionPhoto = asset.name.contains(".MP");
 
       if (Platform.isAndroid || livePhotoVideoId == null || isVideo || isAndroidMotionPhoto) {

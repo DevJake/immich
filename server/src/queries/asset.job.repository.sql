@@ -125,7 +125,17 @@ from
   inner join "asset_job_status" on "asset_job_status"."assetId" = "asset"."id"
 where
   "asset"."deletedAt" is null
-  and "asset"."visibility" != 'hidden'
+  and not (
+    "asset"."visibility" = 'hidden'
+    and exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and (
     not exists (
       select

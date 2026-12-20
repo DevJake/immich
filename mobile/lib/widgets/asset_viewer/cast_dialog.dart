@@ -63,7 +63,6 @@ class CastDialog extends ConsumerWidget {
                 final item = sectionedList[index];
 
                 if (item is String) {
-                  // It's a section header
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8.0),
                     child: Text(item, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),

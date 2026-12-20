@@ -23,8 +23,6 @@ void main() {
     final counter = _Counter();
     final debouncer = Debouncer(interval: Duration.zero);
     debouncer.run(() => counter.increment());
-    // Even though it is supposed to be executed immediately, it is added to the async queue and so
-    // we need this delay to make sure the actual debounced method is called
     await Future.delayed(Duration.zero);
     expect(counter.count, 1);
   });

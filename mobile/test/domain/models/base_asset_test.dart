@@ -6,9 +6,6 @@ import '../../unit/factories/remote_asset_factory.dart';
 void main() {
   group('BaseAsset.refersToSameAsset', () {
     test('search/folder copy (localId null) matches the merged DB copy (localId set)', () {
-      // #29472: search and folder assets arrive with localId null, then the viewer
-      // watches the DB copy which fills localId. heroTag embeds localId, so it
-      // diverges for the same asset and isCurrent used to go false.
       final searchCopy = RemoteAssetFactory.create(id: 'asset-1');
       final mergedCopy = searchCopy.copyWith(localId: 'local-1');
 

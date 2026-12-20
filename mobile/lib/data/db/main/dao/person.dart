@@ -11,18 +11,13 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
 
   Drift get _db => attachedDatabase;
 
-  /// The person for the given [personId], if any
   Stream<Person?> watchPerson(String personId) {
     final query = _db.select(_db.personEntity)..where((row) => row.id.equals(personId));
 
     return query.map((row) => row.toDto()).watchSingleOrNull();
   }
 
-  /// The people associated with a given [assetId]
   Stream<List<Person>> watchPeopleForAsset(String assetId) {
-    // An asset can have multiple face records for the same person (e.g., metadata
-    // imports alongside ML detections). Use a subquery instead of a join so each
-    // person is returned once, regardless of how many of their faces are on the asset
     final faceQuery = _db.assetFaceEntity.selectOnly()
       ..addColumns([_db.assetFaceEntity.personId])
       ..where(
@@ -37,9 +32,6 @@ class PeopleDatabaseRepository extends DatabaseAccessor<Drift> with $PeopleDatab
     return query.map((row) => row.toDto()).watch();
   }
 
-  /// All known people with a known associated face and asset
-  ///
-  /// If [minFaces] is provided (defaults to 3), restrict to people having at least that many unique face entries
   Stream<List<Person>> watchAll({int minFaces = 3}) {
     final people = _db.personEntity;
     final faces = _db.assetFaceEntity;

@@ -21,8 +21,6 @@ class NotificationSetting extends HookConsumerWidget {
       unawaited(openAppSettings());
     }
 
-    // When permissions are permanently denied, you need to go to settings to
-    // allow them
     void showPermissionsDialog() {
       unawaited(
         showDialog(

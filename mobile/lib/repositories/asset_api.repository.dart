@@ -1,4 +1,5 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart' hide AssetEditAction;
 import 'package:immich_mobile/domain/models/stack.model.dart';
@@ -63,7 +64,6 @@ class AssetApiRepository extends ApiRepository {
   Future<String?> getAssetMIMEType(String assetId) async {
     final response = await checkNull(_api.getAssetInfo(assetId));
 
-    // we need to get the MIME of the thumbnail once that gets added to the API
     return response.originalMimeType.orElse(null);
   }
 
@@ -90,6 +90,21 @@ class AssetApiRepository extends ApiRepository {
 
   Future<void> removeEdits(String assetId) async {
     return _api.removeAssetEdits(assetId);
+  }
+
+  Future<void> markDeviceImports(List<String> remoteIds) async {
+    await _api.updateBulkAssetMetadata(
+      AssetMetadataBulkUpsertDto(
+        items: [
+          for (final id in remoteIds)
+            AssetMetadataBulkUpsertItemDto(
+              assetId: id,
+              key: RemoteAssetMetadataKey.deviceImport.key,
+              value: Map<String, Object>.from(const RemoteAssetDeviceImportMetadata().toJson()),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> update(

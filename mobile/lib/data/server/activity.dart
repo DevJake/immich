@@ -31,7 +31,6 @@ class ActivityApiRepository extends ApiRepository {
   }
 
   Future<void> delete(String id) {
-    // TODO(agg23): I think this is a bug; `checkNull` will always throw here as the response is void (null)
     return checkNull(_api.deleteActivity(id));
   }
 

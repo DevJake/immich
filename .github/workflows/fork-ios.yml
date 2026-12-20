@@ -1,0 +1,125 @@
+name: Fork iOS
+
+on:
+  push:
+    branches:
+      - 'IMF-007/**'
+      - 'release/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  swift-tests:
+    name: Swift unit tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          swift --version
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check mobile source has no comments
+        run: |
+          command -v uv >/dev/null || brew install uv
+          scripts/fork/strip-mobile-comments --check
+
+      - name: Swift unit tests
+        run: swift test --parallel --package-path mobile/ios/RunnerTests --xunit-output "$RUNNER_TEMP/swift-tests.xml"
+
+      - name: Upload Swift test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-tests-junit-${{ github.sha }}
+          path: ${{ runner.temp }}/swift-tests*.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+  ios:
+    name: Test and build unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+
+    steps:
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          echo "Using $xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+        with:
+          github_token: ${{ github.token }}
+          working_directory: ./mobile
+
+      - name: Check Flutter version
+        working-directory: ./mobile
+        run: flutter --version | grep -F 'Flutter 3.47.9'
+
+      - name: Install Ruby gems
+        working-directory: ./mobile/ios
+        run: bundle install
+
+      - name: Install dependencies
+        run: mise //mobile:install:ci
+
+      - name: Perform codegen
+        run: mise //mobile:codegen
+
+      - name: Flutter tests
+        working-directory: ./mobile
+        run: flutter test
+
+      - name: Swift unit tests
+        run: |
+          if [ -f mobile/ios/RunnerTests/Package.swift ]; then
+            swift test --package-path mobile/ios/RunnerTests
+          else
+            echo "No Swift test package at mobile/ios/RunnerTests"
+          fi
+
+      - name: Build iOS app without signing
+        working-directory: ./mobile
+        run: flutter build ios --no-codesign --release
+
+      - name: Package unsigned IPA
+        working-directory: ./mobile
+        run: |
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/*.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry immich-unsigned.ipa Payload
+          ls -l immich-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: immich-unsigned-ipa-${{ github.sha }}
+          path: mobile/build/ipa/immich-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

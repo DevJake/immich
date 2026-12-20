@@ -158,7 +158,6 @@ class CleanupNotifier extends StateNotifier<CleanupState> {
   }
 
   void reset() {
-    // Only reset transient state, keep the persisted filter settings
     state = state.copyWith(selectedDate: null, assetsToDelete: [], isScanning: false, isDeleting: false);
   }
 }

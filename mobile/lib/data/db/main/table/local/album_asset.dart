@@ -13,7 +13,6 @@ class LocalAlbumAssetEntity extends Table with DriftDefaultsMixin {
 
   TextColumn get albumId => text().references(LocalAlbumEntity, #id, onDelete: KeyAction.cascade)();
 
-  // Used for mark & sweep
   BoolColumn get marker_ => boolean().nullable()();
 
   @override

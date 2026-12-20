@@ -52,6 +52,7 @@ import {
 } from 'src/utils/asset.util.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { extractTimeZone } from 'src/utils/date.js';
+import { lockedDeviceImportsOption } from 'src/utils/device-import.js';
 import { batched, findOrFail } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
 
@@ -62,7 +63,10 @@ export class AssetService extends BaseService {
       requireElevatedPermission(auth);
     }
 
-    const stats = await this.assetRepository.getStatistics(auth.user.id, dto);
+    const stats = await this.assetRepository.getStatistics(auth.user.id, {
+      ...dto,
+      ...(await lockedDeviceImportsOption(auth, this.userRepository, dto.visibility === AssetVisibility.Locked)),
+    });
     return mapStats(stats);
   }
 
@@ -104,7 +108,9 @@ export class AssetService extends BaseService {
 
     const wroteMetadata = await this.updateExif({ id, description, dateTimeOriginal, latitude, longitude, rating });
 
+    const shownIds = await this.getHiddenAssetIdsToShow([id], rest.visibility);
     const asset = await this.assetRepository.update({ id, ...rest });
+    await this.queueThumbnailsForShownAssets(shownIds);
 
     if (previousMotion && asset) {
       await onAfterUnlink(repos, {
@@ -184,9 +190,11 @@ export class AssetService extends BaseService {
       shouldWriteSidecar = true;
     }
 
+    const shownIds = await this.getHiddenAssetIdsToShow(ids, visibility);
     if (Object.keys(assetDto).length > 0) {
       await this.assetRepository.updateAll(ids, assetDto);
     }
+    await this.queueThumbnailsForShownAssets(shownIds);
 
     if (visibility === AssetVisibility.Locked) {
       await this.albumRepository.removeAssetsFromAll(ids);
@@ -663,5 +671,24 @@ export class AssetService extends BaseService {
     await this.assetEditRepository.replaceAll(id, []);
     this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.asset({ id })] });
     await this.jobRepository.queue({ name: JobName.AssetEditThumbnailGeneration, data: { id } });
+  }
+
+  private async getHiddenAssetIdsToShow(ids: string[], visibility?: AssetVisibility) {
+    if (visibility === undefined || visibility === AssetVisibility.Hidden) {
+      return [];
+    }
+
+    const assets = await this.assetRepository.getByIds(ids);
+    return assets.filter((asset) => asset.visibility === AssetVisibility.Hidden).map(({ id }) => id);
+  }
+
+  private async queueThumbnailsForShownAssets(ids: string[]) {
+    if (ids.length === 0) {
+      return;
+    }
+
+    await this.jobRepository.queueAll(
+      ids.map((id) => ({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } })),
+    );
   }
 }

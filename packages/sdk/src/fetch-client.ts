@@ -1912,6 +1912,18 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type UploadFailureReportDto = {
+    /** App version that made the report */
+    appVersion: string;
+    /** Locked-folder items that failed to upload */
+    locked: number;
+    /** Failure counts by short error class */
+    reasons: {
+        [key: string]: number;
+    };
+    /** Safety-net items that failed to upload */
+    safetyNet: number;
+};
 export type QueueStatisticsDto = {
     /** Number of active jobs */
     active: number;
@@ -5939,6 +5951,18 @@ export function reassignFacesById({ id, faceDto }: {
     })));
 }
 /**
+ * Report private upload failures
+ */
+export function reportUploadFailures({ uploadFailureReportDto }: {
+    uploadFailureReportDto: UploadFailureReportDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/fork/upload-failures", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: uploadFailureReportDto
+    })));
+}
+/**
  * Retrieve queue counts and status
  */
 export function getQueuesLegacy(opts?: Oazapfts.RequestOpts) {
@@ -8010,7 +8034,7 @@ export function tagAssets({ id, bulkIdsDto }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, safetyNet, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8020,6 +8044,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
     personId?: string;
+    safetyNet?: boolean;
     slug?: string;
     tagId?: string;
     timeBucket: string;
@@ -8042,6 +8067,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
         order,
         orderBy,
         personId,
+        safetyNet,
         slug,
         tagId,
         timeBucket,
@@ -8057,7 +8083,7 @@ export function getTimeBucket({ albumId, bbox, hasCoordinates, isFavorite, isTra
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTrashed, key, order, orderBy, personId, safetyNet, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     hasCoordinates?: boolean;
@@ -8067,6 +8093,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTr
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
     personId?: string;
+    safetyNet?: boolean;
     slug?: string;
     tagId?: string;
     userId?: string;
@@ -8088,6 +8115,7 @@ export function getTimeBuckets({ albumId, bbox, hasCoordinates, isFavorite, isTr
         order,
         orderBy,
         personId,
+        safetyNet,
         slug,
         tagId,
         userId,

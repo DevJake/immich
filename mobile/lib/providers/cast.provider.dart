@@ -10,7 +10,6 @@ final castProvider = StateNotifierProvider<CastNotifier, CastManagerState>(
 );
 
 class CastNotifier extends StateNotifier<CastManagerState> {
-  // more cast providers can be added here (ie Fcast)
   final GCastService _gCastService;
 
   List<(String, CastDestinationType, dynamic)> discovered = List.empty();

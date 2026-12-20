@@ -25,7 +25,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
   final Map<String, int> _taskSlotAssignments = {};
   static const int _maxSlots = 3;
 
-  /// Assigns uploading items to fixed slots to prevent jumping when items complete
   List<UploadStatus?> _assignItemsToSlots(List<UploadStatus> uploadingItems) {
     final slots = List<UploadStatus?>.filled(_maxSlots, null);
     final currentTaskIds = uploadingItems.map((e) => e.taskId).toSet();
@@ -97,7 +96,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
   ) {
     return CustomScrollView(
       slivers: [
-        // iCloud Downloads Section
         if (iCloudProgress.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: _buildSectionHeader(
@@ -121,7 +119,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
           ),
         ],
 
-        // Uploading Section
         SliverToBoxAdapter(
           child: _buildSectionHeader(
             context,
@@ -134,7 +131,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate((context, index) {
-              // Use slot-based assignment to prevent items from jumping
               final slots = _assignItemsToSlots(uploadingItems);
               final item = slots[index];
               if (item != null) {
@@ -146,7 +142,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
           ),
         ),
 
-        // Errors Section
         if (failedItems.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: _buildSectionHeader(
@@ -167,7 +162,6 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
           ),
         ],
 
-        // Bottom padding
         const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );

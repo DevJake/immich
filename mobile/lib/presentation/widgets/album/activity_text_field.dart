@@ -58,7 +58,6 @@ class _ActivityTextFieldState extends ConsumerState<ActivityTextField> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
 
-    // Pass text to callback and reset controller
     void onEditingComplete() {
       if (inputController.text.trim().isEmpty) {
         return;
@@ -79,7 +78,7 @@ class _ActivityTextFieldState extends ConsumerState<ActivityTextField> {
         autofocus: false,
         decoration: InputDecoration(
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12), // Adjust as needed
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
           border: InputBorder.none,
           focusedBorder: InputBorder.none,
           enabledBorder: InputBorder.none,

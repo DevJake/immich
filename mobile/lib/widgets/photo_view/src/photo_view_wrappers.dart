@@ -108,7 +108,6 @@ class _ImageWrapperState extends State<ImageWrapper> {
     }
   }
 
-  // Should be called only when _imageSize is not null
   ScaleBoundaries get scaleBoundaries {
     return ScaleBoundaries(
       widget.minScale ?? 0.0,
@@ -119,7 +118,6 @@ class _ImageWrapperState extends State<ImageWrapper> {
     );
   }
 
-  // retrieve image from the provider
   void _resolveImage() {
     final ImageStream newStream = widget.imageProvider.resolve(ImageConfiguration.empty);
     _updateSourceStream(newStream);

@@ -24,9 +24,6 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
   Drift get _db => attachedDatabase;
 
   Future<List<RemoteAlbum>> getAll({Set<SortRemoteAlbumsBy> sortBy = const {SortRemoteAlbumsBy.updatedAt}}) {
-    // Count non-trashed assets via the joined asset table. Filtering trashed assets in the
-    // join condition (instead of the where clause) keeps albums whose assets are all trashed
-    // in the result, the same way truly empty albums are kept
     final assetCount = _db.remoteAssetEntity.id.count(distinct: true);
 
     final query = _db.remoteAlbumEntity.select().join([
@@ -306,10 +303,6 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
     return assetIds.length;
   }
 
-  /// Inserts a placeholder `remote_asset_entity` row from a freshly-uploaded
-  /// local asset. Skips silently if a row with the same id or
-  /// (owner_id, checksum) already exists — sync will overwrite with the
-  /// authoritative server data once the AssetUploadReadyV1 event is processed.
   Future<void> upsertRemoteAssetStub({
     required String remoteId,
     required String ownerId,
@@ -478,10 +471,6 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
   }
 
   Future<List<String>> getLinkedAssetIds(String userId, String localAlbumId, String remoteAlbumId) async {
-    // Find remote asset ids that:
-    // 1. Belong to the provided local album (via local_album_asset_entity)
-    // 2. Have been uploaded (i.e. a matching remote asset exists for the same checksum & owner)
-    // 3. Are NOT already in the remote album (remote_album_asset_entity)
     final query = _db.remoteAssetEntity.selectOnly()
       ..addColumns([_db.remoteAssetEntity.id])
       ..join([
@@ -495,7 +484,6 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
           _db.localAlbumAssetEntity.assetId.equalsExp(_db.localAssetEntity.id),
           useColumns: false,
         ),
-        // Left join remote album assets to exclude those already in the remote album
         leftOuterJoin(
           _db.remoteAlbumAssetEntity,
           _db.remoteAlbumAssetEntity.assetId.equalsExp(_db.remoteAssetEntity.id) &
@@ -507,14 +495,13 @@ class RemoteAlbumRepository extends DatabaseAccessor<Drift> with $RemoteAlbumRep
         _db.remoteAssetEntity.ownerId.equals(userId) &
             _db.remoteAssetEntity.deletedAt.isNull() &
             _db.localAlbumAssetEntity.albumId.equals(localAlbumId) &
-            _db.remoteAlbumAssetEntity.assetId.isNull(), // only those not yet linked
+            _db.remoteAlbumAssetEntity.assetId.isNull(),
       );
 
     return query.map((row) => row.read(_db.remoteAssetEntity.id)!).get();
   }
 
   Future<List<RemoteAlbum>> getAlbumsContainingAsset(String assetId) async {
-    // Note: this needs to be 2 queries as the where clause filtering causes the assetCount to always be 1
     final albumIdsQuery = _db.remoteAlbumAssetEntity.selectOnly()
       ..addColumns([_db.remoteAlbumAssetEntity.albumId])
       ..where(_db.remoteAlbumAssetEntity.assetId.equals(assetId));

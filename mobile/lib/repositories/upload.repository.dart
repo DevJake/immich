@@ -48,7 +48,6 @@ class UploadRepository {
     return FileDownloader().reset(group: group);
   }
 
-  /// Get a list of tasks that are ENQUEUED or RUNNING
   Future<List<Task>> getActiveTasks(String group) {
     return FileDownloader().allTasks(group: group);
   }

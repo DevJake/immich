@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Partner } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { PartnerCreateDto, PartnerResponseDto, PartnerSearchDto, PartnerUpdateDto } from 'src/dtos/partner.dto.js';
@@ -10,23 +10,8 @@ import { BaseService } from 'src/services/base.service.js';
 
 @Injectable()
 export class PartnerService extends BaseService {
-  async create(auth: AuthDto, { sharedWithId }: PartnerCreateDto): Promise<PartnerResponseDto> {
-    const partnerId: PartnerIds = { sharedById: auth.user.id, sharedWithId };
-    const exists = await this.partnerRepository.get(partnerId);
-    if (exists) {
-      throw new BadRequestException(`Partner already exists`);
-    }
-
-    const user = await this.userRepository.get(sharedWithId, {});
-    if (!user) {
-      this.logger.debug('Partner creation failed: user not found');
-      throw new BadRequestException('Invalid user');
-    }
-
-    const partner = await this.partnerRepository.create(partnerId);
-    this.resourceRepository.send({ userIds: [auth.user.id, sharedWithId], changed: [Resource.partners()] });
-    this.resourceRepository.send({ userIds: [sharedWithId], changed: [Resource.mapMarkers()] });
-    return this.mapPartner(partner, SharingDirection.SharedBy);
+  create(_auth: AuthDto, _dto: PartnerCreateDto): Promise<PartnerResponseDto> {
+    return Promise.reject(new ForbiddenException('Partner sharing is disabled on this server'));
   }
 
   async remove(auth: AuthDto, sharedWithId: string): Promise<void> {

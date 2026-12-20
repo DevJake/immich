@@ -70,8 +70,6 @@ class Timeline extends ConsumerWidget {
         return ProviderScope(
           key: ObjectKey(timelineService),
           overrides: [
-            // overrideWithValue keeps the scoped args in sync with the latest constraints on rebuilds,
-            // a function override would stay locked to the first frame's constraints for the whole session
             timelineArgsProvider.overrideWithValue(
               TimelineArgs(
                 maxWidth: constraints.maxWidth,
@@ -162,7 +160,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
   void didUpdateWidget(covariant _SliverTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.maxWidth != oldWidget.maxWidth) {
-      // The updated args already regenerate the segments, only remember the scroll position to restore it afterwards
       final segments = ref.read(timelineSegmentProvider).valueOrNull;
       if (segments != null && _scrollController.hasClients) {
         _restoreAssetIndex = _getCurrentAssetIndex(segments);
@@ -170,15 +167,9 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     }
   }
 
-  // Capture iOS status bar tap
   @override
   void handleStatusBarTap() {
-    // Routes may be pushed non-opaquely on top of the timeline (such as the asset viewer), or the timeline
-    // may be in a background tab. In either case, `handleStatusBarTap()` still fires
-    // Make sure the timeline is the primary route before scrolling to the top
     final routeData = context.findAncestorWidgetOfExactType<RouteDataScope>()?.routeData;
-    // The tap is generated async, so it can arrive after a route pop has started (due to a back button or similar)
-    // Check if route is alive and not exiting before taking action
     final observers = Navigator.maybeOf(context)?.widget.observers ?? const <NavigatorObserver>[];
     final isRouteTransitioning = observers.whereType<TransitioningRouteObserver>().any(
       (observer) => observer.hasTransitioningRoute,
@@ -323,19 +314,14 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     super.dispose();
   }
 
-  /// Track whether the timeline is moving fast enough to defer per-row asset loading
   bool _onScrollVelocityNotification(ScrollNotification notification) {
-    // Only consider the primary timeline ScrollView (no nested views) and update events
     if (notification.depth != 0 || notification is! ScrollUpdateNotification) {
       return false;
     }
 
-    // Use Flutter's built in fast velocity tracking
     if (_scrollController.position.recommendDeferredLoading(context)) {
       ref.read(timelineStateProvider.notifier).setRecommendDeferredLoading(true);
 
-      // We cannot rely on scroll end events, as the timeline scrubber jumps from position
-      // to position, resulting in large spikes in velocity followed by low velocity
       _fastScrollDebouncer.run(() => ref.read(timelineStateProvider.notifier).setRecommendDeferredLoading(false));
     }
     return false;
@@ -352,17 +338,14 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
   void _scrollToDate(DateTime date) {
     final asyncSegments = ref.read(timelineSegmentProvider);
     asyncSegments.whenData((segments) {
-      // Find the segment that contains assets from the target date
       final targetSegment = segments.firstWhereOrNull((segment) {
         if (segment.bucket is TimeBucket) {
           final segmentDate = (segment.bucket as TimeBucket).date;
-          // Check if the segment date matches the target date (year, month, day)
           return segmentDate.year == date.year && segmentDate.month == date.month && segmentDate.day == date.day;
         }
         return false;
       });
 
-      // If exact date not found, try to find the closest month
       final fallbackSegment =
           targetSegment ??
           segments.firstWhereOrNull((segment) {
@@ -374,7 +357,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
           });
 
       if (fallbackSegment != null) {
-        // Scroll to the segment with a small offset to show the header
         final targetOffset = fallbackSegment.startOffset - 50;
         _scrollController.animateTo(
           targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
@@ -416,8 +398,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
         child: PrimaryScrollController(
           controller: _scrollController,
           child: Scaffold(
-            // This removes the built in Scaffold `handleStatusBarTap` implementation, preventing duplicate
-            // events when we provide our own
             primary: false,
             resizeToAvoidBottomInset: false,
             floatingActionButton: const DownloadStatusFloatingButton(),
@@ -469,7 +449,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
                               },
                               childCount: childCount,
                               addAutomaticKeepAlives: false,
-                              // We add repaint boundary around tiles, so skip the auto boundaries
                               addRepaintBoundaries: false,
                             ),
                           ),
@@ -524,9 +503,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     );
   }
 
-  /// An offset of system UI separate from safe area
-  ///
-  /// iPhone Duo puts the status bar and cameras outside of Flutter 3.47.9 safe area
   ({double top, double bottom}) _systemUiOverScrubber(
     BuildContext context,
     List<Rect> systemOcclusions,
@@ -535,7 +511,6 @@ class _SliverTimelineState extends ConsumerState<_SliverTimeline> with WidgetsBi
     final screen = MediaQuery.sizeOf(context);
     final isScrubberOnLeft = Directionality.of(context) == TextDirection.rtl;
 
-    // Connected to the side
     final onScrubberEdge = systemOcclusions.where(
       (occlusion) => isScrubberOnLeft ? occlusion.left <= 0 : occlusion.right >= screen.width,
     );

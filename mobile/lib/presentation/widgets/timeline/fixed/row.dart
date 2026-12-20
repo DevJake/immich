@@ -166,13 +166,11 @@ class RenderFixedRow extends RenderBox
       size = constraints.smallest;
       return;
     }
-    // Use the entire width of the parent for the row.
     size = Size(constraints.maxWidth, height);
 
     final flipMainAxis = textDirection == TextDirection.rtl;
     int childIndex = 0;
     double currentX = flipMainAxis ? size.width - (widths.firstOrNull ?? 0) : 0;
-    // Layout each child horizontally.
     while (child != null && childIndex < widths.length) {
       final width = widths[childIndex];
       final childConstraints = BoxConstraints.tight(Size(width, height));

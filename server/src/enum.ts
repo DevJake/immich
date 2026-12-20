@@ -409,6 +409,7 @@ export enum SystemMetadataKey {
   VersionCheckState = 'version-check-state',
   License = 'license',
   IntegrityChecksumCheckpoint = 'integrity-checksum-checkpoint',
+  UploadFailureReports = 'fork-upload-failures',
 }
 
 export enum UserMetadataKey {
@@ -424,6 +425,7 @@ export const UserMetadataKeySchema = z
 
 export enum AssetMetadataKey {
   MobileApp = 'mobile-app',
+  DeviceImport = 'fork-device-import',
 }
 
 export enum UserAvatarColor {

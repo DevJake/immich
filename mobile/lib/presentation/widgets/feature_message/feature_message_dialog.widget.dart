@@ -65,7 +65,6 @@ class _FeatureMessageDialogState extends State<_FeatureMessageDialog> with Singl
 
   List<Color> _borderColors(BuildContext context) {
     final scheme = context.colorScheme;
-    // Mute the hues toward the surface and drop opacity in dark mode to keep it gentle.
     Color tone(Color c) => context.isDarkTheme ? Color.lerp(c, scheme.surface, 0.45)!.withValues(alpha: 0.6) : c;
     return [tone(scheme.primary), tone(scheme.tertiary), tone(scheme.secondary), tone(scheme.primary)];
   }
@@ -140,14 +139,12 @@ class _FeatureMessageDialogState extends State<_FeatureMessageDialog> with Singl
                         decoration: BoxDecoration(
                           borderRadius: const BorderRadius.all(Radius.circular(100)),
                           boxShadow: [
-                            // Soft wide primary glow.
                             BoxShadow(
                               color: context.primaryColor.withValues(alpha: 0.38),
                               blurRadius: 22,
                               spreadRadius: -4,
                               offset: const Offset(0, 10),
                             ),
-                            // Tight contact shadow for grounding.
                             BoxShadow(
                               color: context.primaryColor.withValues(alpha: 0.22),
                               blurRadius: 6,

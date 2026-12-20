@@ -6,13 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 
-/// Mapping of pinch to zoom on the timeline grid to the number of columns displayed. Directly drives the `timelineTilesPerRow` setting
 class TimelinePinchZoom extends ConsumerStatefulWidget {
   const TimelinePinchZoom({super.key, required this.onColumnCountWillChange, required this.child});
 
-  /// Callback when a column count change is expected
-  ///
-  /// This is called immediately before the new count is written to the setting, while the gesture is still actively resolving
   final VoidCallback onColumnCountWillChange;
 
   final Widget child;
@@ -68,7 +64,6 @@ class _TimelinePinchZoomState extends ConsumerState<TimelinePinchZoom> {
   }
 }
 
-/// accepts a gesture even though it should reject it (because child won)
 class _CustomScaleGestureRecognizer extends ScaleGestureRecognizer {
   @override
   void rejectGesture(int pointer) {

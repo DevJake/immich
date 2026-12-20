@@ -12,6 +12,4 @@ Drift Function(Ref ref) driftOverride(Drift drift) => (ref) {
   return drift;
 };
 
-/// Direct database access for the repositories that have not yet been migrated to `Store`
-// TODO(rewrite): Remove this provider once all repositories have migrated to `Store`
 final driftProvider = Store.db;

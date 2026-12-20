@@ -42,13 +42,10 @@ class MemoryCard extends StatelessWidget {
                   ? asset.width! / asset.height!
                   : constraints.maxWidth / constraints.maxHeight;
 
-              // Determine the fit using the aspect ratio
               BoxFit fit = BoxFit.contain;
               if (asset.width != null && asset.height != null) {
                 final phoneAspectRatio = constraints.maxWidth / constraints.maxHeight;
-                // Look for a 25% difference in either direction
                 if (phoneAspectRatio * .75 < r && phoneAspectRatio * 1.25 > r) {
-                  // Cover to look nice if we have nearly the same aspect ratio
                   fit = BoxFit.cover;
                 }
               }
@@ -94,7 +91,6 @@ class _BlurredBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (asset.thumbHash != null) {
-      // Use a nice cheap blur hash image decoration
       return DecoratedBox(
         decoration: BoxDecoration(
           image: DecorationImage(
@@ -105,9 +101,6 @@ class _BlurredBackdrop extends StatelessWidget {
         child: Container(color: Colors.black.withValues(alpha: 0.2)),
       );
     } else {
-      // Fall back to using a more expensive image filtered
-      // Since the ImmichImage is already precached, we can
-      // safely use that as the image provider
       return ImageFiltered(
         imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
         child: DecoratedBox(

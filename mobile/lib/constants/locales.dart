@@ -1,9 +1,7 @@
 import 'dart:ui';
 
 const Map<String, Locale> locales = {
-  // Default locale
   'English (en)': Locale('en'),
-  // Additional locales
   'Arabic (ar)': Locale('ar'),
   'Basque (eu)': Locale('eu'),
   'Belarusian (be)': Locale('be'),

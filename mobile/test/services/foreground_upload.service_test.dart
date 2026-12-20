@@ -1,18 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
+import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
+import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
+import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
+import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -22,6 +30,8 @@ import '../infrastructure/repository.mock.dart';
 import '../mocks/asset_entity.mock.dart';
 import '../repository.mocks.dart';
 import '../service.mocks.dart';
+
+class MockUploadFailureReportApiRepository extends Mock implements UploadFailureReportApiRepository {}
 
 void main() {
   late ForegroundUploadService sut;
@@ -47,6 +57,8 @@ void main() {
 
     registerFallbackValue(File('file'));
     registerFallbackValue(<String, String>{});
+    registerFallbackValue(const PrivateUploadFailureCounts(locked: 0, safetyNet: 0, reasons: {}));
+    registerFallbackValue(LocalAssetStub.image1);
   });
 
   setUp(() {
@@ -280,7 +292,9 @@ void main() {
       when(() => mockStorageRepository.getFileForAsset(accepted.id)).thenAnswer((_) async => File('/path/IMG_1.JPG'));
       when(() => mockAssetMediaRepository.getOriginalFilename(refused.id)).thenAnswer((_) async => 'AAAAA');
       when(() => mockAssetMediaRepository.getOriginalFilename(accepted.id)).thenAnswer((_) async => 'IMG_1.JPG');
-      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [refused, accepted]);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [BackupCandidate(asset: refused), BackupCandidate(asset: accepted)]);
       when(() => mockBackupRepository.markIfUnsupported(refused.id, '.djvu')).thenAnswer((_) async => true);
       when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
       final uploaded = captureOriginalFileNames();
@@ -295,6 +309,325 @@ void main() {
 
       expect(uploaded, hasLength(2));
       expect(errors, [refused.localId, refused.localId, refused.localId]);
+    });
+  });
+
+  Future<List<Map<String, String>>> uploadOne(BackupCandidate candidate, {required bool livePhoto}) async {
+    final asset = candidate.asset;
+    final mockEntity = MockAssetEntity();
+    when(() => mockEntity.isLivePhoto).thenReturn(livePhoto);
+    when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+    when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => mockEntity);
+    when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+    when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/path/still.heic'));
+    when(() => mockStorageRepository.getMotionFileForAsset(asset)).thenAnswer((_) async => File('/path/motion.mov'));
+    when(() => mockAssetMediaRepository.getOriginalFilename(asset.id)).thenAnswer((_) async => 'IMG_1.HEIC');
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate]);
+    when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
+    final captured = captureFields();
+
+    await sut.uploadCandidates('user', Completer());
+
+    return captured;
+  }
+
+  test('upload: a locked candidate is sent with visibility locked', () async {
+    final still = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.locked),
+      livePhoto: false,
+    );
+    final live = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.locked),
+      livePhoto: true,
+    );
+
+    expect(still.map((fields) => fields['visibility']), ['locked']);
+    expect(live.map((fields) => fields['visibility']), ['locked', 'locked']);
+    expect(live.last['livePhotoVideoId'], 'remote-1');
+  });
+
+  test('upload: a safety-net candidate is sent with visibility hidden', () async {
+    final still = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: false,
+    );
+    final live = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: true,
+    );
+
+    expect(still.map((fields) => fields['visibility']), ['hidden']);
+    expect(live.map((fields) => fields['visibility']), ['hidden', 'hidden']);
+    expect(live.last['livePhotoVideoId'], 'remote-1');
+  });
+
+  test('a timeline candidate is sent without a visibility field', () async {
+    final still = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
+
+    expect(still.single.containsKey('visibility'), isFalse);
+  });
+
+  test('upload: a locked candidate is marked as a device import and other candidates are not', () async {
+    List<String> metadataKeys(Map<String, String> fields) => [
+      for (final item in jsonDecode(fields['metadata'] ?? '[]') as List) (item as Map)['key'] as String,
+    ];
+
+    final locked = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.locked),
+      livePhoto: true,
+    );
+    final safetyNet = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: false,
+    );
+    final timeline = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
+
+    expect(locked.map(metadataKeys), everyElement(['fork-device-import']));
+    expect(locked, hasLength(2));
+    expect(metadataKeys(safetyNet.single), isEmpty);
+    expect(metadataKeys(timeline.single), isEmpty);
+  });
+
+  group('iOS private asset files', () {
+    late MockDeviceAssetFileRepository deviceAssetFiles;
+    late List<(String, Map<String, String>)> uploads;
+
+    setUp(() {
+      deviceAssetFiles = MockDeviceAssetFileRepository();
+      sut = ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        deviceAssetFiles: deviceAssetFiles,
+      );
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+      uploads = [];
+      when(
+        () => mockUploadRepository.uploadFile(
+          file: any(named: 'file'),
+          originalFileName: any(named: 'originalFileName'),
+          fields: any(named: 'fields'),
+          cancelToken: any(named: 'cancelToken'),
+          onProgress: any(named: 'onProgress'),
+          logContext: any(named: 'logContext'),
+        ),
+      ).thenAnswer((invocation) async {
+        uploads.add((
+          (invocation.namedArguments[#file] as File).path,
+          Map.of(invocation.namedArguments[#fields] as Map<String, String>),
+        ));
+        return UploadResult.success(remoteAssetId: 'remote-${uploads.length}');
+      });
+    });
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('upload: on iOS a hidden photo photo_manager cannot fetch uploads from the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+      final errors = <String>[];
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: UploadCallbacks(onError: (_, message) => errors.add(message)),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(errors, isEmpty);
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2['visibility'], 'locked');
+    });
+
+    test('upload: on iOS a hidden live photo sends its native motion part locked, then its still', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image2;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(() => deviceAssetFiles.getFiles(asset.id)).thenAnswer(
+        (_) async => DeviceAssetFiles(file: File('/export/IMG_0002.HEIC'), motionFile: File('/export/IMG_0002.MOV')),
+      );
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: const UploadCallbacks(),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0002.MOV', '/export/IMG_0002.HEIC']);
+      expect(uploads.map((upload) => upload.$2['visibility']), ['locked', 'locked']);
+      expect(uploads.last.$2['livePhotoVideoId'], 'remote-1');
+    });
+
+    test('upload: on iOS a non-picked burst frame always uploads from the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      final entity = MockAssetEntity();
+      when(() => entity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+      when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/pm/IMG_0001.HEIC'));
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: const UploadCallbacks(),
+        uploadVisibility: UploadVisibility.safetyNet,
+      );
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2['visibility'], 'hidden');
+    });
+
+    test('upload: on iOS a timeline asset photo_manager cannot fetch falls back to the native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      when(
+        () => deviceAssetFiles.getFiles(asset.id),
+      ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0001.HEIC')));
+
+      await sut.uploadSingleAsset(asset, null, callbacks: const UploadCallbacks());
+
+      expect(uploads.map((upload) => upload.$1), ['/export/IMG_0001.HEIC']);
+      expect(uploads.single.$2.containsKey('visibility'), isFalse);
+    });
+
+    test('upload: on Android a missing asset never asks for a native export', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final asset = LocalAssetStub.image1;
+      when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => null);
+      final errors = <String>[];
+
+      await sut.uploadSingleAsset(
+        asset,
+        null,
+        callbacks: UploadCallbacks(onError: (_, message) => errors.add(message)),
+        uploadVisibility: UploadVisibility.locked,
+      );
+
+      expect(errors, hasLength(1));
+      expect(uploads, isEmpty);
+      verifyNever(() => deviceAssetFiles.getFiles(any()));
+    });
+  });
+
+  group('private upload failures', () {
+    late MockUploadFailureReportApiRepository reportApi;
+    final locked = LocalAssetStub.image1;
+    final safetyNet = LocalAssetStub.image2;
+    final timeline = LocalAssetStub.image1.copyWith(id: 'timeline');
+
+    setUp(() {
+      reportApi = MockUploadFailureReportApiRepository();
+      when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
+      sut = ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        failureReports: UploadFailureReportService(reportApi, appVersion: () async => '4.0.0'),
+      );
+      final mockEntity = MockAssetEntity();
+      when(() => mockEntity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+      when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => mockEntity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(any())).thenAnswer((_) async => true);
+      when(() => mockStorageRepository.getFileForAsset(any())).thenAnswer((_) async => File('/path/IMG_1.HEIC'));
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => 'IMG_1.HEIC');
+      when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          BackupCandidate(asset: locked, uploadVisibility: UploadVisibility.locked),
+          BackupCandidate(asset: safetyNet, uploadVisibility: UploadVisibility.safetyNet),
+          BackupCandidate(asset: timeline),
+        ],
+      );
+    });
+
+    void answerUploads(Future<UploadResult> Function(String logContext) answer) {
+      when(
+        () => mockUploadRepository.uploadFile(
+          file: any(named: 'file'),
+          originalFileName: any(named: 'originalFileName'),
+          fields: any(named: 'fields'),
+          cancelToken: any(named: 'cancelToken'),
+          onProgress: any(named: 'onProgress'),
+          logContext: any(named: 'logContext'),
+        ),
+      ).thenAnswer((invocation) => answer(invocation.namedArguments[#logContext] as String));
+    }
+
+    List<PrivateUploadFailureCounts> sentReports() =>
+        verify(() => reportApi.report(captureAny(), '4.0.0')).captured.cast<PrivateUploadFailureCounts>();
+
+    for (final sequential in [false, true]) {
+      test(
+        'private failures: a foreground run reports failed private uploads once (sequential: $sequential)',
+        () async {
+          when(() => mockStorageRepository.getAssetEntityForAsset(safetyNet)).thenAnswer((_) async => null);
+          answerUploads((_) async => UploadResult.error(errorMessage: 'ClientException: Connection reset by peer'));
+
+          await sut.uploadCandidates('user', Completer(), useSequentialUpload: sequential);
+
+          final report = sentReports().single;
+          expect(report.locked, 1);
+          expect(report.safetyNet, 1);
+          expect(report.reasons, {'network': 1, 'asset not found': 1});
+        },
+      );
+    }
+
+    test('private failures: uploads cut short by a cancelled run are not reported', () async {
+      final cancelToken = Completer<void>();
+      answerUploads((logContext) async {
+        if (!cancelToken.isCompleted) {
+          cancelToken.complete();
+        }
+        return UploadResult.error(errorMessage: 'ClientException: Connection closed while receiving data');
+      });
+
+      await sut.uploadCandidates('user', cancelToken);
+
+      verifyNever(() => reportApi.report(any(), any()));
+    });
+
+    test('private failures: a cancelled upload is not reported', () async {
+      answerUploads((_) async => UploadResult.cancelled());
+
+      await sut.uploadCandidates('user', Completer());
+
+      verifyNever(() => reportApi.report(any(), any()));
+    });
+
+    test('private failures: duplicates the server already has are not reported', () async {
+      when(() => mockAssetService.getLocalAsset(locked.id)).thenAnswer((_) async => locked.copyWith(remoteId: 'r'));
+      answerUploads((_) async => UploadResult.success(remoteAssetId: 'existing'));
+
+      await sut.uploadCandidates('user', Completer());
+
+      verifyNever(() => reportApi.report(any(), any()));
+    });
+
+    test('private failures: a report that cannot be sent does not fail the run', () async {
+      when(() => reportApi.report(any(), any())).thenThrow(Exception('offline'));
+      answerUploads((_) async => UploadResult.error(statusCode: 500, errorMessage: 'Upload failed with status 500'));
+
+      await expectLater(sut.uploadCandidates('user', Completer()), completes);
+
+      verify(() => reportApi.report(any(), any())).called(1);
     });
   });
 }

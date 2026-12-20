@@ -3,20 +3,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'album.model.freezed.dart';
 
-enum AlbumAssetOrder {
-  // do not change this order!
-  asc,
-  desc,
-}
+enum AlbumAssetOrder { asc, desc }
 
-enum AlbumUserRole {
-  // do not change this order!
-  editor,
-  viewer,
-  owner,
-}
+enum AlbumUserRole { editor, viewer, owner }
 
-// Model for an album stored in the server
 @freezed
 abstract class RemoteAlbum with _$RemoteAlbum {
   const factory RemoteAlbum({

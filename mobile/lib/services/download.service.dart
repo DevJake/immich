@@ -25,7 +25,6 @@ class DownloadService {
   void Function(TaskStatusUpdate)? onLivePhotoDownloadStatus;
   void Function(TaskProgressUpdate)? onTaskProgress;
 
-  /// Active Live Photo IDs undergoing saving
   final Set<String> _savingLivePhotoIds = {};
 
   DownloadService(this._fileMediaRepository, this._downloadRepository) {
@@ -39,7 +38,6 @@ class DownloadService {
   }
 
   Future<void> _savePreviouslyCompletedLivePhotos() async {
-    // Specifically fetch Live Photo video components only, as to not double fetch assets
     final records = await _downloadRepository.getLiveVideoTasks();
     final completedIds = records.map((record) => LivePhotosMetadata.fromJson(record.task.metaData).id).toSet();
     for (final id in completedIds) {
@@ -124,7 +122,6 @@ class DownloadService {
       return false;
     }
 
-    // Write semaphore for this `livePhotoId`
     if (!_savingLivePhotoIds.add(livePhotosId)) {
       return false;
     }
@@ -142,7 +139,6 @@ class DownloadService {
 
       return result != null;
     } on PlatformException catch (error, stack) {
-      // Handle saving MotionPhotos on iOS
       if (error.code.startsWith('PHPhotosErrorDomain')) {
         final result = await _fileMediaRepository.saveImageWithFile(imageFilePath, title: title);
         return result != null;

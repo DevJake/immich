@@ -30,7 +30,6 @@ void main() {
         const requested = ['asset-1', 'asset-2', 'asset-3'];
         const removed = ['asset-1', 'asset-3'];
 
-        // The server rejected 'asset-2'
         when(
           () => mocks.albumApi.removeAssets(albumId, requested),
         ).thenAnswer((_) async => (removed: removed, failed: ['asset-2']));

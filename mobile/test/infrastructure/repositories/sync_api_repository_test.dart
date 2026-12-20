@@ -57,7 +57,6 @@ void main() {
     when(() => mockApiService.apiClient).thenReturn(mockApiClient);
     when(() => mockApiService.syncApi).thenReturn(mockSyncApi);
     when(() => mockApiClient.basePath).thenReturn('http://demo.immich.app/api');
-    // Mock HTTP client behavior
     when(() => mockHttpClient.send(any())).thenAnswer((_) async => mockStreamedResponse);
     when(() => mockStreamedResponse.statusCode).thenReturn(200);
     when(() => mockStreamedResponse.stream).thenAnswer((_) => http.ByteStream(responseStreamController.stream));
@@ -103,7 +102,6 @@ void main() {
 
     final streamChangesFuture = streamChanges(onDataCallback, const ServerVersion(major: 3, minor: 0, patch: 0));
 
-    // Give the stream subscription time to start (longer delay to account for mock delay)
     await Future.delayed(const Duration(milliseconds: 50));
 
     for (int i = 0; i < testBatchSize; i++) {
@@ -168,7 +166,6 @@ void main() {
       onTimeout: () => fail('First batch was not processed within timeout'),
     );
 
-    // emit a single event to skip batching and trigger finally
     responseStreamController.add(
       utf8.encode(
         _createJsonLine(SyncEntityType.userDeleteV1.toString(), SyncUserDeleteV1(userId: "user100").toJson(), 'ack100'),
@@ -206,7 +203,6 @@ void main() {
 
     await Future.delayed(const Duration(milliseconds: 50));
 
-    // Batch 1
     for (int i = 0; i < testBatchSize; i++) {
       responseStreamController.add(
         utf8.encode(

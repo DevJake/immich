@@ -15,6 +15,7 @@ import 'package:immich_mobile/data/db/main/table/remote/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/device_import.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
@@ -76,7 +77,6 @@ class MediumRepositoryContext {
         );
   }
 
-  /// Seeds a user into `authUserEntity` as the currently authenticated user
   Future<AuthUserEntityData> newAuthUser({String? id, String? email, bool? isAdmin, AvatarColor? avatarColor}) async {
     id ??= TestUtils.uuid();
     return db
@@ -176,6 +176,12 @@ class MediumRepositoryContext {
             longitude: _resolveOption(longitude, TestUtils.randDouble(-180, 180)),
           ),
         );
+  }
+
+  Future<RemoteAssetDeviceImportEntityData> newRemoteAssetDeviceImport({required String assetId}) {
+    return db
+        .into(db.remoteAssetDeviceImportEntity)
+        .insertReturning(RemoteAssetDeviceImportEntityCompanion(assetId: .new(assetId)));
   }
 
   Future<RemoteAlbumEntityData> newRemoteAlbum({
@@ -289,6 +295,8 @@ class MediumRepositoryContext {
     int? orientation,
     DateTime? updatedAt,
     bool? unsupported,
+    bool? isHidden,
+    bool? isSafetyNet,
   }) async {
     id ??= TestUtils.uuid();
     createdAt ??= TestUtils.date();
@@ -314,11 +322,12 @@ class MediumRepositoryContext {
             latitude: .new(latitude ?? TestUtils.randDouble(-90, 90)),
             longitude: .new(longitude ?? TestUtils.randDouble(-180, 180)),
             unsupported: .new(unsupported ?? false),
+            isHidden: .new(isHidden ?? false),
+            isSafetyNet: .new(isSafetyNet ?? false),
           ),
         );
   }
 
-  /// Seeds a trashed local asset into `trashedLocalAssetEntity`
   Future<TrashedLocalAssetEntityData> newTrashedLocalAsset({
     String? id,
     required String albumId,
@@ -354,6 +363,7 @@ class MediumRepositoryContext {
     BackupSelection? backupSelection,
     bool? isIosSharedAlbum,
     String? linkedRemoteAlbumId,
+    LocalAlbumKind? kind,
   }) {
     id ??= TestUtils.uuid();
     return db
@@ -366,6 +376,7 @@ class MediumRepositoryContext {
             backupSelection: .new(backupSelection ?? .none),
             isIosSharedAlbum: .new(isIosSharedAlbum ?? false),
             linkedRemoteAlbumId: .new(linkedRemoteAlbumId),
+            kind: .new(kind ?? .user),
           ),
         );
   }

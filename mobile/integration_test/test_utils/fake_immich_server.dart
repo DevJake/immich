@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// A dummy localhost server that implements only the endpoints that remote-sync touches.
 class FakeImmichServer {
   FakeImmichServer._(this._server, this.version);
 
@@ -17,13 +16,10 @@ class FakeImmichServer {
 
   String get endpoint => 'http://${_server.address.host}:${_server.port}/api';
 
-  /// Resolves when the sync isolate opens `POST /sync/stream`.
   Future<SyncStream> get streamOpened => _streamOpened.future;
 
-  /// How many `/sync/stream` requests have opened so far.
   int get streamOpenCount => _streamOpens.length;
 
-  /// Resolves when the [n]-th (1-indexed) `/sync/stream` opens.
   Future<SyncStream> streamOpenedNth(int n) {
     if (_streamOpens.length >= n) {
       return Future.value(_streamOpens[n - 1]);
@@ -39,7 +35,6 @@ class FakeImmichServer {
   }
 
   void _listen() {
-    // A connection torn down mid-write during teardown is expected
     _server.listen((request) => unawaited(_route(request).catchError((_) {})));
   }
 
@@ -71,10 +66,8 @@ class FakeImmichServer {
     request.response
       ..statusCode = HttpStatus.ok
       ..headers.contentType = ContentType('application', 'jsonlines+json')
-      ..contentLength =
-          -1 // chunked: stays open to stream incrementally
+      ..contentLength = -1
       ..bufferOutput = false;
-    // Flush headers so the client's send() resolves and enters its read loop.
     await request.response.flush();
     final stream = SyncStream._(request.response);
     _streamOpens.add(stream);
@@ -107,14 +100,12 @@ class FakeImmichServer {
   }
 }
 
-/// Handle to the open `/sync/stream` response: push jsonlines events, then end.
 class SyncStream {
   SyncStream._(this._response);
 
   final HttpResponse _response;
   bool _closed = false;
 
-  /// [data] should be a Sync*V1 DTO's `toJson()` so the parser's `fromJson` round-trips it.
   void send({required String type, required Object data, required String ack}) {
     if (_closed) {
       return;

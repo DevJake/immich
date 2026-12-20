@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:immich_ui/src/components/text_input.dart';
 
-/// An ImmichTextInput customized for receiving email addresses
 class ImmichEmailInput extends ImmichTextInput {
   const ImmichEmailInput({
     super.key,

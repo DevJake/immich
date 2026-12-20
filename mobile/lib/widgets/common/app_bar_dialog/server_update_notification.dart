@@ -31,7 +31,6 @@ class ServerUpdateNotification extends HookConsumerWidget {
         } else if (Platform.isAndroid) {
           url = kImmichPlayStoreLink;
         } else {
-          // Fallback to latest release for other/unknown platforms
           url = kImmichLatestRelease;
         }
       }

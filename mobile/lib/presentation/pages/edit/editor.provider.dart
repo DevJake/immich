@@ -65,8 +65,6 @@ class EditorProvider extends Notifier<EditorState> {
     state = state.copyWith(crop: crop, hasUnsavedEdits: true);
   }
 
-  /// Returns the required shift that has to be done to fit a segment in a given
-  /// constraint
   double _shiftIntoBounds(double start, double end, {double min = 0.0, double max = 1.0}) {
     if (start < min) {
       return min - start;
@@ -78,16 +76,11 @@ class EditorProvider extends Notifier<EditorState> {
   }
 
   void setAspectRatio(CropAspectRatio preset) {
-    // Expand the initial selection into a square. We have to keep the longest
-    // side the same as before when the user changes the aspect ratio. Otherwise
-    // the selection might shrink
     Rect startingSquare = Rect.fromCenter(
       center: state.crop.center,
       width: state.crop.longestSide,
       height: state.crop.longestSide,
     );
-    // If one side of the square is outside of the image border after the
-    // expansion, move it towards the center of the required amount
     final dx = _shiftIntoBounds(startingSquare.left, startingSquare.right);
     final dy = _shiftIntoBounds(startingSquare.top, startingSquare.bottom);
     startingSquare = startingSquare.shift(Offset(dx, dy));
@@ -118,7 +111,6 @@ class EditorProvider extends Notifier<EditorState> {
 
   void flipHorizontally() {
     if (state.rotationAngle % 180 != 0) {
-      // When rotated 90 or 270 degrees, flipping horizontally is equivalent to flipping vertically
       state = state.copyWith(flipVertical: !state.flipVertical, hasUnsavedEdits: true);
     } else {
       state = state.copyWith(flipHorizontal: !state.flipHorizontal, hasUnsavedEdits: true);
@@ -127,7 +119,6 @@ class EditorProvider extends Notifier<EditorState> {
 
   void flipVertically() {
     if (state.rotationAngle % 180 != 0) {
-      // When rotated 90 or 270 degrees, flipping vertically is equivalent to flipping horizontally
       state = state.copyWith(flipHorizontal: !state.flipHorizontal, hasUnsavedEdits: true);
     } else {
       state = state.copyWith(flipVertical: !state.flipVertical, hasUnsavedEdits: true);

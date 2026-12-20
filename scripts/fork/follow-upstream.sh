@@ -19,6 +19,30 @@ sensitive_paths=(
   server/src/app.module.ts
 )
 
+strip_subject="chore(fork): strip mobile comments"
+flutter_bin="${IMMICH_FORK_FLUTTER_BIN:-/data/tools/flutter-3.47.9/bin}"
+
+strip_and_commit() {
+  local strip_script="${IMMICH_FORK_STRIP:-$PWD/scripts/fork/strip-mobile-comments}"
+  [ -x "$strip_script" ] || return 0
+  PATH="$flutter_bin:$PATH" "$strip_script" >/dev/null || return 1
+  git add -u -- mobile
+  git diff --cached --quiet -- mobile || git commit -q -m "$strip_subject"
+}
+
+port_commits() {
+  local from="$1" source="$2" commit subject
+  while read -r commit subject; do
+    if [ "$subject" = "$strip_subject" ]; then
+      strip_and_commit || return 1
+      continue
+    fi
+    git cherry-pick -x "$commit" >/dev/null 2>&1 || return 1
+  done < <(git log --reverse --topo-order --no-merges --format='%H %s' "$from..$source")
+  strip_and_commit
+}
+
+main() {
 notify() { notify-jake "$1" "Immich fork update" "${2:-default}" || true; }
 trap 'notify "The weekly Immich fork update failed unexpectedly at line $LINENO; Loui'"'"'s server was not changed. Check: journalctl --user -u immich-fork-follow" high' ERR
 
@@ -49,7 +73,7 @@ wt -y switch -c "$target_branch" --base "$latest" >/dev/null 2>&1 || git worktre
 worktree="$(git worktree list --porcelain | awk -v b="refs/heads/$target_branch" '$1=="worktree"{p=$2} $1=="branch" && $2==b {print p}')"
 cd "$worktree"
 
-if ! git cherry-pick -x "${deployed}..${source_branch}" >/dev/null 2>&1; then
+if ! port_commits "$deployed" "$source_branch"; then
   git cherry-pick --abort || true
   notify "View-as did not apply cleanly to Immich $latest (deployed: $deployed). Loui's server stays on $deployed. An agent needs to port it by hand (worktree $worktree)." high
   exit 1
@@ -78,4 +102,9 @@ if just ship-friend "$tag" > "$worktree/follow-upstream-ship.log" 2>&1; then
 else
   notify "Deploying $tag to Loui's server failed and was rolled back to $deployed (log: $worktree/follow-upstream-ship.log)." high
   exit 1
+fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
 fi

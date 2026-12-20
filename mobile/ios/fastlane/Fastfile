@@ -1,29 +1,12 @@
-# This file contains the fastlane.tools configuration
-# You can find the documentation at https://docs.fastlane.tools
-#
-# For a list of all available actions, check out
-#
-#     https://docs.fastlane.tools/actions
-#
-# For a list of all available plugins, check out
-#
-#     https://docs.fastlane.tools/plugins/available-plugins
-#
-
-# Uncomment the line if you want fastlane to automatically update itself
-# update_fastlane
-
 default_platform(:ios)
 
 platform :ios do
-  # Constants
   TEAM_ID = "2W7AC6T8T5"
   CODE_SIGN_IDENTITY = "Apple Distribution: FUTO Holdings, Inc. (#{TEAM_ID})"
   BASE_BUNDLE_ID = "app.alextran.immich"
   DEV_BUNDLE_ID  = "tech.futo.immich.testflight"
   DEV_GROUP_ID   = "group.app.immich.share.testflight"
 
-  # Helper method to get App Store Connect API key
   def get_api_key
     app_store_connect_api_key(
       key_id: ENV["APP_STORE_CONNECT_API_KEY_ID"],
@@ -34,21 +17,18 @@ platform :ios do
     )
   end
 
-  # Xcode build phases need mise trust saved to disk.
   def trust_mise_configs
     return unless system("command -v mise > /dev/null 2>&1")
     sh("mise trust ../../../mise.toml")
     sh("mise trust ../../mise.toml")
   end
   
-  # Helper method to assemble xcargs with optional CUSTOM_GROUP_ID override
   def build_xcargs(group_id: nil)
     args = "-skipMacroValidation CODE_SIGN_IDENTITY='#{CODE_SIGN_IDENTITY}' CODE_SIGN_STYLE=Manual"
     args += " CUSTOM_GROUP_ID='#{group_id}'" if group_id
     args
   end
 
-  # Helper method to get version from pubspec.yaml
 def get_version_from_pubspec
   require 'yaml'
   
@@ -59,9 +39,7 @@ def get_version_from_pubspec
   version_string ? version_string.split('+').first.split('-').first : nil
 end
   
-  # Helper method to configure code signing for all targets
   def configure_code_signing(base_bundle_id:, profile_name_main:, profile_name_share:, profile_name_widget:)
-    # Runner (main app)
     update_code_signing_settings(
       use_automatic_signing: false,
       path: "./Runner.xcodeproj",
@@ -72,7 +50,6 @@ end
       targets: ["Runner"]
     )
 
-    # ShareExtension
     update_code_signing_settings(
       use_automatic_signing: false,
       path: "./Runner.xcodeproj",
@@ -83,7 +60,6 @@ end
       targets: ["ShareExtension"]
     )
 
-    # WidgetExtension
     update_code_signing_settings(
       use_automatic_signing: false,
       path: "./Runner.xcodeproj",
@@ -95,7 +71,6 @@ end
     )
   end
 
-  # Helper method to build and upload to TestFlight
   def build_and_upload(
     api_key:,
     base_bundle_id:,
@@ -111,12 +86,10 @@ end
 
     trust_mise_configs
 
-    # Set version number if provided
     if version_number
       increment_version_number(version_number: version_number)
     end
 
-    # Increment build number
     increment_build_number(
       build_number: latest_testflight_build_number(
         api_key: api_key,
@@ -125,13 +98,12 @@ end
       xcodeproj: "./Runner.xcodeproj"
     )
 
-    # Build the app
     build_app(
       scheme: "Runner",
       workspace: "Runner.xcworkspace",
       configuration: configuration,
       export_method: "app-store",
-      xcodebuild_formatter: "", # raw xcodebuild output so script-phase errors show in CI logs
+      xcodebuild_formatter: "",
       xcargs: build_xcargs(group_id: group_id),
       export_options: {
         provisioningProfiles: {
@@ -144,7 +116,6 @@ end
       }
     )
     
-    # Upload to TestFlight
     upload_to_testflight(
       api_key: api_key,
       skip_waiting_for_build_processing: true,
@@ -156,9 +127,6 @@ end
   lane :gha_testflight_dev do
     api_key = get_api_key
 
-    # Download and install provisioning profiles from App Store Connect
-    # Certificate is imported by GHA workflow into build.keychain
-    # Capture profile names after each sigh call
     sigh(api_key: api_key, app_identifier: DEV_BUNDLE_ID, force: true)
     main_profile_name = lane_context[SharedValues::SIGH_NAME]
 
@@ -168,7 +136,6 @@ end
     sigh(api_key: api_key, app_identifier: "#{DEV_BUNDLE_ID}.Widget", force: true)
     widget_profile_name = lane_context[SharedValues::SIGH_NAME]
 
-    # Configure code signing for dev bundle IDs using the downloaded profile names
     configure_code_signing(
       base_bundle_id: DEV_BUNDLE_ID,
       profile_name_main: main_profile_name,
@@ -176,7 +143,6 @@ end
       profile_name_widget: widget_profile_name
     )
 
-    # Build and upload
     build_and_upload(
       api_key: api_key,
       base_bundle_id: DEV_BUNDLE_ID,
@@ -193,8 +159,6 @@ end
   lane :gha_release_prod do
     api_key = get_api_key
     
-    # Download and install provisioning profiles from App Store Connect
-    # Certificate is imported by GHA workflow into build.keychain
     sigh(api_key: api_key, app_identifier: BASE_BUNDLE_ID, force: true)
     main_profile_name = lane_context[SharedValues::SIGH_NAME]
     
@@ -205,7 +169,6 @@ end
     widget_profile_name = lane_context[SharedValues::SIGH_NAME]
     
     
-    # Configure code signing for production bundle IDs
     configure_code_signing(
       base_bundle_id: BASE_BUNDLE_ID,
       profile_name_main: main_profile_name,
@@ -213,7 +176,6 @@ end
       profile_name_widget: widget_profile_name
     )
 
-    # Build and upload with version number
     build_and_upload(
       api_key: api_key,
       base_bundle_id: BASE_BUNDLE_ID,
@@ -239,7 +201,6 @@ end
       build_number: latest_testflight_build_number + 1,
     )
     
-    # Build archive with automatic signing
     gym(
       scheme: "Runner",
       workspace: "Runner.xcworkspace",
@@ -263,15 +224,11 @@ end
 
   desc "iOS Build Only (no TestFlight upload)"
   lane :gha_build_only do
-    # Use the same build process as the dev TestFlight lane, just skip the upload
-    # This ensures PR builds validate the same way as dev TestFlight builds
 
     api_key = get_api_key
 
     trust_mise_configs
 
-    # Download and install provisioning profiles from App Store Connect
-    # Certificate is imported by GHA workflow into build.keychain
     sigh(api_key: api_key, app_identifier: DEV_BUNDLE_ID, force: true)
     main_profile_name = lane_context[SharedValues::SIGH_NAME]
 
@@ -281,7 +238,6 @@ end
     sigh(api_key: api_key, app_identifier: "#{DEV_BUNDLE_ID}.Widget", force: true)
     widget_profile_name = lane_context[SharedValues::SIGH_NAME]
 
-    # Configure code signing for dev bundle IDs
     configure_code_signing(
       base_bundle_id: DEV_BUNDLE_ID,
       profile_name_main: main_profile_name,
@@ -289,14 +245,13 @@ end
       profile_name_widget: widget_profile_name
     )
 
-    # Build the app (same as gha_testflight_dev but without upload)
     build_app(
       scheme: "Runner",
       workspace: "Runner.xcworkspace",
       configuration: "Release",
       export_method: "app-store",
       skip_package_ipa: true,
-      xcodebuild_formatter: "", # raw xcodebuild output so script-phase errors show in CI logs
+      xcodebuild_formatter: "",
       xcargs: build_xcargs(group_id: DEV_GROUP_ID),
       export_options: {
         provisioningProfiles: {

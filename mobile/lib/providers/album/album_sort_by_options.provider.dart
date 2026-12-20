@@ -1,7 +1,6 @@
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 
-// Store index allows us to re-arrange the values without affecting the saved prefs
 enum AlbumSortMode {
   title(1, SortOrder.asc),
   assetCount(4, SortOrder.desc),

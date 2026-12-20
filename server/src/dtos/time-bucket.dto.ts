@@ -30,6 +30,11 @@ const TimeBucketQueryBaseSchema = z
       'Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED)',
     ),
     withCoordinates: stringToBool.optional().describe('Include location data in the response'),
+    safetyNet: stringToBool
+      .optional()
+      .describe(
+        'Only safety-net assets (hidden assets that are not live photo video parts). Admins, or an admin viewing as a user, only.',
+      ),
     hasCoordinates: stringToBool
       .optional()
       .describe('Filter by GPS coordinates (true for assets with coordinates only, false for assets without)'),

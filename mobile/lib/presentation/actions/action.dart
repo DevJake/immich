@@ -21,7 +21,6 @@ class ActionItem {
 abstract class ActionBuilder {
   const ActionBuilder();
 
-  // null when the action is not applicable for the current context
   ActionItem? create(BuildContext context, WidgetRef ref);
 }
 

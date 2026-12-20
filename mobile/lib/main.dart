@@ -53,10 +53,6 @@ import 'package:timezone/data/latest.dart';
 
 void main() async {
   try {
-    // https://github.com/flutter/flutter/issues/118384
-    // Android only: Render maps into a TextureView
-    // By default, MapLibre will embed them into platform views, using Virtual Display. For some reason Flutter has a bug
-    // that leaks a presentation window and SurfaceFlinger layer for every map built, and it is never discarded
     MapLibreMap.useHybridComposition = true;
 
     ImmichWidgetsBinding();
@@ -64,7 +60,6 @@ void main() async {
     await EasyLocalization.ensureInitialized();
     final (dataController, apiService) = await Bootstrap.initDomain();
     await initApp();
-    // Warm-up isolate pool for worker manager
     await workerManagerPatch.init(dynamicSpawning: true, isolatesCount: max(Platform.numberOfProcessors - 1, 5));
     await migrateDatabaseIfNeeded(dataController.db, NativeSyncApi(), PermissionApi());
 
@@ -112,11 +107,7 @@ Future<void> initApp() async {
 
   initializeTimeZones();
 
-  // Initialize the file downloader
   await FileDownloader().configure(
-    // maxConcurrent: 6, maxConcurrentByHost(server):6, maxConcurrentByGroup: 3
-
-    // On Android, if files are larger than 256MB, run in foreground service
     globalConfig: [(Config.holdingQueue, (6, 6, 3)), (Config.runInForegroundIfFileLargerThan, 256)],
   );
 
@@ -163,7 +154,6 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
 
   Future<void> initApp() async {
     WidgetsBinding.instance.addObserver(this);
-    // Draw the app from edge to edge
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     await _setNavigationBarColor();
 
@@ -178,7 +168,6 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
   Future<void> _setNavigationBarColor() async {
     SystemUiOverlayStyle overlayStyle = const SystemUiOverlayStyle(systemNavigationBarColor: Colors.transparent);
     if (Platform.isAndroid) {
-      // Android 8 does not support transparent app bars
       final info = await DeviceInfoPlugin().androidInfo;
       if (!mounted) {
         return;
@@ -210,7 +199,6 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
       return isColdStart ? DeepLink.defaultPath : DeepLink.none;
     }
 
-    // We need to replace the route if the destination is the current route
     if (!isColdStart) {
       unawaited(
         ref.read(appRouterProvider).pushAndPopUntil(route, predicate: (r) => r.settings.name != route!.routeName),
@@ -223,7 +211,6 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     }
 
     return DeepLink([
-      // we need something to segue back to if the app was cold started
       if (isColdStart) const TabShellRoute(children: [MainTimelineRoute()]),
       route,
     ]);
@@ -243,7 +230,6 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     super.initState();
     unawaited(initApp().then((_) => dPrint(() => "App Init Completed")));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // needs to be delayed so that EasyLocalization is working
       unawaited(ref.read(backgroundWorkerFgServiceProvider).enable());
       if (Platform.isAndroid) {
         unawaited(

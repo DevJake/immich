@@ -35,7 +35,6 @@ class _TimelineDragRegionState extends State<TimelineDragRegion> {
   late TimelineAssetIndex? assetUnderPointer;
   late TimelineAssetIndex? anchorAsset;
 
-  // Scroll related state
   static const double scrollOffset = 0.10;
   double? topScrollOffset;
   double? bottomScrollOffset;
@@ -100,8 +99,6 @@ class _TimelineDragRegionState extends State<TimelineDragRegion> {
   }
 
   void _onLongPressStart(LongPressStartDetails event) {
-    /// Calculate widget height and scroll offset when long press starting instead of in [initState]
-    /// or [didChangeDependencies] as the grid might still be rendering into view to get the actual size
     final height = context.size?.height;
     if (height != null && (topScrollOffset == null || bottomScrollOffset == null)) {
       topScrollOffset = height * scrollOffset;

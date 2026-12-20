@@ -57,6 +57,18 @@ friend-revision:
 verify-friend:
     ssh immich-friend 'test "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:2283/api/view-as/exit)" = 200'
 
+strip-mobile-comments *args:
+    scripts/fork/strip-mobile-comments "$@"
+
+check-mobile-comments:
+    scripts/fork/strip-mobile-comments --check
+
+test-strip-mobile-comments:
+    uv run --quiet --no-project --with pytest --with-requirements scripts/fork/strip/requirements.txt python3 -m pytest -q -p no:cacheprovider scripts/fork/strip
+
+install-hooks:
+    bash scripts/fork/strip/install-hook.sh
+
 install-follow:
     install -m 755 scripts/fork/follow-upstream.sh $HOME/.local/bin/immich-fork-follow
 

@@ -12,7 +12,6 @@ class UserCircleAvatar extends StatelessWidget {
 
   const UserCircleAvatar({super.key, this.size = 44, this.hasBorder = false, this.opacity = 1, required this.user});
 
-  // TODO(shenlong): Remove this factory when the UserDto is removed from the domain layer
   factory UserCircleAvatar.fromUser({
     required User user,
     double size = 44,

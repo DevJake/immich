@@ -1,22 +1,6 @@
 import Photos
 import CryptoKit
 
-struct AssetWrapper: Hashable, Equatable {
-  let asset: PlatformAsset
-
-  init(with asset: PlatformAsset) {
-    self.asset = asset
-  }
-
-  func hash(into hasher: inout Hasher) {
-    hasher.combine(self.asset.id)
-  }
-
-  static func == (lhs: AssetWrapper, rhs: AssetWrapper) -> Bool {
-    return lhs.asset.id == rhs.asset.id
-  }
-}
-
 class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   static let name = "NativeSyncApi"
   
@@ -82,12 +66,10 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     guard #available(iOS 16, *),
           PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
           let storedToken = getChangeToken() else {
-      // When we do not have access to photo library, older iOS version or No token available, fallback to full sync
       return true
     }
     
     guard let _ = try? PHPhotoLibrary.shared().fetchPersistentChanges(since: storedToken) else {
-      // Cannot fetch persistent changes
       return true
     }
     
@@ -107,25 +89,23 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
         try Task.checkCancellation()
         let album = collections.object(at: i)
         
-        // Ignore recovered album
         if(album.assetCollectionSubtype.rawValue == self.recoveredAlbumSubType) {
           continue;
         }
         
-        let options = PHFetchOptions()
+        let options = PHFetchOptions(policy: album.syncFetchPolicy)
         options.sortDescriptors = [NSSortDescriptor(key: "modificationDate", ascending: false)]
-        options.includeHiddenAssets = false
         
         let assets = getAssetsFromAlbum(in: album, options: options)
-        
-        let isCloud = album.assetCollectionSubtype == .albumCloudShared || album.assetCollectionSubtype == .albumMyPhotoStream
+        let kind = album.syncAlbumKind
         
         var domainAlbum = PlatformAlbum(
           id: album.localIdentifier,
           name: album.localizedTitle ?? album.localIdentifier,
           updatedAt: nil,
-          isCloud: isCloud,
-          assetCount: Int64(assets.count)
+          isCloud: kind == .cloudShared,
+          assetCount: Int64(assets.count),
+          kind: kind.platformAlbumKind
         )
         
         if let firstAsset = assets.firstObject {
@@ -152,7 +132,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     }
     
     guard let storedToken = getChangeToken() else {
-      // No token exists, definitely need a full sync
       print("MediaManager::getMediaChanges: No token found")
       throw PigeonError(code: "NO_TOKEN", message: "No stored change token", details: nil)
     }
@@ -164,44 +143,24 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     
     let changes = try PHPhotoLibrary.shared().fetchPersistentChanges(since: storedToken)
     
-    var updatedAssets: Set<AssetWrapper> = []
+    var changedIdBatches: [Set<String>] = []
     var deletedAssets: Set<String> = []
     
     for change in changes {
       try Task.checkCancellation()
       guard let details = try? change.changeDetails(for: PHObjectType.asset) else { continue }
       
-      let updated = details.updatedLocalIdentifiers.union(details.insertedLocalIdentifiers)
+      changedIdBatches.append(details.updatedLocalIdentifiers.union(details.insertedLocalIdentifiers))
       deletedAssets.formUnion(details.deletedLocalIdentifiers)
-      
-      if (updated.isEmpty) { continue }
-      
-      let options = PHFetchOptions()
-      options.includeHiddenAssets = false
-      let result = PHAsset.fetchAssets(withLocalIdentifiers: Array(updated), options: options)
-      for i in 0..<result.count {
-        let asset = result.object(at: i)
-        
-        // Asset wrapper only uses the id for comparison. Multiple change can contain the same asset, skip duplicate changes
-        let predicate = PlatformAsset(
-          id: asset.localIdentifier,
-          name: "",
-          type: 0,
-          durationMs: 0,
-          orientation: 0,
-          isFavorite: false,
-          playbackStyle: .unknown
-        )
-        if (updatedAssets.contains(AssetWrapper(with: predicate))) {
-          continue
-        }
-        
-        let domainAsset = AssetWrapper(with: asset.toPlatformAsset())
-        updatedAssets.insert(domainAsset)
-      }
     }
     
-    let updates = Array(updatedAssets.map { $0.asset })
+    let changedAssets = try SyncClassification.changedAssets(in: changedIdBatches, id: \PHAsset.localIdentifier) { ids, policy in
+      try Task.checkCancellation()
+      let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: PHFetchOptions(policy: policy))
+      return result.objects(at: IndexSet(integersIn: 0..<result.count))
+    }
+    
+    let updates = changedAssets.map { $0.toPlatformAsset() }
     return SyncDelta(hasChanges: true, updates: updates, deletes: Array(deletedAssets), assetAlbums: buildAssetAlbumsMap(assets: updates))
   }
   
@@ -215,9 +174,8 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     for type in albumTypes {
       let collections = PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil)
       collections.enumerateObjects { (album, _, _) in
-        let options = PHFetchOptions()
+        let options = PHFetchOptions(policy: album.syncFetchPolicy)
         options.predicate = NSPredicate(format: "localIdentifier IN %@", assets.map(\.id))
-        options.includeHiddenAssets = false
         let result = self.getAssetsFromAlbum(in: album, options: options)
         result.enumerateObjects { (asset, _, _) in
           albumAssets[asset.localIdentifier, default: []].append(album.localIdentifier)
@@ -238,8 +196,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     }
     
     var ids: [String] = []
-    let options = PHFetchOptions()
-    options.includeHiddenAssets = false
+    let options = PHFetchOptions(policy: album.syncFetchPolicy)
     let assets = getAssetsFromAlbum(in: album, options: options)
     assets.enumerateObjects { (asset, _, stop) in
       if Task.isCancelled {
@@ -259,9 +216,8 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     }
     
     let date = NSDate(timeIntervalSince1970: TimeInterval(timestamp))
-    let options = PHFetchOptions()
+    let options = PHFetchOptions(policy: album.syncFetchPolicy)
     options.predicate = NSPredicate(format: "creationDate > %@ OR modificationDate > %@", date, date)
-    options.includeHiddenAssets = false
     let assets = getAssetsFromAlbum(in: album, options: options)
     return Int64(assets.count)
   }
@@ -276,8 +232,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
       return []
     }
     
-    let options = PHFetchOptions()
-    options.includeHiddenAssets = false
+    let options = PHFetchOptions(policy: album.syncFetchPolicy)
     if(updatedTimeCond != nil) {
       let date = NSDate(timeIntervalSince1970: TimeInterval(updatedTimeCond!))
       options.predicate = NSPredicate(format: "creationDate > %@ OR modificationDate > %@", date, date)
@@ -288,13 +243,14 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
       return []
     }
     
+    let kind = album.syncAlbumKind
     var assets: [PlatformAsset] = []
     result.enumerateObjects { (asset, _, stop) in
       if Task.isCancelled {
         stop.pointee = true
         return 
       }
-      assets.append(asset.toPlatformAsset())
+      assets.append(asset.toPlatformAsset(inAlbumOf: kind))
     }
     try Task.checkCancellation()
     return assets
@@ -309,7 +265,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
       var missingAssetIds = Set(assetIds)
       var assets = [PHAsset]()
       assets.reserveCapacity(assetIds.count)
-      PHAsset.fetchAssets(withLocalIdentifiers: assetIds, options: nil).enumerateObjects { (asset, _, stop) in
+      PHAsset.fetchAssets(withLocalIdentifiers: assetIds, options: PHFetchOptions(policy: SyncClassification.hashingPolicy)).enumerateObjects { (asset, _, stop) in
         if Task.isCancelled {
           stop.pointee = true
           return
@@ -445,8 +401,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   }
   
   private func getAssetsFromAlbum(in album: PHAssetCollection, options: PHFetchOptions) -> PHFetchResult<PHAsset> {
-    // Ensure to actually getting all assets for the Recents album
-    if (album.assetCollectionSubtype == .smartAlbumUserLibrary) {
+    if album.syncFetchPolicy.fetchesWholeLibrary {
       return PHAsset.fetchAssets(with: options)
     } else {
       return PHAsset.fetchAssets(in: album, options: options)
@@ -486,7 +441,6 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
       switch value {
       case .success(let cloudIdentifier):
         let cloudId = cloudIdentifier.stringValue
-        // Ignores invalid cloud ids of the format "GUID:ID:". Valid Ids are of the form "GUID:ID:HASH"
         if !cloudId.hasSuffix(":") {
           mappings.append(CloudIdResult(assetId: key, cloudId: cloudId))
         } else {

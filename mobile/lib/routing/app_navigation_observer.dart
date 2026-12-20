@@ -6,7 +6,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/providers/routes.provider.dart';
 
 class AppNavigationObserver extends AutoRouterObserver {
-  /// Riverpod Instance
   final WidgetRef ref;
 
   AppNavigationObserver({required this.ref});
@@ -31,11 +30,9 @@ class AppNavigationObserver extends AutoRouterObserver {
   }
 }
 
-/// Tracks routes that are undergoing a pop transition
 class TransitioningRouteObserver extends NavigatorObserver {
   int _transitioningRoutes = 0;
 
-  /// Whether a "popping" route is still on screen
   bool get hasTransitioningRoute => _transitioningRoutes > 0;
 
   @override
@@ -45,7 +42,6 @@ class TransitioningRouteObserver extends NavigatorObserver {
     }
 
     _transitioningRoutes += 1;
-    // Transition completed and route disposed
     unawaited(route.completed.whenComplete(() => _transitioningRoutes -= 1));
   }
 }

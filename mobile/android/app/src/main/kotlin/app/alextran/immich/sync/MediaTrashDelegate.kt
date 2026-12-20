@@ -96,7 +96,6 @@ class MediaTrashDelegate(
 
   private fun contentUriForType(type: Int): Uri =
     when (type) {
-      // Same order as AssetType from Dart.
       1 -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
       2 -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
       3 -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI

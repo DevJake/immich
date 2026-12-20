@@ -203,16 +203,13 @@ class AssetService {
   }
 
   Future<void> stackEditedUpload(String localId, String remoteId, String? checksum) async {
-    // a manual upload of an asset that was never hashed has no checksum yet, so we need to fetch it from the server
     final uploadedChecksum = checksum ?? await _apiRepository.getChecksum(remoteId);
     try {
-      // previous_checksum still points at the version the server had before this upload
       final previousId = await _localRepository.getPreviousRemoteId(localId);
       if (previousId != null && previousId != remoteId) {
         await _apiRepository.stack([remoteId, previousId]);
       }
     } finally {
-      // the upload went through even when the stack call did not, so this version is the new base
       await _localRepository.updatePreviousChecksum(localId, uploadedChecksum);
     }
   }

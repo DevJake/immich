@@ -31,6 +31,7 @@ import 'package:immich_mobile/data/db/main/table/remote/album_user.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.dart';
+import 'package:immich_mobile/data/db/main/table/remote/device_import.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
 import 'package:immich_mobile/data/db/main/table/remote/stack.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.dart';
@@ -75,6 +76,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     RemoteAlbumAssetEntity,
     RemoteAlbumUserEntity,
     RemoteAssetCloudIdEntity,
+    RemoteAssetDeviceImportEntity,
     MemoryEntity,
     MemoryAssetEntity,
     StackEntity,
@@ -126,9 +128,7 @@ class Drift extends $Drift {
   }
 
   Future<void> reset() async {
-    // https://github.com/simolus3/drift/commit/bd80a46264b6dd833ef4fd87fffc03f5a832ab41#diff-3f879e03b4a35779344ef16170b9353608dd9c42385f5402ec6035aac4dd8a04R76-R94
     await exclusively(() async {
-      // https://stackoverflow.com/a/65743498/25690041
       await customStatement('PRAGMA writable_schema = 1;');
       await customStatement('DELETE FROM sqlite_master;');
       await customStatement('VACUUM;');
@@ -143,7 +143,6 @@ class Drift extends $Drift {
       );
       await customStatement('PRAGMA user_version = $schemaVersion');
 
-      // Refresh all stream queries
       notifyUpdates({for (final table in allTables) TableUpdate.onTable(table)});
     });
   }
@@ -160,17 +159,15 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 37;
+  int get schemaVersion => 39;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
-      // Run migration steps without foreign keys and re-enable them later
       await customStatement('PRAGMA foreign_keys = OFF');
 
       try {
         await transaction(() async {
-          // Re-read the current version inside the transaction to avoid race between different connections.
           final current = (await customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
           if (current >= to) {
             return;
@@ -187,13 +184,10 @@ class Drift extends $Drift {
                 }
               },
               from2To3: (m, v3) async {
-                // Removed foreign key constraint on stack.primaryAssetId
                 await m.alterTable(TableMigration(v3.stackEntity));
               },
               from3To4: (m, v4) async {
-                // Thumbnail path column got removed from person_entity
                 await m.alterTable(TableMigration(v4.personEntity));
-                // asset_face_entity is added
                 await m.create(v4.assetFaceEntity);
               },
               from4To5: (m, v5) async {
@@ -206,11 +200,9 @@ class Drift extends $Drift {
                 );
               },
               from5To6: (m, v6) async {
-                // Drops the (checksum, ownerId) and adds it back as (ownerId, checksum)
                 await customStatement('DROP INDEX IF EXISTS UQ_remote_asset_owner_checksum');
                 await m.drop(v6.idxRemoteAssetOwnerChecksum);
                 await m.create(v6.idxRemoteAssetOwnerChecksum);
-                // Adds libraryId to remote_asset_entity
                 await m.addColumn(v6.remoteAssetEntity, v6.remoteAssetEntity.libraryId);
                 await m.drop(v6.uQRemoteAssetsOwnerChecksum);
                 await m.create(v6.uQRemoteAssetsOwnerChecksum);
@@ -273,7 +265,6 @@ class Drift extends $Drift {
                 );
               },
               from15To16: (m, v16) async {
-                // Add i_cloud_id to local and remote asset tables
                 await m.addColumn(v16.localAssetEntity, v16.localAssetEntity.iCloudId);
                 await m.createIndex(v16.idxLocalAssetCloudId);
                 await m.createTable(v16.remoteAssetCloudIdEntity);
@@ -368,7 +359,6 @@ class Drift extends $Drift {
                 await m.addColumn(v32.localAssetEntity, v32.localAssetEntity.previousChecksum);
               },
               from32To33: (m, v33) async {
-                // Removed foreign key constraints on asset_face.assetId and asset_face.personId
                 await m.alterTable(TableMigration(v33.assetFaceEntity));
               },
               from33To34: (m, v34) async {
@@ -386,17 +376,21 @@ class Drift extends $Drift {
               from36To37: (m, v37) async {
                 await m.addColumn(v37.remoteAlbumEntity, v37.remoteAlbumEntity.isPinned);
               },
+              from37To38: (m, v38) async {
+                await m.addColumn(v38.localAssetEntity, v38.localAssetEntity.isHidden);
+                await m.addColumn(v38.localAssetEntity, v38.localAssetEntity.isSafetyNet);
+                await m.addColumn(v38.localAlbumEntity, v38.localAlbumEntity.kind);
+              },
+              from38To39: (m, v39) async {
+                await m.createTable(v39.remoteAssetDeviceImportEntity);
+              },
             ),
           );
 
-          // This prevents a drift between the current connection and other connections in the pool,
-          // which is waiting for the transaction to finish. Drift updates this outside of the transaction,
-          // so doing it inside the transaction ensures that all connections are in sync.
           await customStatement('PRAGMA user_version = $to');
         });
 
         if (kDebugMode) {
-          // Fail if the migration broke foreign keys
           final wrongFKs = await customSelect('PRAGMA foreign_key_check').get();
           assert(wrongFKs.isEmpty, '${wrongFKs.map((e) => e.data)}');
         }
@@ -410,15 +404,13 @@ class Drift extends $Drift {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA synchronous = NORMAL');
       await customStatement('PRAGMA journal_mode = WAL');
-      await customStatement('PRAGMA busy_timeout = 30000'); // 30s
-      await customStatement('PRAGMA cache_size = -32000'); // 32MB
+      await customStatement('PRAGMA busy_timeout = 30000');
+      await customStatement('PRAGMA cache_size = -32000');
       await customStatement('PRAGMA temp_store = MEMORY');
     },
   );
 }
 
-// every datetime column of the v33 schema, hardcoded: the heal runs once at v33->v34,
-// so the set must not follow later schema changes
 const _v33DateTimeColumns = <String, List<String>>{
   'auth_user_entity': ['profile_changed_at'],
   'user_entity': ['profile_changed_at'],
@@ -436,10 +428,6 @@ const _v33DateTimeColumns = <String, List<String>>{
   'settings': ['updated_at'],
 };
 
-// Rewrites datetime text sqlite date functions cannot handle: signed extended
-// years and year 0000 (pre-clamp syncs), plus anything later than the safe
-// midnight ceiling, which re-overflows sqlite under 'localtime' east of UTC.
-// One statement per table: each column heals only when its own value is out of range
 Future<void> _healV33DateTimes(GeneratedDatabase db) async {
   const floor = '0001-01-01T00:00:00.000Z';
   const ceiling = '9999-12-31T00:00:00.000Z';
@@ -510,9 +498,9 @@ SqliteDatabase _openImmichDatabase(File file) {
     ImmichSqliteOpenFactory(
       path: file.path,
       sqliteOptions: const SqliteOptions(
-        journalMode: SqliteJournalMode.wal, // PRAGMA journal_mode (writer only)
-        synchronous: SqliteSynchronous.normal, // PRAGMA synchronous
-        lockTimeout: Duration(seconds: 30), // -> PRAGMA busy_timeout = 30000
+        journalMode: SqliteJournalMode.wal,
+        synchronous: SqliteSynchronous.normal,
+        lockTimeout: Duration(seconds: 30),
       ),
     ),
   );
@@ -526,7 +514,7 @@ final class ImmichSqliteOpenFactory extends NativeSqliteOpenFactory {
   List<String> pragmaStatements(SqliteOpenOptions options) {
     return [
       ...super.pragmaStatements(options),
-      'PRAGMA cache_size = -32000', // 32MB
+      'PRAGMA cache_size = -32000',
       'PRAGMA temp_store = MEMORY',
       'PRAGMA foreign_keys = ON',
     ];
@@ -534,10 +522,6 @@ final class ImmichSqliteOpenFactory extends NativeSqliteOpenFactory {
 }
 
 Future<void> configureSqliteCache() async {
-  // Make sqlite3 pick a more suitable location for temporary files - the
-  // one from the system may be inaccessible due to sand-boxing.
   final cacheBase = (await getTemporaryDirectory()).path;
-  // We can't access /tmp on Android, which sqlite3 would try by default.
-  // Explicitly tell it about the correct temporary directory.
   sqlite3.tempDirectory = cacheBase;
 }

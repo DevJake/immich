@@ -15,7 +15,6 @@ abstract class NetworkConfig with _$NetworkConfig {
     @Default({}) Map<String, String> customHeaders,
   }) = _NetworkConfig;
 
-  // We patch `preferredWifiName` and `localEndpoint`, which prevents us from using Freezed `copyWith`
   NetworkConfig copyWith({
     bool? autoEndpointSwitching,
     Option<String>? preferredWifiName,

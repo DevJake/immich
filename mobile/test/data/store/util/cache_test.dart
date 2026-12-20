@@ -43,7 +43,6 @@ void main() {
     addTearDown(container.dispose);
   });
 
-  /// Keeps [scope] alive in [target] for the test's duration, collecting state changes
   List<AsyncValue<List<_Item>>> listen(String scope, [ProviderContainer? target]) {
     final states = <AsyncValue<List<_Item>>>[];
     (target ?? container).listen(cache.family(scope), (_, next) => states.add(next));
@@ -83,13 +82,10 @@ void main() {
     await load('a');
     await load('b');
 
-    // Update existing
     mutations.upsert(_item('1', 'a', 2));
 
-    // Insert new
     mutations.upsert(_item('2', 'a'));
 
-    // No scope
     mutations.upsert(_item('3', 'c'));
 
     expect(current('a'), [_item('1', 'a', 2), _item('2', 'a')]);
@@ -135,7 +131,6 @@ void main() {
     listen('a');
     await load('a');
 
-    // We kill the external container, but ours (the second reference) should still work
     other.dispose();
     await container.pump();
 

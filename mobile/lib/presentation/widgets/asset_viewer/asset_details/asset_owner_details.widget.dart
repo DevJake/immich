@@ -22,7 +22,6 @@ class AssetOwnerDetails extends ConsumerWidget {
     }
     final remote = asset as RemoteAsset;
 
-    // Hide if asset belongs to the current user
     final currentUserId = ref.watch(currentUserProvider)?.id;
     if (remote.ownerId == currentUserId) {
       return const SizedBox.shrink();

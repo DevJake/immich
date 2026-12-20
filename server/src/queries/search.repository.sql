@@ -499,11 +499,25 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (or-mixed-scope)
 select
@@ -544,24 +558,38 @@ where
     or "asset"."ownerId" = $2
   )
   and (
+    "asset"."ownerId" = $3
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
     exists (
       select
       from
         "album_asset"
       where
         "album_asset"."assetId" = "asset"."id"
-        and "album_asset"."albumId" = any ($3::uuid[])
+        and "album_asset"."albumId" = any ($4::uuid[])
     )
     or (
-      "asset_exif"."city" = $4
-      and "asset"."ownerId" = any ($5::uuid[])
+      "asset_exif"."city" = $5
+      and "asset"."ownerId" = any ($6::uuid[])
     )
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (or-exif-only)
 select
@@ -602,12 +630,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and "asset_exif"."city" = $4
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and "asset_exif"."city" = $5
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (string-eq-null)
 select
@@ -648,12 +690,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and "asset_exif"."city" is null
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (string-pattern-like)
 select
@@ -694,12 +750,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and f_unaccent ("asset_exif"."description") ilike ('%' || f_unaccent ($4) || '%')
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and f_unaccent ("asset_exif"."description") ilike ('%' || f_unaccent ($5) || '%')
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (string-pattern-notLike)
 select
@@ -740,12 +810,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and f_unaccent ("asset_exif"."description") not ilike ('%' || f_unaccent ($4) || '%')
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and f_unaccent ("asset_exif"."description") not ilike ('%' || f_unaccent ($5) || '%')
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (string-pattern-startsWith)
 select
@@ -785,12 +869,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and f_unaccent ("asset"."originalFileName") ilike (f_unaccent ($4) || '%')
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and f_unaccent ("asset"."originalFileName") ilike (f_unaccent ($5) || '%')
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (string-similarity-ocr)
 select
@@ -830,19 +928,33 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
     from
       "ocr_search"
     where
       "ocr_search"."assetId" = "asset"."id"
-      and f_unaccent (ocr_search.text) %>> f_unaccent ($4)
+      and f_unaccent (ocr_search.text) %>> f_unaccent ($5)
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (ids-any)
 select
@@ -881,19 +993,33 @@ where
     "asset"."visibility" != $1
     or "asset"."ownerId" = $2
   )
+  and (
+    "asset"."ownerId" = $3
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
     from
       "album_asset"
     where
       "album_asset"."assetId" = "asset"."id"
-      and "album_asset"."albumId" = any ($3::uuid[])
+      and "album_asset"."albumId" = any ($4::uuid[])
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (ids-all)
 select
@@ -933,6 +1059,20 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
       "asset_face"."assetId"
@@ -941,18 +1081,18 @@ where
     where
       "asset_face"."assetId" = "asset"."id"
       and "asset_face"."deletedAt" is null
-      and "asset_face"."isVisible" = $4
-      and "asset_face"."personGroupId" = any ($5::uuid[])
+      and "asset_face"."isVisible" = $5
+      and "asset_face"."personGroupId" = any ($6::uuid[])
     group by
       "asset_face"."assetId"
     having
-      count(distinct "asset_face"."personGroupId") = $6
+      count(distinct "asset_face"."personGroupId") = $7
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $7
+  $8
 
 -- SearchRepository.searchMetadataV3 (ids-all-single)
 select
@@ -991,19 +1131,33 @@ where
     "asset"."visibility" != $1
     or "asset"."ownerId" = $2
   )
+  and (
+    "asset"."ownerId" = $3
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
     from
       "album_asset"
     where
       "album_asset"."assetId" = "asset"."id"
-      and "album_asset"."albumId" = any ($3::uuid[])
+      and "album_asset"."albumId" = any ($4::uuid[])
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (ids-none)
 select
@@ -1043,6 +1197,20 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and not exists (
     select
     from
@@ -1050,13 +1218,13 @@ where
       inner join "tag_closure" on "tag_asset"."tagId" = "tag_closure"."id_descendant"
     where
       "tag_asset"."assetId" = "asset"."id"
-      and "tag_closure"."id_ancestor" = any ($4::uuid[])
+      and "tag_closure"."id_ancestor" = any ($5::uuid[])
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (ids-tags-all)
 select
@@ -1096,6 +1264,20 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
       "tag_asset"."assetId"
@@ -1104,17 +1286,17 @@ where
       inner join "tag_closure" on "tag_asset"."tagId" = "tag_closure"."id_descendant"
     where
       "tag_asset"."assetId" = "asset"."id"
-      and "tag_closure"."id_ancestor" = any ($4::uuid[])
+      and "tag_closure"."id_ancestor" = any ($5::uuid[])
     group by
       "tag_asset"."assetId"
     having
-      count(distinct "tag_closure"."id_ancestor") = $5
+      count(distinct "tag_closure"."id_ancestor") = $6
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (has-albums-false)
 select
@@ -1154,6 +1336,20 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and not exists (
     select
     from
@@ -1165,7 +1361,7 @@ order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (is-encoded)
 select
@@ -1205,19 +1401,33 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
   and exists (
     select
     from
       "asset_file"
     where
       "asset_file"."assetId" = "asset"."id"
-      and "asset_file"."type" = $4
+      and "asset_file"."type" = $5
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (number-range)
 select
@@ -1259,14 +1469,28 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    "asset_exif"."fileSizeInByte" <= $4
-    and "asset_exif"."fileSizeInByte" >= $5
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset_exif"."fileSizeInByte" <= $5
+    and "asset_exif"."fileSizeInByte" >= $6
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (date-eq)
 select
@@ -1306,12 +1530,26 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and "asset"."fileCreatedAt" = $4
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and "asset"."fileCreatedAt" = $5
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchMetadataV3 (date-range)
 select
@@ -1352,14 +1590,28 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    "asset"."fileCreatedAt" < $4
-    and "asset"."fileCreatedAt" >= $5
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."fileCreatedAt" < $5
+    and "asset"."fileCreatedAt" >= $6
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (order-fileSize-noExif)
 select
@@ -1401,11 +1653,25 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
 order by
   "asset_exif"."fileSizeInByte" desc nulls last,
   "asset"."id" desc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (order-rating-withExif)
 select
@@ -1489,11 +1755,25 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
 order by
   "asset_exif"."rating" asc nulls last,
   "asset"."id" asc
 limit
-  $4
+  $5
 
 -- SearchRepository.searchMetadataV3 (or-branches)
 select
@@ -1534,7 +1814,21 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    "asset"."isFavorite" = $4
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."isFavorite" = $5
     or exists (
       select
       from
@@ -1542,15 +1836,15 @@ where
       where
         "asset_face"."assetId" = "asset"."id"
         and "asset_face"."deletedAt" is null
-        and "asset_face"."isVisible" = $5
-        and "asset_face"."personGroupId" = any ($6::uuid[])
+        and "asset_face"."isVisible" = $6
+        and "asset_face"."personGroupId" = any ($7::uuid[])
     )
   )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $7
+  $8
 
 -- SearchRepository.searchMetadataV3 (or-with-top-level)
 select
@@ -1590,12 +1884,26 @@ where
     or "asset"."ownerId" = $2
   )
   and (
-    "asset"."fileCreatedAt" < $3
-    and "asset"."fileCreatedAt" >= $4
+    "asset"."ownerId" = $3
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."fileCreatedAt" < $4
+    and "asset"."fileCreatedAt" >= $5
     and (
       (
-        "asset"."isFavorite" = $5
-        and "asset"."ownerId" = any ($6::uuid[])
+        "asset"."isFavorite" = $6
+        and "asset"."ownerId" = any ($7::uuid[])
       )
       or exists (
         select
@@ -1603,7 +1911,7 @@ where
           "album_asset"
         where
           "album_asset"."assetId" = "asset"."id"
-          and "album_asset"."albumId" = any ($7::uuid[])
+          and "album_asset"."albumId" = any ($8::uuid[])
       )
     )
   )
@@ -1611,7 +1919,7 @@ order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $8
+  $9
 
 -- SearchRepository.searchMetadataV3 (cursor)
 select
@@ -1651,13 +1959,27 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and "asset"."isFavorite" = $4
-  and ("asset"."fileCreatedAt", "asset"."id") < ($5, $6::uuid)
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and "asset"."isFavorite" = $5
+  and ("asset"."fileCreatedAt", "asset"."id") < ($6, $7::uuid)
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
 limit
-  $7
+  $8
 
 -- SearchRepository.searchMetadataV3 (cursor-nullable-order)
 select
@@ -1700,14 +2022,28 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    ("asset_exif"."rating", "asset"."id") < ($4, $5::uuid)
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    ("asset_exif"."rating", "asset"."id") < ($5, $6::uuid)
     or "asset_exif"."rating" is null
   )
 order by
   "asset_exif"."rating" desc nulls last,
   "asset"."id" desc
 limit
-  $6
+  $7
 
 -- SearchRepository.searchMetadataV3 (cursor-null-tail)
 select
@@ -1750,14 +2086,28 @@ where
     or "asset"."ownerId" = $3
   )
   and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
     "asset_exif"."rating" is null
-    and "asset"."id" < $4::uuid
+    and "asset"."id" < $5::uuid
   )
 order by
   "asset_exif"."rating" desc nulls last,
   "asset"."id" desc
 limit
-  $5
+  $6
 
 -- SearchRepository.searchRandomV3 (baseline)
 select
@@ -1797,10 +2147,24 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
 order by
   random()
 limit
-  $4
+  $5
 
 -- SearchRepository.searchRandomV3 (with-filter)
 select
@@ -1840,11 +2204,25 @@ where
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
   )
-  and "asset"."isFavorite" = $4
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and "asset"."isFavorite" = $5
 order by
   random()
 limit
-  $5
+  $6
 
 -- SearchRepository.searchSmartV3 (baseline)
 begin
@@ -1889,10 +2267,24 @@ where
     "asset"."visibility" != $3
     or "asset"."ownerId" = $4
   )
+  and (
+    "asset"."ownerId" = $5
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
 order by
-  smart_search.embedding <=> $5
+  smart_search.embedding <=> $6
 limit
-  $6
+  $7
 commit
 
 -- SearchRepository.searchSmartV3 (with-filter)
@@ -1939,13 +2331,27 @@ where
     or "asset"."ownerId" = $4
   )
   and (
-    "asset"."fileCreatedAt" < $5
-    and "asset"."fileCreatedAt" >= $6
+    "asset"."ownerId" = $5
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."fileCreatedAt" < $6
+    and "asset"."fileCreatedAt" >= $7
   )
 order by
-  smart_search.embedding <=> $7
+  smart_search.embedding <=> $8
 limit
-  $8
+  $9
 commit
 
 -- SearchRepository.searchSmartV3 (cursor)
@@ -1991,11 +2397,25 @@ where
     "asset"."visibility" != $3
     or "asset"."ownerId" = $4
   )
-  and smart_search.embedding <=> $5 > $6
+  and (
+    "asset"."ownerId" = $5
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and smart_search.embedding <=> $6 > $7
 order by
-  smart_search.embedding <=> $7
+  smart_search.embedding <=> $8
 limit
-  $8
+  $9
 commit
 
 -- SearchRepository.searchStatisticsV3 (baseline)
@@ -2008,6 +2428,20 @@ where
   and (
     "asset"."visibility" != $2
     or "asset"."ownerId" = $3
+  )
+  and (
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
   )
 
 -- SearchRepository.searchStatisticsV3 (with-filter)
@@ -2023,9 +2457,23 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    "asset"."fileCreatedAt" < $4
-    and "asset"."fileCreatedAt" >= $5
-    and "asset_exif"."fileSizeInByte" >= $6
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."fileCreatedAt" < $5
+    and "asset"."fileCreatedAt" >= $6
+    and "asset_exif"."fileSizeInByte" >= $7
   )
 
 -- SearchRepository.searchStatisticsV3 (with-or)
@@ -2040,7 +2488,21 @@ where
     or "asset"."ownerId" = $3
   )
   and (
-    "asset"."isFavorite" = $4
+    "asset"."ownerId" = $4
+    or not (
+      "asset"."visibility" = 'hidden'
+      and not exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+      )
+    )
+  )
+  and (
+    "asset"."isFavorite" = $5
     or not exists (
       select
       from

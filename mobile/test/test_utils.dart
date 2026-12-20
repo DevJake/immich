@@ -12,14 +12,11 @@ abstract final class TestUtils {
   const TestUtils._();
 
   static void init() {
-    // Turn off easy localization logging
     EasyLocalization.logger.enableBuildModes = [];
     WidgetController.hitTestWarningShouldBeFatal = true;
     HttpOverrides.global = MockHttpOverrides();
   }
 
-  // Workaround till the following issue is resolved
-  // https://github.com/dart-lang/test/issues/2307
   static T fakeAsync<T>(Future<T> Function(FakeAsync _) callback, {DateTime? initialTime}) {
     late final T result;
     Object? error;

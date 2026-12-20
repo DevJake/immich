@@ -7,6 +7,7 @@ import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
+import { isMotionPartOfTimelineStill } from 'src/utils/safety-net.js';
 
 class ActivityAccess {
   constructor(private db: Kysely<DB>) {}
@@ -219,7 +220,7 @@ class AssetAccess {
       .where((eb) =>
         eb.or([
           eb('asset.visibility', '=', sql.lit(AssetVisibility.Timeline)),
-          eb('asset.visibility', '=', sql.lit(AssetVisibility.Hidden)),
+          eb.and([eb('asset.visibility', '=', sql.lit(AssetVisibility.Hidden)), isMotionPartOfTimelineStill(eb)]),
         ]),
       )
 

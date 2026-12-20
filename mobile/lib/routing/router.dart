@@ -193,8 +193,6 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: CleanupPreviewRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: SlideshowRoute.page, guards: [_authGuard, _duplicateGuard]),
     AutoRoute(page: MemoryListRoute.page, guards: [_authGuard, _duplicateGuard]),
-    // required to handle all deeplinks in deep_link.service.dart
-    // auto_route_library#1722
     RedirectRoute(path: '*', redirectTo: '/'),
   ];
 }

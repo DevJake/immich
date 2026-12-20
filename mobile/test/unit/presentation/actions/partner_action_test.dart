@@ -45,7 +45,7 @@ void main() {
         const PartnerAddAction(),
         overrides: overrides(candidates: [UserFactory.create()]),
       );
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape); // dismiss without selecting
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
       verifyNever(context.service.partner.create);
@@ -60,7 +60,7 @@ void main() {
         PartnerRemoveAction(sharedWithId: partner.id, partnerName: partner.name),
         overrides: overrides(),
       );
-      await tester.tap(find.byType(TextButton).last); // confirm
+      await tester.tap(find.byType(TextButton).last);
       await tester.pumpAndSettle();
 
       verify(() => partnerService.delete(sharedById: context.currentUser.id, sharedWithId: partner.id)).called(1);
@@ -73,7 +73,7 @@ void main() {
         PartnerRemoveAction(sharedWithId: partner.id, partnerName: partner.name),
         overrides: overrides(),
       );
-      await tester.tap(find.byType(TextButton).first); // cancel
+      await tester.tap(find.byType(TextButton).first);
       await tester.pumpAndSettle();
 
       verifyNever(context.service.partner.delete);

@@ -30,7 +30,6 @@ String _getFormattedOffset(Duration offset, tz.Location location) {
   return "${location.name} (${offset.formatAsOffset()})";
 }
 
-// this year's rules, like web: the server drops offsets no longer in use, e.g. +00:17 for Brussels in 1850
 tz.TZDateTime _atDate(tz.Location location, DateTime date) =>
     tz.TZDateTime(location, DateTime.now().year, date.month, date.day, date.hour, date.minute);
 
@@ -45,19 +44,15 @@ class _DateTimePicker extends HookWidget {
     if (initialTZ != null) {
       try {
         return _TimeZoneOffset.fromLocation(tz.timeZoneDatabase.get(initialTZ!), date);
-      } on LocationNotFoundException {
-        // no-op
-      }
+      } on LocationNotFoundException {}
     }
 
     final Duration? tzOffset = initialTZOffset ?? initialDateTime?.timeZoneOffset;
 
     if (tzOffset != null) {
-      // get all locations with matching offset
       final dates = tz.timeZoneDatabase.locations.values
           .map((location) => _atDate(location, date))
           .where((dt) => dt.timeZoneOffset == tzOffset);
-      // Prefer locations with abbreviation first
       final match = dates.firstWhereOrNull((e) => !e.timeZoneName.contains("0")) ?? dates.firstOrNull;
       if (match != null) {
         return _TimeZoneOffset.fromLocation(match.location, date);
@@ -67,7 +62,6 @@ class _DateTimePicker extends HookWidget {
     return _TimeZoneOffset.fromLocation(tz.getLocation("UTC"), date);
   }
 
-  // returns a list of location<name> along with it's offset in duration
   List<_TimeZoneOffset> getAllTimeZones(DateTime date) {
     return tz.timeZoneDatabase.locations.values.map((l) => _TimeZoneOffset.fromLocation(l, date)).sorted().toList();
   }
@@ -89,7 +83,6 @@ class _DateTimePicker extends HookWidget {
 
     Future<void> pickDate() async {
       final now = DateTime.now();
-      // Handles cases where the date from the asset is far off in the future
       final initialDate = date.value.isAfter(now) ? now : date.value;
       final newDate = await showDatePicker(
         context: context,

@@ -22,8 +22,6 @@ import 'package:immich_mobile/widgets/photo_view/src/utils/photo_view_utils.dart
 
 const _defaultDecoration = BoxDecoration(color: Color.fromRGBO(0, 0, 0, 1.0));
 
-/// Internal widget in which controls all animations lifecycle, core responses
-/// to user gestures, updates to  the controller state and mounts the entire PhotoView Layout
 class PhotoViewCore extends StatefulWidget {
   const PhotoViewCore({
     super.key,
@@ -208,7 +206,6 @@ class PhotoViewCoreState extends State<PhotoViewCore>
       }
     }
 
-    //animate back to maxScale if gesture exceeded the maxScale specified
     if (s > maxScale) {
       final double scaleComebackRatio = maxScale / s;
       unawaited(animateScale(s, maxScale));
@@ -217,17 +214,14 @@ class PhotoViewCoreState extends State<PhotoViewCore>
       return;
     }
 
-    //animate back to minScale if gesture fell smaller than the minScale specified
     if (s < minScale) {
       final double scaleComebackRatio = minScale / s;
       unawaited(animateScale(s, minScale));
       unawaited(animatePosition(p, clampPosition(position: p * scaleComebackRatio, scale: minScale)));
       return;
     }
-    // get magnitude from gesture velocity
     final double magnitude = details.velocity.pixelsPerSecond.distance;
 
-    // animate velocity only if there is no scale change and a significant magnitude
     if (_scaleBefore! / s == 1.0 && magnitude >= 400.0) {
       final Offset direction = details.velocity.pixelsPerSecond / magnitude;
       unawaited(animatePosition(p, clampPosition(position: p + direction * 100.0), animationBehavior: .preserve));
@@ -272,7 +266,6 @@ class PhotoViewCoreState extends State<PhotoViewCore>
     }
   }
 
-  /// Check if scale is equal to initial after scale animation update
   void onAnimationStatusCompleted() {
     if (scaleStateController.scaleState != PhotoViewScaleState.initial && scale == scaleBoundaries.initialScale) {
       scaleStateController.setInvisibly(PhotoViewScaleState.initial);

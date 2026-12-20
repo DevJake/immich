@@ -15,10 +15,10 @@ import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/zero_config_backup.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
 import 'package:immich_mobile/providers/oauth.provider.dart';
@@ -94,13 +94,10 @@ class LoginForm extends HookConsumerWidget {
       }
     }
 
-    /// Fetch the server login credential and enables oAuth login if necessary
-    /// Returns true if successful, false otherwise
     Future<void> getServerAuthSettings() async {
       final sanitizeServerUrl = normalizeServerUrl(serverEndpointController.text);
       final serverUrl = punycodeEncodeUrl(sanitizeServerUrl);
 
-      // Guard empty URL
       if (serverUrl.isEmpty) {
         ImmichToast.show(context: context, msg: context.t.login_form_server_empty, toastType: ToastType.error);
       }
@@ -111,7 +108,6 @@ class LoginForm extends HookConsumerWidget {
           return;
         }
 
-        // Fetch and load server config and features
         await ref.read(serverInfoProvider.notifier).getServerInfo();
         if (!context.mounted) {
           return;
@@ -216,6 +212,7 @@ class LoginForm extends HookConsumerWidget {
 
     Future<void> handleSyncFlow() async {
       final backgroundManager = ref.read(backgroundSyncProvider);
+      final zeroConfigBackup = ref.read(zeroConfigBackupProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
 
       await backgroundManager.syncLocal(full: true);
@@ -223,9 +220,12 @@ class LoginForm extends HookConsumerWidget {
       await viewIntentHandler.flushDeferredViewIntent();
       await backgroundManager.hashAssets();
 
-      if (SettingsRepository.instance.appConfig.backup.syncAlbums) {
-        await backgroundManager.syncLinkedAlbum();
+      final currentUser = Store.tryGet(StoreKey.currentUser);
+      if (currentUser != null) {
+        unawaited(zeroConfigBackup.startAfterLogin(currentUser.id));
       }
+
+      await backgroundManager.syncLinkedAlbum();
     }
 
     Future<void> getManageMediaPermission() async {
@@ -309,7 +309,6 @@ class LoginForm extends HookConsumerWidget {
     Future<void> login() async {
       TextInput.finishAutofillContext();
 
-      // Invalidate all api repository provider instance to take into account new access token
       invalidateAllApiRepositoryProviders(ref);
 
       try {
@@ -345,9 +344,6 @@ class LoginForm extends HookConsumerWidget {
       return List<int>.generate(length, (i) => random.nextInt(256));
     }
 
-    /// Per specification, the code verifier must be 43-128 characters long
-    /// and consist of characters [A-Z, a-z, 0-9, "-", ".", "_", "~"]
-    /// https://datatracker.ietf.org/doc/html/rfc7636#section-4.1
     String randomCodeVerifier() {
       return base64Url.encode(randomBytes(42));
     }
@@ -374,7 +370,6 @@ class LoginForm extends HookConsumerWidget {
           codeChallenge,
         );
 
-        // Invalidate all api repository provider instance to take into account new access token
         invalidateAllApiRepositoryProviders(ref);
       } catch (error, stack) {
         log.severe('Error getting OAuth server Url: $error', stack);
@@ -623,8 +618,6 @@ class LoginForm extends HookConsumerWidget {
                     ],
                   ),
 
-                  // Note: This used to have an AnimatedSwitcher, but was removed
-                  // because of https://github.com/flutter/flutter/issues/120874
                   Form(key: loginFormKey, child: serverSelectionOrLogin),
                 ],
               ),

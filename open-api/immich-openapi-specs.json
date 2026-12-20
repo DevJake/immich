@@ -7703,6 +7703,55 @@
         "x-immich-state": "Stable"
       }
     },
+    "/fork/upload-failures": {
+      "post": {
+        "description": "Record how many locked-folder and safety-net items failed to upload in one backup run on a phone.",
+        "operationId": "reportUploadFailures",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadFailureReportDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Report private upload failures",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Beta",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Beta"
+      }
+    },
     "/jobs": {
       "get": {
         "deprecated": true,
@@ -17279,6 +17328,15 @@
             }
           },
           {
+            "description": "Only safety-net assets (hidden assets that are not live photo video parts). Admins, or an admin viewing as a user, only.",
+            "in": "query",
+            "name": "safetyNet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "slug",
             "required": false,
@@ -17484,6 +17542,15 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only safety-net assets (hidden assets that are not live photo video parts). Admins, or an admin viewing as a user, only.",
+            "in": "query",
+            "name": "safetyNet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -36012,6 +36079,49 @@
           "file-created-at",
           "file-modified-at",
           "original-file-name"
+        ],
+        "type": "object"
+      },
+      "UploadFailureReportDto": {
+        "additionalProperties": false,
+        "properties": {
+          "appVersion": {
+            "description": "App version that made the report",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "locked": {
+            "description": "Locked-folder items that failed to upload",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "description": "Number of failures with this reason",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Failure counts by short error class",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z -]{0,31}$",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "safetyNet": {
+            "description": "Safety-net items that failed to upload",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appVersion",
+          "locked",
+          "reasons",
+          "safetyNet"
         ],
         "type": "object"
       },

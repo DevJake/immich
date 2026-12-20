@@ -1,4 +1,3 @@
-// TODO: Dedupe against lib/utils/map_utils.dart
 import 'dart:async';
 import 'dart:convert';
 
@@ -91,7 +90,6 @@ class MapUtils {
       }
 
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        // Open app settings only if you did not request for permission before
         if (permission == LocationPermission.deniedForever && !shouldRequestPermission && !silent) {
           await Geolocator.openAppSettings();
         }
@@ -112,7 +110,6 @@ class MapUtils {
     }
   }
 
-  /// Joins every source's attribution from the loaded style into one
   static Future<MapAttribution?> getAttribution(MapLibreMapController controller) async {
     try {
       final sourceIds = await controller.getSourceIds();
@@ -120,7 +117,6 @@ class MapUtils {
       final sources = await Future.wait(sourceIds.map(controller.getSourceProperties));
       final attributions = await Future.wait(sources.nonNulls.map(_getSourceAttribution));
 
-      // Combine multiple attributions into one (should only occur on custom setups)
       final attribution = _parseAttribution(attributions.nonNulls.toSet().join(' '));
       return attribution.text.isEmpty ? null : attribution;
     } catch (error, stack) {
@@ -137,7 +133,6 @@ class MapUtils {
       return attribution;
     }
 
-    // Fall back to fetching attribution info
     final response = await NetworkRepository.client.get(Uri.parse(url));
     return (jsonDecode(response.body) as Map<String, dynamic>)['attribution'] as String?;
   }

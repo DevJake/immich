@@ -7,7 +7,6 @@ import 'package:immich_ui/src/internal.dart';
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class SnackbarAction {
-  // Optional label for the action button. Falls back to the localized "Undo" label when null
   final String? label;
   final FutureOr<void> Function() onPressed;
 
@@ -57,7 +56,6 @@ class SnackbarManager {
       backgroundColor: background,
       duration: duration,
       shape: const RoundedRectangleBorder(borderRadius: .all(.circular(ImmichRadius.sm))),
-      // A snackbar carrying an action stays up until it is tapped by default; our actions are optional
       persist: false,
       content: Row(
         children: [

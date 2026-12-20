@@ -1,0 +1,33 @@
+// ignore_for_file: avoid_print
+// @dart=3.6
+
+import 'package:flutter/material.dart';
+
+class Thing {
+  final url = 'https://immich.app/docs';
+  final slashes = "a // b /* c */ d";
+  final raw = r'C:\// not a comment';
+  final multi = '''
+// inside a multi-line string
+/* also inside */
+''';
+  final interp = 'value ${1 + 2} // still string';
+
+  int get value => 1;
+
+  int sum(int a, int b) => a + b;
+
+  // ignore: unused_element
+  void _unused() {}
+
+  void run() {
+    // coverage:ignore-start
+    print(url);
+    // coverage:ignore-end
+    // dart format off
+    final x = 1 + 2;
+    print(x);
+  }
+}
+
+int answer() => 42;

@@ -34,6 +34,7 @@ import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { mergeTimeZone } from 'src/utils/date.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, isFaceImportEnabled } from 'src/utils/misc.js';
+import { motionPartVisibility } from 'src/utils/safety-net.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { Tasks } from 'src/utils/tasks.js';
 
@@ -173,7 +174,7 @@ export class MetadataService extends BaseService {
   }
 
   private async linkLivePhotos(
-    asset: { id: string; type: AssetType; ownerId: string; libraryId: string | null },
+    asset: { id: string; type: AssetType; ownerId: string; libraryId: string | null; visibility: AssetVisibility },
     exifInfo: Insertable<AssetExifTable>,
   ): Promise<void> {
     if (!exifInfo.livePhotoCID) {
@@ -196,7 +197,7 @@ export class MetadataService extends BaseService {
     const [photoAsset, motionAsset] = asset.type === AssetType.Image ? [asset, match] : [match, asset];
     await Promise.all([
       this.assetRepository.update({ id: photoAsset.id, livePhotoVideoId: motionAsset.id }),
-      this.assetRepository.update({ id: motionAsset.id, visibility: AssetVisibility.Hidden }),
+      this.assetRepository.update({ id: motionAsset.id, visibility: motionPartVisibility(photoAsset, motionAsset) }),
       this.albumRepository.removeAssetsFromAll([motionAsset.id]),
     ]);
 

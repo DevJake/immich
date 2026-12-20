@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+# A prose comment.
+set -euo pipefail
+
+value="# not a comment" # trailing
+url=https://immich.app/#anchor
+echo "$value $url"

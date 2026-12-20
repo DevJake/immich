@@ -17,18 +17,11 @@ import 'package:logging/logging.dart';
 final _log = Logger("PasskeyStore");
 final _random = Random.secure();
 
-/// Passkeys the current user can log in with
-///
-/// All operations directly access the HTTP API, and using one also shows the system's passkey prompt
 extension type const PasskeyStore._(Provider<PasskeyMutations> _provider) implements Provider<PasskeyMutations> {
   static final PasskeyStore instance = PasskeyStore._(Provider((ref) => PasskeyMutations._(ref)));
 
-  /// Whether the server supports passkeys and has them turned on, and the login URL is https
   AutoDisposeFutureProvider<bool> enabled() => _enabledProvider;
 
-  /// Every passkey of the current user
-  ///
-  /// **NOTE:** This is not reactive to changes, and only hits the HTTP API
   AutoDisposeFutureProvider<List<Passkey>> all() => _allProvider;
 }
 
@@ -60,10 +53,8 @@ final _allProvider = FutureProvider.autoDispose<List<Passkey>>((ref) async {
 class PasskeyMutations extends StoreMutations {
   const PasskeyMutations._(super.ref);
 
-  /// The passkey settings of the web, where the current user can create a passkey
   Uri get webSettingsUrl => Uri.parse('${_loginOrigin(read(storeServiceProvider))}/user-settings?isOpen=passkeys');
 
-  /// Log in with a passkey through the system's passkey prompt, returning null if the user cancels
   Future<LoginResponse?> login() async {
     final apiRepository = read(passkeyApiRepositoryProvider);
     final codeVerifier = base64Url.encode(List.generate(42, (_) => _random.nextInt(256)));
@@ -106,7 +97,6 @@ class PasskeyMutations extends StoreMutations {
     return result['code'];
   }
 
-  /// Rename the passkey [id], or clear its name with `null`
   Future<void> rename(String id, String? name) async {
     try {
       await read(passkeyApiRepositoryProvider).update(id, name);
@@ -117,7 +107,6 @@ class PasskeyMutations extends StoreMutations {
     }
   }
 
-  /// Delete the passkey [id]
   Future<void> delete(String id) async {
     try {
       await read(passkeyApiRepositoryProvider).delete(id);

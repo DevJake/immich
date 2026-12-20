@@ -24,7 +24,6 @@ void main() {
       overrides: [
         driftProvider.overrideWithValue(ctx.db),
         personApiRepositoryProvider.overrideWithValue(api),
-        // No stored preferences: the default minimum face count applies
         Store.userMetadata.preferences().overrideWith((ref) => Stream.value(null)),
       ],
     );
@@ -97,7 +96,6 @@ void main() {
     await ctx.newPerson(ownerId: user.id, name: 'Unrelated');
 
     await pumpEventQueue();
-    // Only should have received the first, loaded event
     expect(emissions, 1);
   });
 

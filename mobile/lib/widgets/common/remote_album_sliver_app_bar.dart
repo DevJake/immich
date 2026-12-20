@@ -110,7 +110,6 @@ class _MesmerizingSliverAppBarState extends ConsumerState<RemoteAlbumSliverAppBa
           final settings = context.dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();
           final scrollProgress = _calculateScrollProgress(settings);
 
-          // Update scroll progress for the leading button
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _scrollProgress != scrollProgress) {
               setState(() {

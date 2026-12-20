@@ -55,8 +55,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     private const val HASHING_CANCELLED_CODE = "HASH_CANCELLED"
     private const val SYNC_CANCELLED_CODE = "SYNC_CANCELLED"
 
-    // MediaStore.Files.FileColumns.SPECIAL_FORMAT — S Extensions 21+
-    // https://developer.android.com/reference/android/provider/MediaStore.Files.FileColumns#SPECIAL_FORMAT
     private const val SPECIAL_FORMAT_COLUMN = "_special_format"
     private const val SPECIAL_FORMAT_GIF = 1
     private const val SPECIAL_FORMAT_MOTION_PHOTO = 2
@@ -82,15 +80,12 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       add(MediaStore.MediaColumns.HEIGHT)
       add(MediaStore.MediaColumns.DURATION)
       add(MediaStore.MediaColumns.ORIENTATION)
-      // IS_FAVORITE is only available on Android 11 and above
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         add(MediaStore.MediaColumns.IS_FAVORITE)
       }
       if (hasSpecialFormatColumn()) {
         add(SPECIAL_FORMAT_COLUMN)
       } else {
-        // fallback to mimetype and xmp for playback style detection on older Android versions
-        // both only needed if special format column is not available
         add(MediaStore.MediaColumns.MIME_TYPE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
           add(MediaStore.MediaColumns.XMP)
@@ -100,8 +95,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
 
     const val HASH_BUFFER_SIZE = 2 * 1024 * 1024
 
-    // _special_format: added in API level 37, also in S Extensions 21+
-    // https://developer.android.com/reference/android/provider/MediaStore.Files.FileColumns#SPECIAL_FORMAT
     private fun hasSpecialFormatColumn(): Boolean =
       Build.VERSION.SDK_INT >= 37 ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -160,7 +153,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
           val bucketId = c.getStringOrNull(bucketIdColumn)
           val path = c.getStringOrNull(dataColumn)
 
-          // Skip assets with invalid metadata
           if (
             name.isNullOrBlank() || bucketId.isNullOrBlank() ||
             path.isNullOrBlank() || !File(path).exists()
@@ -175,15 +167,12 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
             MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> 2L
             else -> 0L
           }
-          // Date taken is in ms; added/modified are in seconds, and modified can be 0 when unset.
-          // If EXIF date taken exists use it, else if modified is empty use added, else the earliest of the two.
           val modifiedAt = c.getLong(dateModifiedColumn)
           val addedAt = c.getLong(dateAddedColumn)
           val createdAt = (c.getLong(dateTakenColumn).takeIf { it > 0 }?.div(1000))
             ?: if (modifiedAt <= 0) addedAt else minOf(modifiedAt, addedAt)
           val width = c.getInt(widthColumn).toLong()
           val height = c.getInt(heightColumn).toLong()
-          // Duration is milliseconds
           val duration = if (rawMediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) 0L
           else c.getLong(durationColumn)
           val orientation = c.getInt(orientationColumn)
@@ -213,10 +202,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     }
   }
 
-  /**
-   * Detects the playback style for an asset using _special_format (SDK Extension 21+)
-   * or XMP / MIME / RIFF header fallbacks.
-   */
   @SuppressLint("NewApi")
   private fun detectPlaybackStyle(
     assetId: Long,
@@ -226,12 +211,10 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     xmpColumn: Int,
     cursor: Cursor
   ): PlatformAssetPlaybackStyle {
-    // video currently has no special formats, so we can short circuit and avoid unnecessary work
     if (rawMediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
       return PlatformAssetPlaybackStyle.VIDEO
     }
 
-    // API 33+: use _special_format from cursor
     if (specialFormatColumn != -1) {
       val specialFormat = cursor.getInt(specialFormatColumn)
       return when {
@@ -248,7 +231,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
 
     val mimeType = if (mimeTypeColumn != -1) cursor.getString(mimeTypeColumn) else null
 
-    // GIFs are always animated and cannot be motion photos; no I/O needed
     if (mimeType == "image/gif") {
       return PlatformAssetPlaybackStyle.IMAGE_ANIMATED
     }
@@ -258,8 +240,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       assetId
     )
 
-    // Only WebP needs a stream check to distinguish static vs animated;
-    // WebP files are not used as motion photos, so skip XMP detection
     if (mimeType == "image/webp") {
       try {
         val glide = Glide.get(ctx)
@@ -269,7 +249,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
             stream,
             glide.arrayPool
           )
-          // Also check for GIF just in case MIME type is incorrect; Doesn't hurt performance
           if (type == ImageHeaderParser.ImageType.ANIMATED_WEBP || type == ImageHeaderParser.ImageType.GIF) {
             return PlatformAssetPlaybackStyle.IMAGE_ANIMATED
           }
@@ -277,18 +256,13 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
       } catch (e: Exception) {
         Log.w(TAG, "Failed to parse image header for asset $assetId", e)
       }
-      // if mimeType is webp but not animated, its just an image.
       return PlatformAssetPlaybackStyle.IMAGE
     }
 
 
-    // Read XMP from cursor (API 30+)
     val xmp: String? = if (xmpColumn != -1) {
       cursor.getBlob(xmpColumn)?.toString(Charsets.UTF_8)
     } else {
-      // if xmp column is not available, we are on API 29 or below
-      // theoretically there were motion photos but the Camera:MotionPhoto xmp tag
-      // was only added in Android 11, so we should not have to worry about parsing XMP on older versions
       null
     }
 
@@ -340,7 +314,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
           continue
         }
 
-        // MediaStore might return null for bucket name (commonly for the Root Directory), so default to "Internal Storage"
         val name = cursor.getStringOrNull(bucketNameColumn) ?: "Internal Storage"
         val updatedAt = cursor.getLong(dateModified)
         albums.add(PlatformAlbum(id, name, updatedAt, false, 0))
@@ -406,7 +379,6 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
 
   fun hashAssets(
     assetIds: List<String>,
-    // allowNetworkAccess is only used on the iOS implementation
     @Suppress("UNUSED_PARAMETER") allowNetworkAccess: Boolean,
     callback: (Result<List<HashResult>>) -> Unit
   ) {
@@ -544,9 +516,13 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
     mediaTrashDelegate.onDetachedFromActivity()
   }
 
-  // This method is only implemented on iOS; on Android, we do not have a concept of cloud IDs
   @Suppress("unused", "UNUSED_PARAMETER")
   fun getCloudIdForAssetIds(assetIds: List<String>): List<CloudIdResult> {
     return emptyList()
+  }
+
+  @Suppress("unused", "UNUSED_PARAMETER")
+  fun getAssetFiles(assetId: String, allowNetworkAccess: Boolean, callback: (Result<PlatformAssetFiles?>) -> Unit) {
+    callback(Result.success(null))
   }
 }

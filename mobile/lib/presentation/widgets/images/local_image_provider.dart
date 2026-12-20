@@ -10,7 +10,6 @@ import 'package:immich_mobile/presentation/widgets/images/image_provider.dart';
 import 'package:immich_mobile/presentation/widgets/images/one_frame_multi_image_stream_completer.dart';
 import 'package:immich_mobile/presentation/widgets/timeline/constants.dart';
 
-// iOS GPU textures max out at 16384px; larger images squish.
 const _kMaxPixelSize = 16384;
 
 class LocalThumbProvider extends ImageProvider<LocalThumbProvider> {
@@ -18,7 +17,6 @@ class LocalThumbProvider extends ImageProvider<LocalThumbProvider> {
   final Size size;
   final AssetType assetType;
 
-  // an edit on the device keeps the id and changes the bytes, so the checksum is what separates two renders
   final String? checksum;
 
   const LocalThumbProvider({
@@ -90,7 +88,6 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
   Size _previewTarget(double dpr, bool previewIsFinal) =>
       previewTargetSize(size.width * dpr, size.height * dpr, width, height, previewIsFinal: previewIsFinal);
 
-  // Use an aspect-correct target when aspectFill would exceed the texture limit.
   @visibleForTesting
   static Size previewTargetSize(double boxW, double boxH, int? width, int? height, {required bool previewIsFinal}) {
     if (width == null || height == null || width <= 0 || height <= 0) {
@@ -212,7 +209,6 @@ class LocalFullImageProvider extends ImageProvider<LocalFullImageProvider> {
       return;
     }
 
-    // always try original for animated, since previews don't support animation
     final originalRequest = loader.request = _originalRequest(key);
     final codec = await loader.loadCodecRequest(originalRequest, isFinal: true);
     if (codec == null) {

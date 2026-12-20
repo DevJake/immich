@@ -4,83 +4,43 @@ import 'package:flutter/widgets.dart';
 import 'package:immich_mobile/widgets/photo_view/src/utils/ignorable_change_notifier.dart';
 import 'package:immich_mobile/widgets/photo_view/src/utils/photo_view_utils.dart';
 
-/// The interface in which controllers will be implemented.
-///
-/// It concerns storing the state ([PhotoViewControllerValue]) and streaming its updates.
-/// [PhotoViewImageWrapper] will respond to user gestures setting thew fields in the instance of a controller.
-///
-/// Any instance of a controller must be disposed after unmount. So if you instantiate a [PhotoViewController] or your custom implementation, do not forget to dispose it when not using it anymore.
-///
-/// The controller exposes value fields like [scale] or [rotationFocus]. Usually those fields will be only getters and setters serving as hooks to the internal [PhotoViewControllerValue].
-///
-/// The default implementation used by [PhotoView] is [PhotoViewController].
-///
-/// This was created to allow customization (you can create your own controller class)
-///
-/// Previously it controlled `scaleState` as well, but duw to some [concerns](https://github.com/renancaraujo/photo_view/issues/127)
-/// [ScaleStateListener is responsible for tat value now
-///
-/// As it is a controller, whoever instantiates it, should [dispose] it afterwards.
-///
 abstract class PhotoViewControllerBase<T extends PhotoViewControllerValue> {
-  /// The output for state/value updates. Usually a broadcast [Stream]
   Stream<T> get outputStateStream;
 
-  /// The state value before the last change or the initial state if the state has not been changed.
   late T prevValue;
 
-  /// The actual state value
   late T value;
 
-  /// Resets the state to the initial value;
   void reset();
 
-  /// Closes streams and removes eventual listeners.
   void dispose();
 
   void positionAnimationBuilder(Future<void> Function(Offset)? value);
   void scaleAnimationBuilder(Future<void> Function(double)? value);
   void rotationAnimationBuilder(Future<void> Function(double)? value);
 
-  /// Animates multiple fields of the state. The returned future completes
-  /// when all underlying animations have settled.
   Future<void> animateMultiple({Offset? position, double? scale, double? rotation});
 
-  /// Add a listener that will ignore updates made internally
-  ///
-  /// Since it is made for internal use, it is not performatic to use more than one
-  /// listener. Prefer [outputStateStream]
   void addIgnorableListener(VoidCallback callback);
 
-  /// Remove a listener that will ignore updates made internally
-  ///
-  /// Since it is made for internal use, it is not performatic to use more than one
-  /// listener. Prefer [outputStateStream]
   void removeIgnorableListener(VoidCallback callback);
 
-  /// The position of the image in the screen given its offset after pan gestures.
   late Offset position;
 
-  /// The scale factor to transform the child (image or a customChild).
   late double? scale;
 
   double? get initialScale;
   ScaleBoundaries? scaleBoundaries;
 
-  /// Nevermind this method :D, look away
   void setScaleInvisibly(double? scale);
 
-  /// The rotation factor to transform the child (image or a customChild).
   late double rotation;
 
-  /// The center of the rotation transformation. It is a coordinate referring to the absolute dimensions of the image.
   Offset? rotationFocusPoint;
 
-  /// Update multiple fields of the state with only one update streamed.
   void updateMultiple({Offset? position, double? scale, double? rotation, Offset? rotationFocusPoint});
 }
 
-/// The state value stored and streamed by [PhotoViewController].
 @immutable
 class PhotoViewControllerValue {
   const PhotoViewControllerValue({
@@ -114,13 +74,6 @@ class PhotoViewControllerValue {
   }
 }
 
-/// The default implementation of [PhotoViewControllerBase].
-///
-/// Containing a [ValueNotifier] it stores the state in the [value] field and streams
-/// updates via [outputStateStream].
-///
-/// For details of fields and methods, check [PhotoViewControllerBase].
-///
 class PhotoViewController implements PhotoViewControllerBase<PhotoViewControllerValue> {
   PhotoViewController({Offset initialPosition = Offset.zero, double initialRotation = 0.0, double? initialScale})
     : _valueNotifier = IgnorableValueNotifier(

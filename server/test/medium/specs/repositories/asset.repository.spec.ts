@@ -628,7 +628,7 @@ describe(AssetRepository.name, () => {
       async (library) => {
         const { match, motionAsset } = await setupLivePhoto({ still: library, motion: library });
 
-        expect(match).toEqual({ id: motionAsset.id, ownerId: motionAsset.ownerId });
+        expect(match).toEqual({ id: motionAsset.id, ownerId: motionAsset.ownerId, visibility: motionAsset.visibility });
       },
     );
 

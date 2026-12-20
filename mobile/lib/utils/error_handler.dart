@@ -46,9 +46,7 @@ String? serverErrorMessage(Object error) {
       final message = body['message'];
       return message is List ? message.join(', ') : message.toString();
     }
-  } catch (_) {
-    // The body was not JSON; fall back to the raw payload below.
-  }
+  } catch (_) {}
   return error.message;
 }
 

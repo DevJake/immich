@@ -24,7 +24,6 @@ class NativeVideoViewer extends ConsumerStatefulWidget {
   final bool isCurrent;
   final Widget image;
 
-  /// Overrides the user's configured loop video setting
   final bool? loopOverride;
 
   const NativeVideoViewer({
@@ -73,7 +72,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return;
     }
 
-    // Prevent unnecessary loading when swiping between assets.
     _loadTimer = Timer(const Duration(milliseconds: 200), _loadVideo);
   }
 
@@ -127,7 +125,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
         );
       }
 
-      // Attempt to retrieve LocalAsset, falling back to remote if it cannot be found
       final localAsset = await _localPlaybackAsset(videoAsset);
 
       if (localAsset != null) {
@@ -139,8 +136,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
           return null;
         }
 
-        // Pass a file:// URI so Android's Uri.parse doesn't
-        // interpret characters like '#' as fragment identifiers.
         if (file != null) {
           return await VideoSource.init(
             path: CurrentPlatform.isAndroid ? file.uri.toString() : file.path,
@@ -199,11 +194,7 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return null;
     }
 
-    // Clients (local) may not correctly recognize a given asset as a motion photo. This allows for a scenario where both remote and local
-    // have the same asset (hash), but only the remote properly recognizes it as a motion asset
-    // If this scenario occurs, fall back to using the remote asset
     if (baseAsset.isMotionPhoto && !localAsset.isMotionPhoto) {
-      // Platform mismatch for motion photo, use remote instead
       _log.warning(
         'Mismatched local and remote motion states on ${baseAsset.name} (${baseAsset.localId}), local = ${localAsset.isMotionPhoto}, remote = ${baseAsset.isMotionPhoto}',
       );
@@ -221,9 +212,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
 
     _notifier.onNativePlaybackReady();
 
-    // onPlaybackReady may be called multiple times, usually when more data
-    // loads. If this is not the first time that the player has become ready, we
-    // should not autoplay.
     if (_isVideoReady) {
       return;
     }
@@ -284,7 +272,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
       return;
     }
 
-    // Grab refs to prevent reading after dispose
     final loopVideo = widget.loopOverride ?? ref.read(appConfigProvider).viewer.loopVideo;
     final localNotifier = _notifier;
 
@@ -316,9 +303,6 @@ class NativeVideoViewerState extends ConsumerState<NativeVideoViewer> with Widge
   Widget build(BuildContext context) {
     final isCasting = ref.watch(castProvider.select((c) => c.isCasting));
     final status = ref.watch(videoPlayerProvider(widget.asset.id).select((v) => v.status));
-    // https://github.com/flutter/flutter/issues/97499: iOS platform views are only disposed in frames containing platform views, or on
-    // the first frame after a platform view disappears. Animating this view away uses those disappearing frames. Instead, forcibly remove
-    // the view from the tree when we start a route transition, which has the side effect of properly ordering the `dispose`
     final isRouteActive = ModalRoute.of(context)?.isActive ?? true;
     final showPlayer = !isCasting && isRouteActive;
 

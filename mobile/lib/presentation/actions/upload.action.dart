@@ -40,8 +40,6 @@ class UploadAction extends AssetActionBuilder {
         return;
       }
 
-      // The dialog is not awaited: it stays up while the upload runs and is
-      // dismissed below, unless the user cancelled it themselves first
       var isDialogOpen = true;
       unawaited(
         showDialog<void>(

@@ -125,8 +125,6 @@ void main() {
 
     final photoView = tester.widget<PhotoView>(find.byType(PhotoView));
 
-    // Pinching smaller than the fitted size reports zoomedOut, not isZoomed,
-    // but it still hides controls and must not restore a stale "showing" value.
     photoView.scaleStateChangedCallback!(PhotoViewScaleState.zoomedOut);
     await tester.pump();
     expect(container.read(assetViewerProvider).isZoomed, isFalse);
@@ -173,7 +171,6 @@ void main() {
 
     final photoView = tester.widget<PhotoView>(find.byType(PhotoView));
 
-    // Double-tap cycles through originalSize before returning to initial.
     photoView.scaleStateChangedCallback!(PhotoViewScaleState.originalSize);
     await tester.pump();
 
@@ -214,8 +211,6 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
-    // Controls start out showing (the default), so zooming and returning to
-    // the fitted size should bring them back.
     expect(container.read(assetViewerProvider).showingControls, isTrue);
 
     final photoView = tester.widget<PhotoView>(find.byType(PhotoView));

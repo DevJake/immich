@@ -52,7 +52,6 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   bool _showingDetails = false;
   bool _isZoomed = false;
   bool _restoreControlsAfterZoom = false;
-  // Frozen during dismiss drag + settle to prevent widget tree swap mid-animation.
   bool _wasMotionPlayingAtDismiss = false;
   bool _isDismissAnimating = false;
 
@@ -280,7 +279,6 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     final tapX = details.globalPosition.dx;
     final screenWidth = context.width;
 
-    // Navigate if the user taps in the leftmost or rightmost quarter of the screen
     final tappedLeftSide = tapX < screenWidth / 4;
     final tappedRightSide = tapX > screenWidth * (3 / 4);
 
@@ -438,7 +436,6 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     _showingDetails = ref.watch(assetViewerProvider.select((s) => s.showingDetails));
     final stackIndex = ref.watch(assetViewerProvider.select((s) => s.stackIndex));
     final liveMotionPlaying = ref.watch(isPlayingMotionVideoProvider);
-    // Preserve the playback status while dismissing to prevent switching views mid-animation.
     final isPlayingMotionVideo = (_dragIntent == _DragIntent.dismiss || _isDismissAnimating)
         ? _wasMotionPlayingAtDismiss
         : liveMotionPlaying;
@@ -544,16 +541,6 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   }
 }
 
-// A global key is used for video viewers to prevent them from being
-// unnecessarily recreated. They're quite expensive, and maintain internal
-// state. This can cause videos to restart multiple times during normal usage,
-// like a hero animation.
-//
-// A plain ValueKey is insufficient, as it does not allow widgets to reparent. A
-// GlobalObjectKey is fragile, as it checks if the given objects are identical,
-// rather than equal. Hero tags are created with string interpolation, which
-// prevents Dart from interning them. As such, hero tags are not identical, even
-// if they are equal.
 class _NativeVideoViewerKey extends GlobalKey {
   final String value;
 

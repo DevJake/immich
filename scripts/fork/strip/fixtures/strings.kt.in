@@ -1,0 +1,21 @@
+/*
+ * File header without a licence.
+ */
+package app.alextran.immich
+
+// ktlint-disable no-wildcard-imports
+import android.util.Log
+
+/** KDoc for the class. */
+class Thing {
+    val url = "https://immich.app/docs" // trailing
+    val slashes = "a // b /* c */"
+    val raw = """
+        // inside raw
+        /* also inside */
+    """
+    val interp = "value ${1 /* inside */ + 2} // still string $url"
+
+    /* outer /* nested */ end */
+    fun f(/* inline */ a: Int): Int = a
+}

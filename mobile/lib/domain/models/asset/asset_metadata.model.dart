@@ -1,12 +1,14 @@
-// Types are used for direct JSON serialization
 // ignore_for_file: unused-code
+
+import 'dart:convert';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'asset_metadata.model.freezed.dart';
 
 enum RemoteAssetMetadataKey {
-  mobileApp("mobile-app");
+  mobileApp("mobile-app"),
+  deviceImport("fork-device-import");
 
   final String key;
 
@@ -51,3 +53,18 @@ abstract class RemoteAssetMobileAppMetadata extends RemoteAssetMetadataValue wit
     'longitude': ?longitude,
   };
 }
+
+class RemoteAssetDeviceImportMetadata extends RemoteAssetMetadataValue {
+  const RemoteAssetDeviceImportMetadata();
+
+  @override
+  Map<String, dynamic> toJson() => const {};
+}
+
+const deviceImportMetadata = RemoteAssetMetadataItem(
+  key: RemoteAssetMetadataKey.deviceImport,
+  value: RemoteAssetDeviceImportMetadata(),
+);
+
+Map<String, String> uploadMetadataField(List<RemoteAssetMetadataItem> items) =>
+    items.isEmpty ? const {} : {'metadata': jsonEncode(items)};

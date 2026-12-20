@@ -96,8 +96,6 @@ void main() {
       expect(loads, 1);
     });
 
-    // The rehash clears the checksum before writing the new one, so the tile has to
-    // follow that step too or it waits for the hash to land before showing the edit.
     test('re-renders while the checksum is still being recomputed', () {
       cache.putIfAbsent(const LocalThumbProvider(id: 'asset-1', assetType: AssetType.image, checksum: 'before'), load);
       cache.putIfAbsent(const LocalThumbProvider(id: 'asset-1', assetType: AssetType.image), load);
@@ -165,7 +163,6 @@ void main() {
           (message) async {
             final [_, _, width, height, ...] = message! as List<Object?>;
             requests.add((width, height));
-            // every request comes back at 4x4, the photo's full size
             return [
               {'pointer': malloc<Uint8>(4 * 4 * 4).address, 'width': 4, 'height': 4, 'rowBytes': 4 * 4},
             ];
@@ -193,9 +190,7 @@ void main() {
       }
       stream.removeListener(listener);
 
-      // the original is the only request without a size
       expect(requests, isNot(contains((0, 0))));
-      // closing it keeps the image cached, so the load counted as finished
       expect(PaintingBinding.instance.imageCache.statusForKey(provider).tracked, isTrue);
     });
 

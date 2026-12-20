@@ -62,34 +62,26 @@ class GradientBorderPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = min(size.width, size.height) / 2 - strokeWidth / 2;
 
-    // Create a sweep gradient that covers the entire circle
     final Rect rect = Rect.fromCircle(center: center, radius: radius);
 
-    // Create a paint with the gradient
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth;
 
-    // Create a gradient that smoothly transitions between colors
     final shader = SweepGradient(
-      // Use a fixed starting point and let matrix transformation handle rotation
       startAngle: 0,
       endAngle: 2 * 3.14159,
       colors: [
-        // Repeat colors to ensure smooth transitions
         ...colors.map((c) => c.withValues(alpha: opacity)),
         colors.first.withValues(alpha: opacity),
       ],
-      // Add evenly distributed stops
       stops: List.generate(colors.length + 1, (index) => index / colors.length),
       tileMode: TileMode.clamp,
-      // Use transformations to rotate the gradient
       transform: GradientRotation(-animation * 2 * 3.14159),
     ).createShader(rect);
 
     paint.shader = shader;
 
-    // Draw the circular border
     canvas.drawCircle(center, radius, paint);
   }
 

@@ -7,21 +7,11 @@ import 'package:logging/logging.dart';
 
 final _log = Logger("TagStore");
 
-/// User defined tags that can be applied to assets
-///
-/// All operations directly access the HTTP API only
 extension type const TagStore._(Provider<TagMutations> _provider) implements Provider<TagMutations> {
   static final TagStore instance = TagStore._(Provider((ref) => TagMutations._(ref)));
 
-  /// Every tag known to the server
-  ///
-  /// **NOTE:** This is not reactive to changes, and only hits the HTTP API
   AutoDisposeFutureProvider<List<Tag>> all() => _allProvider;
 
-  /// The tags applied to the asset [assetId]
-  ///
-  /// **NOTE:** This is not reactive to changes, and only hits the HTTP API. Invalidate the whole family after a
-  /// mutation, since a single change can affect many assets
   AutoDisposeFutureProviderFamily<List<Tag>, String> get forAsset => _forAssetProvider;
 }
 
@@ -41,7 +31,6 @@ final _forAssetProvider = FutureProvider.autoDispose.family<List<Tag>, String>(
 class TagMutations extends StoreMutations {
   const TagMutations._(super.ref);
 
-  /// Create the tags named [values], returning the list of successfully created (or pre-existing) tags
   Future<List<Tag>> upsert(List<String> values) async {
     try {
       return await read(tagApiRepositoryProvider).upsert(values);
@@ -51,7 +40,6 @@ class TagMutations extends StoreMutations {
     }
   }
 
-  /// Apply every tag in [tagIds] to every asset in [assetIds], returning the number of assets successfully tagged
   Future<int> applyToAssets(List<String> assetIds, List<String> tagIds) async {
     try {
       return await read(tagApiRepositoryProvider).bulkTagAssets(assetIds, tagIds);
@@ -61,7 +49,6 @@ class TagMutations extends StoreMutations {
     }
   }
 
-  /// Remove the tag [tagId] from every asset in [assetIds], returning the number of assets successfully untagged
   Future<int> removeFromAssets(String tagId, List<String> assetIds) async {
     try {
       return await read(tagApiRepositoryProvider).untagAssets(tagId, assetIds);

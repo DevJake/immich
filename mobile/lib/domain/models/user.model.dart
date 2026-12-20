@@ -5,7 +5,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'user.model.freezed.dart';
 
 enum AvatarColor {
-  // do not change this order or reuse indices for other purposes, adding is OK
   primary("primary"),
   pink("pink"),
   red("red"),
@@ -34,7 +33,6 @@ enum AvatarColor {
   };
 }
 
-// TODO: Rename to User once Isar is removed
 @Freezed(equal: false)
 abstract class UserDto with _$UserDto {
   const UserDto._();
@@ -58,8 +56,6 @@ abstract class UserDto with _$UserDto {
 
   bool get hasQuota => quotaSizeInBytes > 0;
 
-  // We use [DateTime.isAtSameMomentAs] for comparing across timezones. As Freezed doesn't support custom equality, we need to have our own `==` for now
-  // TODO(agg23): Switch to newtypes to fix equality
   @override
   bool operator ==(covariant UserDto other) {
     if (identical(this, other)) {

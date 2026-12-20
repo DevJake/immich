@@ -19,10 +19,6 @@ class AuthGuard extends AutoRouteGuard {
   AuthGuard(this._apiService, this._authService);
   @override
   void onNavigation(NavigationResolver resolver, StackRouter router) {
-    // Synchronously check for the access token. auto_route awaits async
-    // guards, so we keep this function fully sync and validate the token in
-    // the background — otherwise a slow validateAccessToken() request would
-    // block the route transition for as long as the OS-level HTTP timeout.
     try {
       Store.get(StoreKey.accessToken);
     } on StoreKeyNotFoundException catch (_) {
@@ -48,8 +44,6 @@ class AuthGuard extends AutoRouteGuard {
     try {
       final res = await _apiService.authenticationApi.validateAccessToken();
       if (res == null || res.authStatus != true) {
-        // Token may have changed during validation (user logged out + logged in
-        // again); only act if it still applies to the current session.
         if (Store.tryGet(StoreKey.accessToken) != token) {
           return;
         }

@@ -19,7 +19,6 @@ class BackgroundEngineLock(context: Context) : BackgroundWorkerLockApi, ImmichPl
       get() = engineCount.get()
 
     private fun checkAndEnforceBackgroundLock(ctx: Context) {
-      // work manager task is running while the main app is opened, cancel the worker
       if (BackgroundWorkerPreferences(ctx).isLocked() &&
         connectEngines > 1 &&
         BackgroundWorkerApiImpl.isBackgroundWorkerRunning()

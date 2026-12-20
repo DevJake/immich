@@ -34,7 +34,6 @@ class RandomConfigure : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
-    // Get widget ID from intent
     val appWidgetId = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
       AppWidgetManager.INVALID_APPWIDGET_ID)
       ?: AppWidgetManager.INVALID_APPWIDGET_ID
@@ -70,7 +69,6 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
   val scope = rememberCoroutineScope()
 
   LaunchedEffect(Unit) {
-    // get albums from server
     val serverCfg = ImmichAPI.getServerConfig(context)
 
     if (serverCfg == null) {
@@ -100,11 +98,9 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
 
     availableAlbums = listOf(DropdownItem("None", "NONE"), DropdownItem("Favorites", "FAVORITES")) + albumItems
 
-    // load selected configuration
     val albumEntity = availableAlbums.firstOrNull { it.id == currentAlbumId }
     selectedAlbum = albumEntity ?: availableAlbums.first()
 
-    // load showAlbumName
     showAlbumName = currentState[kShowAlbumName] == true
   }
 
@@ -138,7 +134,7 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
     Surface(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding), // Respect the top bar
+        .padding(innerPadding),
       color = MaterialTheme.colorScheme.background
     ) {
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -149,7 +145,6 @@ fun RandomConfiguration(context: Context, appWidgetId: Int, glanceId: GlanceId, 
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Text("View a random image from your library or a specific album.", style = MaterialTheme.typography.bodyMedium)
 
-              // no connection warning
               if (state == WidgetConfigState.NO_CONNECTION) {
                 Row(
                   modifier = Modifier

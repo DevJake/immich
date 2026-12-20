@@ -25,7 +25,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   bool _firstLaunch = true;
   bool _fullSyncPending = false;
 
-  // Add operation coordination
   Completer<void>? _resumeOperation;
   Completer<void>? _pauseOperation;
 
@@ -39,13 +38,11 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     state = AppLifeCycleEnum.resumed;
     _log.info("App resumed");
 
-    // Prevent overlapping resume operations
     if (_resumeOperation != null && !_resumeOperation!.isCompleted) {
       await _resumeOperation!.future;
       return;
     }
 
-    // Cancel any ongoing pause operation
     if (_pauseOperation != null && !_pauseOperation!.isCompleted) {
       _pauseOperation!.complete();
     }
@@ -66,13 +63,11 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
   Future<void> _performResume() async {
     if (_firstLaunch) {
-      // a delta sync can miss photos taken after a background launch
       _fullSyncPending =
           await _ref.read(backgroundWorkerFgServiceProvider).wasLaunchedInBackground() || _fullSyncPending;
       _firstLaunch = false;
     }
 
-    // no need to resume because app was never really paused
     if (!_wasPaused && !_fullSyncPending) {
       _log.info("Resume skipped, app was never paused");
       return;
@@ -81,9 +76,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
     final isAuthenticated = _ref.read(authProvider).isAuthenticated;
 
-    // Needs to be logged in
     if (isAuthenticated) {
-      // switch endpoint if needed
       await _ref.read(authProvider.notifier).setOpenApiServiceEndpoint();
 
       await _ref.read(serverInfoProvider.notifier).getServerVersion();
@@ -116,17 +109,11 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
   Future<void> _handleBetaTimelineResume() async {
     unawaited(_ref.read(backgroundWorkerLockServiceProvider).lock());
 
-    // Give isolates time to complete any ongoing database transactions
     await Future.delayed(const Duration(milliseconds: 500));
 
     final backgroundManager = _ref.read(backgroundSyncProvider);
 
-    // Drop any sync that froze mid-flight while the app was suspended so resume
-    // starts fresh instead of awaiting the stale task (#28082). cancelResumeSyncs
-    // clears the task refs synchronously, so the syncs below see a clean slate.
     unawaited(backgroundManager.cancelResumeSyncs());
-
-    final isAlbumLinkedSyncEnable = _ref.read(appConfigProvider).backup.syncAlbums;
 
     try {
       bool syncSuccess = false;
@@ -154,9 +141,7 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
         await _safeRun(backgroundManager.hashAssets, "hashAssets");
       }
 
-      if (isAlbumLinkedSyncEnable) {
-        await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");
-      }
+      await _safeRun(backgroundManager.syncLinkedAlbum, "syncLinkedAlbum");
     } catch (e, stackTrace) {
       _log.severe("Error during background sync", e, stackTrace);
     }
@@ -176,7 +161,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     }
   }
 
-  // Helper method to check if operations should continue
   bool _shouldContinueOperation() {
     return [AppLifeCycleEnum.resumed, AppLifeCycleEnum.active].contains(state) &&
         (_resumeOperation?.isCompleted == false || _resumeOperation == null);
@@ -184,7 +168,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
   void handleAppInactivity() {
     state = AppLifeCycleEnum.inactive;
-    // do not stop/clean up anything on inactivity: issued on every orientation change
   }
 
   Future<void> handleAppPause() async {
@@ -192,13 +175,11 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
     _wasPaused = true;
     _log.info("App paused");
 
-    // Prevent overlapping pause operations
     if (_pauseOperation != null && !_pauseOperation!.isCompleted) {
       await _pauseOperation!.future;
       return;
     }
 
-    // Cancel any ongoing resume operation
     if (_resumeOperation != null && !_resumeOperation!.isCompleted) {
       _resumeOperation!.complete();
     }
@@ -233,7 +214,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
     unawaited(_ref.read(backgroundWorkerLockServiceProvider).unlock());
 
-    // Flush logs before closing database
     try {
       await LogService.I.flush();
     } catch (_) {}
@@ -241,7 +221,6 @@ class AppLifeCycleNotifier extends StateNotifier<AppLifeCycleEnum> {
 
   void handleAppHidden() {
     state = AppLifeCycleEnum.hidden;
-    // do not stop/clean up anything on inactivity: issued on every orientation change
   }
 }
 

@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Prose.
+import os  # noqa: F401
+
+value = "# not a comment"  # trailing
+text = """
+# inside a string
+"""
+
+
+def f():
+    # only comment line in a block with code
+    return value

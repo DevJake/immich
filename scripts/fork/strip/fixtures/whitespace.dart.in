@@ -1,0 +1,13 @@
+void a() {
+  // first line of a block
+
+  final x = 1;
+
+  // between blank lines
+
+  final y = 2; /* trailing block */ // and line
+  final z = x + /* spans
+     two lines */ y;
+}
+
+// last line without newline

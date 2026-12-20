@@ -33,7 +33,6 @@ private const val MAX_PREALLOC_BYTES = 128 * 1024 * 1024
 
 private class RemoteRequest(val cancellationSignal: CancellationSignal)
 
-// The full mimeTypes.raw set the server can serve (short + vendor forms).
 private val RAW_MIME_TYPES = setOf(
   "image/3fr", "image/ari", "image/arw",
   "image/cap", "image/cin", "image/cr2",
@@ -68,7 +67,6 @@ private fun decodeInCore(
   signal: CancellationSignal
 ): Map<String, Long>? {
   val info = IntArray(3)
-  // The fetch is done, so cancelling now stops the decode instead.
   val cancelled = ByteBuffer.allocateDirect(1)
   signal.setOnCancelListener { NativeImage.cancel(cancelled) }
 
@@ -100,8 +98,6 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
   companion object {
     val CANCELLED = Result.success<Map<String, Long>?>(null)
 
-    // Shared, process-lifetime pool: RemoteImagesImpl is re-created per FlutterEngine, so a
-    // per-instance pool would leak threads across engine restarts.
     private val decodeExecutor = Executors.newFixedThreadPool(2)
   }
 
@@ -126,8 +122,6 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
           return@fetch callback(CANCELLED)
         }
 
-        // Neither Android nor Flutter can decode JPEG XL, or AVIF before Android 12, so this applies to
-        // encoded requests too.
         val mime = mimeType(contentType)
         if (mime == "image/jxl" || (mime == "image/avif" && Build.VERSION.SDK_INT < Build.VERSION_CODES.S)) {
           decodeExecutor.execute {
@@ -145,17 +139,10 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
           return@fetch
         }
 
-        // Decode natively when the caller wants pixels: Flutter's fallback decoder copies
-        // 10-bit bitmaps (RGBA_1010102) as if they were rgba8888, garbling colors. Decode on a
-        // dedicated pool - the fetch callback threads are shared with video streaming. On any
-        // decode failure (including OOM on huge originals), hand Flutter the encoded bytes as
-        // before.
         if (!preferEncoded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           decodeExecutor.execute {
-            // The core decodes AVIF faster than Android, which still gets what the core can't, like grids.
             val fromCore = if (mime == "image/avif") decodeInCore(buffer, width, height, signal) else null
             val res = fromCore ?: if (signal.isCanceled) null else try {
-              // The embedded preview a raw decodes to has no orientation, so read the container's.
               val orientation = if (isRawMime(contentType)) {
                 readRawOrientation(NativeBuffer.wrap(buffer.pointer, buffer.offset), buffer.offset)
               } else {
@@ -180,8 +167,6 @@ class RemoteImagesImpl(context: Context) : RemoteImageApi {
             }
             requestMap.remove(requestId)
             when {
-              // Deliver even if the request was cancelled meanwhile: re-checking here would orphan
-              // res's malloc, and Dart frees the buffer itself when it sees the cancel.
               res != null -> {
                 buffer.free()
                 callback(Result.success(res))
@@ -324,7 +309,6 @@ private class CronetImageFetcher : ImageFetcher {
       requestBuilder.addHeader(key, value)
     }
     val request = requestBuilder.build()
-    // Cronet's disk cache can still use a read buffer after onCanceled, so only cancel between reads.
     signal.setOnCancelListener {
       callback.requestCancel = true
       if (!callback.receivingResponse) request.cancel()
@@ -400,13 +384,7 @@ private class CronetImageFetcher : ImageFetcher {
       }
 
       try {
-        // Content-Length is a size hint only. With Content-Encoding (gzip/br/...),
-        // Cronet auto-decompresses and writes decompressed bytes to our buffer, which
-        // may exceed the wire/compressed Content-Length. Always use the growable
-        // buffer path so we can't overflow.
         val contentLength = info.allHeaders["content-length"]?.firstOrNull()?.toIntOrNull() ?: 0
-        // Cap the up-front alloc: Content-Length is untrusted and can be huge or near
-        // Int.MAX_VALUE (overflowing `+1`). For larger responses the grow path takes over.
         val initialSize = if (contentLength in 1..MAX_PREALLOC_BYTES) contentLength + 1 else INITIAL_BUFFER_SIZE
         buffer = NativeByteBuffer(initialSize)
         request.read(buffer!!.wrapRemaining())
@@ -423,10 +401,6 @@ private class CronetImageFetcher : ImageFetcher {
     ) {
       if (requestCancel) return request.cancel()
       try {
-        // Always pass a fresh wrap so byteBuffer.position() represents only the
-        // bytes Cronet wrote in this iteration. Reusing the caller-supplied
-        // ByteBuffer breaks advance(): Cronet's position keeps accumulating
-        // across reads, which would double-count previous iterations' bytes.
         val buf = buffer!!.run {
           advance(byteBuffer.position())
           ensureHeadroom()

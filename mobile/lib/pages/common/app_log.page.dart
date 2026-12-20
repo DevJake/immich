@@ -116,8 +116,6 @@ class AppLogPage extends HookWidget {
     );
   }
 
-  /// Truncate the log message to a certain number of lines
-  /// @param int maxLines - Max number of lines to truncate
   String truncateLogMessage(String message, int maxLines) {
     final List<String> messageLines = message.split("\n");
     if (messageLines.length < maxLines) {

@@ -3,8 +3,6 @@ package app.alextran.immich.widget.model
 import android.graphics.Bitmap
 import androidx.datastore.preferences.core.*
 
-// MARK: Immich Entities
-
 enum class AssetType {
   IMAGE, VIDEO, AUDIO, OTHER
 }
@@ -35,8 +33,6 @@ data class Album(
   val albumName: String
 )
 
-// MARK: Widget Specific
-
 enum class WidgetType {
   RANDOM, MEMORIES;
 }
@@ -61,7 +57,6 @@ data class ServerConfig(
   val customHeaders: Map<String, String>
 )
 
-// MARK: Widget State Keys
 val kImageUUID = stringPreferencesKey("uuid")
 val kSubtitleText = stringPreferencesKey("subtitle")
 val kNow = longPreferencesKey("now")

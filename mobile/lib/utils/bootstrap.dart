@@ -46,9 +46,6 @@ void configureFileDownloaderNotifications() {
 }
 
 abstract final class Bootstrap {
-  /// Initalize the base data system. Sets up primary/logging DBs, the [ApiService], and the settings store
-  ///
-  /// `disableStoreWatching` prevents continually updating the setting store's cache on change
   static Future<(DataController, ApiService)> initDomain({
     bool shouldBufferLogs = true,
     bool disableStoreWatching = false,
@@ -63,13 +60,11 @@ abstract final class Bootstrap {
 
     final settingsRepo = await SettingsRepository.ensureInitialized(dataController.db);
 
-    // TODO(rewrite): This is bad DB coupling and should be removed
     final endpoint = Store.tryGet(StoreKey.serverEndpoint);
     if (endpoint != null && endpoint.isNotEmpty) {
       apiService.setEndpoint(endpoint);
     }
 
-    // Take DataController's logging DB and register it with the logging service
     await LogService.init(
       logRepository: LogRepository(dataController.logDb),
       settingsRepository: settingsRepo,
@@ -81,7 +76,6 @@ abstract final class Bootstrap {
       Logger('bootstrap:initLogger').warning('Logs database was corrupt and has been recreated');
     }
 
-    // TODO: Remove once all asset operations are migrated to Native APIs
     await PhotoManager.setIgnorePermissionCheck(true);
     return (dataController, apiService);
   }

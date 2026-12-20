@@ -30,14 +30,22 @@ class LocalAuthNotifier extends StateNotifier<BiometricStatus> {
     );
   }
 
-  Future<bool> registerBiometric(BuildContext context, String pinCode) async {
+  Future<bool> claimBiometricOffer() async {
+    if (await _secureStorageService.read(kLockedFolderBiometricOffered) != null) {
+      return false;
+    }
+    await _secureStorageService.write(kLockedFolderBiometricOffered, 'true');
+    return true;
+  }
+
+  Future<bool> registerBiometric(BuildContext context, String secret) async {
     final isAuthenticated = await authenticate(context, 'Authenticate to enable biometrics');
 
     if (!isAuthenticated) {
       return false;
     }
 
-    await _secureStorageService.write(kSecuredPinCode, pinCode);
+    await _secureStorageService.write(kSecuredLockedFolderSecret, secret);
 
     return true;
   }

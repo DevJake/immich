@@ -18,11 +18,12 @@ void main() {
   tearDown(() async => await context.dispose());
 
   group('PartnerSharedByList', () {
-    testWidgets('shows the empty-state add button when there are no partners', (tester) async {
+    testWidgets('offers no add button in the empty state while partner sharing is disabled', (tester) async {
       await tester.pumpTestWidget(context, const PartnerSharedByList(partners: []));
 
       expect(find.byType(ListView), findsNothing);
-      expect(find.descendant(of: find.byType(ActionButton), matching: find.byType(ImmichTextButton)), findsOneWidget);
+      expect(find.byType(ActionButton), findsNothing);
+      expect(find.byIcon(Icons.person_add_rounded), findsNothing);
     });
 
     testWidgets('renders a tile per partner with name and email', (tester) async {
@@ -44,6 +45,22 @@ void main() {
         find.descendant(of: find.byType(ActionIconButton), matching: find.byType(ImmichIconButton)),
         findsNWidgets(2),
       );
+    });
+  });
+
+  group('PartnerPage', () {
+    List<Override> withPartners(List<Partner> partners) => [
+      partnersStateProvider.overrideWith((ref) => Stream<Iterable<Partner>>.value(partners)),
+    ];
+
+    testWidgets('hides add partner while partner sharing is disabled and keeps removing partners', (tester) async {
+      final partner = PartnerFactory.create();
+      await tester.pumpTestWidget(context, const PartnerPage(), overrides: withPartners([partner]));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.person_add_rounded), findsNothing);
+      expect(find.text(partner.name), findsOneWidget);
+      expect(find.byIcon(Icons.person_remove_rounded), findsOneWidget);
     });
   });
 

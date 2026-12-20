@@ -35,7 +35,6 @@ class PhotoWidget : GlanceAppWidget() {
       var bitmap: Bitmap? = null
 
       if (imageUUID != null) {
-        // fetch a random photo from server
         val file = File(context.cacheDir, imageFilename(imageUUID))
 
         if (file.exists()) {
@@ -43,7 +42,6 @@ class PhotoWidget : GlanceAppWidget() {
         }
       }
 
-      // WIDGET CONTENT
       Box(
         modifier = GlanceModifier
           .fillMaxSize()
@@ -77,7 +75,7 @@ class PhotoWidget : GlanceAppWidget() {
                   fontSize = 16.sp
                 ),
                 modifier = GlanceModifier
-                  .background(ColorProvider(Color(0x99000000))) // 60% black
+                  .background(ColorProvider(Color(0x99000000)))
                   .padding(8.dp)
                   .cornerRadius(8.dp)
               )

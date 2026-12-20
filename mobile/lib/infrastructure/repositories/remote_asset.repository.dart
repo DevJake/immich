@@ -1,4 +1,6 @@
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
+import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/asset/edit.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
@@ -39,6 +41,22 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
 
   Stream<RemoteAsset?> watch(String id) {
     return _assetSelectable(id).watchSingleOrNull();
+  }
+
+  Future<List<String>> getMirrorableAssetIds(List<String> ids) async {
+    final mirrorable = <String>[];
+    for (final slice in ids.slices(kDriftMaxChunk)) {
+      final query = _db.remoteAssetEntity.selectOnly()
+        ..addColumns([_db.remoteAssetEntity.id])
+        ..where(
+          _db.remoteAssetEntity.id.isIn(slice) &
+              _db.remoteAssetEntity.deletedAt.isNull() &
+              _db.remoteAssetEntity.visibility.isInValues([AssetVisibility.timeline, AssetVisibility.archive]),
+        );
+      final found = (await query.map((row) => row.read(_db.remoteAssetEntity.id)!).get()).toSet();
+      mirrorable.addAll(slice.where(found.contains));
+    }
+    return mirrorable;
   }
 
   Stream<Set<String>> watchDeletedAssetIds(Iterable<String> ids, AssetVisibility visibility) {
@@ -197,7 +215,6 @@ class RemoteAssetRepository extends DatabaseAccessor<Drift> with $RemoteAssetRep
         }
       });
 
-      // TODO: delete this after adding foreign key on stackId
       await _db.batch((batch) {
         for (final stackId in stackIds) {
           batch.update(

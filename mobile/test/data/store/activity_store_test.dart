@@ -23,12 +23,10 @@ void main() {
     container = ProviderContainer(overrides: [activityApiRepositoryProvider.overrideWithValue(api)]);
     addTearDown(container.dispose);
 
-    // Fetches for any ID default to empty
     when(() => api.getAll(any(), assetId: any(named: 'assetId'))).thenAnswer((_) async => []);
   });
 
   Future<void> load(String albumId, {String? assetId}) async {
-    // Create a lock on the provider scope so it doesn't get disposed
     container.listen(Store.activity.list(albumId, assetId: assetId), (_, _) {});
     await container.read(Store.activity.list(albumId, assetId: assetId).future);
   }
@@ -76,7 +74,6 @@ void main() {
     when(() => api.getAll('album', assetId: null)).thenAnswer((_) async => [_activity('1')]);
     await load('album');
 
-    // The delete endpoint sends no response body, producing an error on our side
     when(() => api.delete('1')).thenThrow(const NoResponseDtoError());
 
     await container.read(Store.activity).remove(_activity('1'));

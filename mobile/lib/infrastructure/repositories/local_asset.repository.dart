@@ -184,7 +184,6 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
         _db.remoteAssetEntity.ownerId.equals(userId) &
         _db.remoteAssetEntity.deletedAt.isNull();
 
-    // Exclude assets that are in iOS shared albums
     whereClause = whereClause & _db.localAssetEntity.id.isNotInQuery(iosSharedAlbumAssets);
 
     if (keepAlbumIds.isNotEmpty) {
@@ -195,10 +194,8 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
     }
 
     if (keepMediaType == AssetKeepType.photosOnly) {
-      // Keep photos = delete only videos
       whereClause = whereClause & _db.localAssetEntity.type.equalsValue(AssetType.video);
     } else if (keepMediaType == AssetKeepType.videosOnly) {
-      // Keep videos = delete only photos
       whereClause = whereClause & _db.localAssetEntity.type.equalsValue(AssetType.image);
     }
 

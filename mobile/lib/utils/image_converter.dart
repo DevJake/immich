@@ -4,11 +4,6 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-/// Converts a Flutter [Image] widget to a [Uint8List] in PNG format.
-///
-/// This function resolves the image stream and converts it to byte data.
-/// Returns a [Future] that completes with the image bytes or completes with an error
-/// if the conversion fails.
 Future<Uint8List> imageToUint8List(Image image) async {
   final Completer<Uint8List> completer = Completer();
   image.image

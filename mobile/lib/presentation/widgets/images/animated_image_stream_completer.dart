@@ -5,9 +5,6 @@ import 'package:flutter/foundation.dart' show InformationCollector;
 import 'package:flutter/painting.dart';
 import 'package:immich_mobile/presentation/widgets/images/cache_aware_listener_tracker.mixin.dart';
 
-/// A [MultiFrameImageStreamCompleter] with support for listener tracking
-/// which makes resource cleanup possible when no longer needed.
-/// Codec is disposed through the MultiFrameImageStreamCompleter's internals onDispose method
 class AnimatedImageStreamCompleter extends MultiFrameImageStreamCompleter with CacheAwareListenerTrackerMixin {
   AnimatedImageStreamCompleter._({
     required super.codec,
@@ -55,8 +52,6 @@ class AnimatedImageStreamCompleter extends MultiFrameImageStreamCompleter with C
         }
       },
       onDone: () {
-        // also complete if we are done but no error occurred, and we didn't call complete yet
-        // could happen on cancellation
         if (!codecCompleter.isCompleted) {
           codecCompleter.completeError(StateError('Stream closed without providing a codec'));
         }

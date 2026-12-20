@@ -30,7 +30,6 @@ class ThumbnailTile extends ConsumerStatefulWidget {
   final BaseAsset? asset;
   final Size size;
 
-  /// Physical size to decode for remote thumbnails.
   final Size? remoteSize;
   final bool showStorageIndicator;
   final bool lockSelection;
@@ -73,13 +72,9 @@ class _ThumbnailTileState extends ConsumerState<ThumbnailTile> with TickerProvid
         children: [
           Positioned.fill(
             child: Hero(
-              // This key resets the hero animation when the asset is changed in the asset viewer.
-              // It doesn't seem like the best solution, and only works to reset the hero, not prime the hero of the new active asset for animation,
-              // but other solutions have failed thus far.
               key: ValueKey(isCurrentAsset),
               tag: '${asset?.heroTag}_$heroIndex',
               child: Thumbnail.fromAsset(asset: asset, size: widget.size, remoteSize: widget.remoteSize),
-              // Placeholderbuilder used to hide indicators on first hero animation, since flightShuttleBuilder isn't called until both source and destination hero exist in widget tree.
               placeholderBuilder: (context, heroSize, child) {
                 if (!_hideIndicators) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -331,7 +326,6 @@ class _VideoIndicator extends StatelessWidget {
       spacing: 3,
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
-      // CrossAxisAlignment.start looks more centered vertically than CrossAxisAlignment.center
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(

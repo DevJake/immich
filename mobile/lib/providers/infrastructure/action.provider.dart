@@ -108,8 +108,6 @@ class ActionNotifier extends Notifier<void> {
       }
     }
 
-    // Keep the selection available for retry if the remote add fails. Once the
-    // album mutation succeeds, clear timeline selection so upload overlays can render.
     if (source == ActionSource.timeline) {
       ref.read(multiSelectProvider.notifier).reset();
     }
@@ -185,7 +183,6 @@ class ActionNotifier extends Notifier<void> {
     ref.read(manualUploadCancelTokenProvider.notifier).state = cancelToken;
     final remoteAssetIds = <String>[];
 
-    // Initialize progress for all assets
     for (final asset in assetsToUpload) {
       progressNotifier.setProgress(asset.id, 0.0);
     }

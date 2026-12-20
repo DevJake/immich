@@ -59,7 +59,6 @@ void main() {
 
       expect(controller.page, 1);
 
-      // normal process
       await tester.pump();
       await tester.tapAt(const Offset(760.0, 500.0));
       await tester.pumpAndSettle();
