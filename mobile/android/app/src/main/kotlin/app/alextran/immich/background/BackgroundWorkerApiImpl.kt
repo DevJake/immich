@@ -1,6 +1,7 @@
 package app.alextran.immich.background
 
 import android.content.Context
+import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Log
 import androidx.work.BackoffPolicy
@@ -46,6 +47,20 @@ class BackgroundWorkerApiImpl(context: Context) : BackgroundWorkerFgHostApi {
 
   override fun wasLaunchedInBackground(): Boolean {
     return false
+  }
+
+  override fun canBackUpNow(): Boolean {
+    return false
+  }
+
+  override fun backUpNow() {}
+
+  override fun freeTempBytes(): Long? {
+    return try {
+      StatFs(ctx.cacheDir.path).availableBytes
+    } catch (e: IllegalArgumentException) {
+      null
+    }
   }
 
   companion object {

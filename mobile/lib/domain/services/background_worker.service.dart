@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/store.dart';
+import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
@@ -29,6 +30,7 @@ import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
+import 'package:immich_mobile/utils/file_downloader_config.dart';
 import 'package:immich_mobile/wm_executor.dart';
 import 'package:logging/logging.dart';
 
@@ -56,6 +58,12 @@ class BackgroundWorkerFgService {
   Future<void> disable() => _foregroundHostApi.disable();
 
   Future<bool> wasLaunchedInBackground() => _foregroundHostApi.wasLaunchedInBackground();
+
+  Future<bool> canBackUpNow() => _foregroundHostApi.canBackUpNow();
+
+  Future<void> backUpNow() => _foregroundHostApi.backUpNow();
+
+  Future<int?> freeTempBytes() => _foregroundHostApi.freeTempBytes();
 }
 
 class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
@@ -74,7 +82,8 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     required this._dataController,
     required ApiService apiService,
     List<Override> overrides = const [],
-  }) : _backgroundHostApi = BackgroundWorkerBgHostApi() {
+    BackgroundWorkerBgHostApi? backgroundHostApi,
+  }) : _backgroundHostApi = backgroundHostApi ?? BackgroundWorkerBgHostApi() {
     final ref = ProviderContainer(
       overrides: [
         cancellationProvider.overrideWithValue(_cancellationToken),
@@ -98,9 +107,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
           loadTranslations(),
           workerManagerPatch.init(dynamicSpawning: true),
           _ref?.read(authServiceProvider).setOpenApiServiceEndpoint(),
-          FileDownloader().configure(
-            globalConfig: [(Config.holdingQueue, (6, 6, 3)), (Config.runInForegroundIfFileLargerThan, 256)],
-          ),
+          FileDownloader().configure(globalConfig: fileDownloaderGlobalConfig()),
           FileDownloader().trackTasksInGroup(kDownloadGroupLivePhoto, markDownloadedComplete: false),
           FileDownloader().trackTasks(),
         ].nonNulls,
@@ -145,6 +152,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
         _hashService.hashAssets(),
         _handleBackup(
           remoteSync: remoteSync.then((ok) => ok && !_cancellationToken.isCompleted).catchError((_) => false),
+          byteCeiling: isRefresh ? UploadByteBudget.refreshCeiling : UploadByteBudget.processingCeiling,
         ),
       ]);
       if (budget != null) {
@@ -260,7 +268,18 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
     }
   }
 
-  Future<bool> _handleBackup({required Future<bool> remoteSync}) async {
+  void _reportProgress(int completed, int total) {
+    unawaited(
+      _backgroundHostApi.reportProgress(completed, total).catchError((Object error) {
+        _logger.warning("Could not report background upload progress", error);
+      }),
+    );
+  }
+
+  Future<bool> _handleBackup({
+    required Future<bool> remoteSync,
+    int byteCeiling = UploadByteBudget.processingCeiling,
+  }) async {
     final needsRetry = await runZonedGuarded(() async {
       if (_isCleanedUp) {
         return false;
@@ -278,7 +297,14 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       }
 
       if (CurrentPlatform.isIOS) {
-        await _ref?.read(backupProvider.notifier).startBackupWithURLSession(currentUser.id, remoteSync);
+        await _ref
+            ?.read(backupProvider.notifier)
+            .startBackupWithURLSession(
+              currentUser.id,
+              remoteSync,
+              byteCeiling: byteCeiling,
+              onVisibleProgress: _reportProgress,
+            );
         await remoteSync;
         await _syncLinkedAlbums(currentUser.id);
         return false;

@@ -12,6 +12,9 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_network_policy.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
@@ -22,10 +25,11 @@ import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
+import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/storage.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/repositories/upload.repository.dart';
@@ -48,6 +52,8 @@ final backgroundUploadServiceProvider = Provider((ref) {
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
+    claims: ref.watch(uploadClaimsProvider),
+    freeSpace: ref.watch(backgroundWorkerFgServiceProvider).freeTempBytes,
   );
 
   ref.onDispose(service.dispose);
@@ -104,7 +110,11 @@ class BackgroundUploadService {
     this._deviceAssetFiles,
     this._failureReports,
     this._failureReportDelay = const Duration(seconds: 5),
-  }) {
+    UploadClaims? claims,
+    Future<int> Function(String path)? fileSize,
+    this._freeSpace,
+  }) : _claims = claims ?? UploadClaims(),
+       _fileSize = fileSize ?? _fileLength {
     _uploadRepository.onUploadStatus = _onUploadCallback;
     _uploadRepository.onTaskProgress = _onTaskProgressCallback;
   }
@@ -119,6 +129,10 @@ class BackgroundUploadService {
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
   final Duration _failureReportDelay;
+  final UploadClaims _claims;
+  final Future<int> Function(String path) _fileSize;
+  final Future<int?> Function()? _freeSpace;
+  static const _enqueueChunkSize = 10;
   final Logger _logger = Logger('BackgroundUploadService');
 
   final StreamController<TaskStatusUpdate> _taskStatusController = StreamController<TaskStatusUpdate>.broadcast();
@@ -134,6 +148,17 @@ class BackgroundUploadService {
   final PrivateUploadFailures _privateFailures = PrivateUploadFailures();
   final Set<String> _pendingPrivateTasks = {};
   Timer? _failureReportTimer;
+  String? _handOffUserId;
+  Future<void>? _topUp;
+  bool _topUpAgain = false;
+
+  static Future<int> _fileLength(String path) async {
+    try {
+      return await File(path).length();
+    } catch (_) {
+      return 0;
+    }
+  }
 
   void _onTaskProgressCallback(TaskProgressUpdate update) {
     if (!_taskProgressController.isClosed) {
@@ -162,13 +187,77 @@ class BackgroundUploadService {
     return _uploadRepository.getActiveTasks(group);
   }
 
-  Future<void> uploadBackupCandidates(String userId) async {
-    await _storageRepository.clearCache();
+  Future<void> startHandOff(String userId) {
+    _handOffUserId = userId;
+    return _requestTopUp();
+  }
+
+  void stopHandOff() {
+    _handOffUserId = null;
+  }
+
+  Future<void> _requestTopUp() {
+    if (_handOffUserId == null) {
+      return Future.value();
+    }
+    final running = _topUp;
+    if (running != null) {
+      _topUpAgain = true;
+      return running;
+    }
+    final topUp = _runTopUps().whenComplete(() => _topUp = null);
+    _topUp = topUp;
+    return topUp;
+  }
+
+  Future<void> _runTopUps() async {
+    do {
+      _topUpAgain = false;
+      final userId = _handOffUserId;
+      if (userId == null) {
+        return;
+      }
+      try {
+        await uploadBackupCandidates(
+          userId,
+          byteCeiling: UploadByteBudget.handOffCeiling,
+          keepExporting: () => _handOffUserId == userId,
+        );
+      } catch (error, stackTrace) {
+        _logger.warning("Could not top up the background upload queue", error, stackTrace);
+      }
+    } while (_topUpAgain);
+  }
+
+  Future<void> uploadBackupCandidates(
+    String userId, {
+    int byteCeiling = UploadByteBudget.processingCeiling,
+    void Function(int completed, int total)? onVisibleProgress,
+    bool Function()? keepExporting,
+  }) async {
     shouldAbortQueuingTasks = false;
+    final queued = await _queuedTasks();
+    if (queued.isEmpty && _handOffUserId == null) {
+      await _storageRepository.clearCache();
+    }
+    _claims.syncHandedOff(queued.map((task) => task.taskId));
+
+    var queuedCost = 0;
+    for (final task in queued) {
+      queuedCost += await _tmpCost(task);
+    }
+    final budget = UploadByteBudget.within(byteCeiling, freeBytes: await _freeBytes());
+    if (!budget.wantsMore(queuedCost)) {
+      _logger.info("Background upload queue holds $queuedCost of ${budget.limit} bytes, not topping up");
+      return;
+    }
 
     await _visibilityReconcile?.reconcileSafely(userId);
 
-    final candidates = await _backupRepository.getCandidates(userId);
+    final candidates = [
+      for (final candidate in await _backupRepository.getCandidates(userId))
+        if (!_claims.isHandedOff(candidate.asset.id)) candidate,
+    ];
     if (candidates.isEmpty) {
       _logger.info("No new backup candidates found, finishing background upload");
       return;
@@ -176,24 +265,92 @@ class BackgroundUploadService {
 
     _logger.info("Found ${candidates.length} backup candidates for background tasks");
 
-    const batchSize = 100;
-    final batch = candidates.take(batchSize).toList();
-    final List<UploadTask> tasks = [];
+    final visibleTotal = candidates.where((candidate) => candidate.uploadVisibility.isVisible).length;
+    var visibleQueued = 0;
+    onVisibleProgress?.call(0, visibleTotal);
 
-    for (final BackupCandidate(:asset, :uploadVisibility) in batch) {
+    final pending = <UploadTask>[];
+    for (final BackupCandidate(:asset, :uploadVisibility) in candidates) {
+      if (shouldAbortQueuingTasks || !(keepExporting?.call() ?? true)) {
+        break;
+      }
+      if (!_claims.claimHandOff(asset.id)) {
+        continue;
+      }
       final task = await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
-      if (task != null) {
-        tasks.add(task);
-      } else {
+      if (task == null) {
+        _claims.releaseHandOff(asset.id);
         _privateFailures.add(asset.id, uploadVisibility, UploadFailureReason.assetNotFound);
+        continue;
+      }
+      final cost = await _tmpCost(task);
+      if (!budget.admits(queuedCost, cost)) {
+        _claims.releaseHandOff(asset.id);
+        await _discardExport(task);
+        break;
+      }
+      queuedCost += cost;
+      pending.add(task);
+      if (uploadVisibility.isVisible) {
+        onVisibleProgress?.call(++visibleQueued, visibleTotal);
+      }
+      if (pending.length >= _enqueueChunkSize) {
+        await _enqueuePending(pending);
       }
     }
-
-    if (tasks.isNotEmpty && !shouldAbortQueuingTasks) {
-      _logger.info("Enqueuing ${tasks.length} background upload tasks");
-      _trackPrivateTasks(tasks, await enqueueTasks(tasks));
-    }
+    await _enqueuePending(pending);
+    onVisibleProgress?.call(visibleTotal, visibleTotal);
     _reportPrivateFailuresWhenDrained();
+  }
+
+  Future<List<Task>> _queuedTasks() async => [
+    ...await _uploadRepository.getActiveTasks(kBackupGroup),
+    ...await _uploadRepository.getActiveTasks(kBackupLivePhotoGroup),
+  ];
+
+  Future<int> _tmpCost(Task task) async => UploadByteBudget.tmpCost(await _fileSize(await task.filePath()));
+
+  Future<int?> _freeBytes() async {
+    try {
+      return await _freeSpace?.call();
+    } catch (error) {
+      _logger.warning("Could not read free space", error);
+      return null;
+    }
+  }
+
+  Future<void> _enqueuePending(List<UploadTask> pending) async {
+    if (pending.isEmpty) {
+      return;
+    }
+    final tasks = List.of(pending);
+    pending.clear();
+    if (shouldAbortQueuingTasks) {
+      for (final task in tasks) {
+        _claims.releaseHandOff(task.taskId);
+        await _discardExport(task);
+      }
+      return;
+    }
+    _logger.info("Enqueuing ${tasks.length} background upload tasks");
+    final enqueued = await enqueueTasks(tasks);
+    for (final (index, task) in tasks.indexed) {
+      if (index >= enqueued.length || !enqueued[index]) {
+        _claims.releaseHandOff(task.taskId);
+      }
+    }
+    _trackPrivateTasks(tasks, enqueued);
+  }
+
+  Future<void> _discardExport(Task task) async {
+    if (!CurrentPlatform.isIOS) {
+      return;
+    }
+    try {
+      await File(await task.filePath()).delete();
+    } catch (error) {
+      _logger.warning("Could not discard the export for ${task.taskId}", error);
+    }
   }
 
   void _trackPrivateTasks(List<UploadTask> tasks, List<bool> enqueued) {
@@ -263,6 +420,8 @@ class BackgroundUploadService {
 
   Future<int> cancel() async {
     shouldAbortQueuingTasks = true;
+    _handOffUserId = null;
+    _claims.clear();
     _pendingPrivateTasks.clear();
     _reportPrivateFailuresWhenDrained();
 
@@ -282,6 +441,12 @@ class BackgroundUploadService {
 
   Future<void> _handleTaskStatusUpdate(TaskStatusUpdate update) async {
     _recordPrivateOutcome(update);
+    if (update.status.isFinalState) {
+      if (update.status != TaskStatus.complete) {
+        _claims.releaseHandOff(update.task.taskId);
+      }
+      unawaited(_requestTopUp());
+    }
     switch (update.status) {
       case TaskStatus.complete:
         unawaited(_handleLivePhoto(update));
@@ -417,7 +582,7 @@ class BackgroundUploadService {
       uploadVisibility: uploadVisibility,
     ).toJson();
 
-    final requiresWiFi = _shouldRequireWiFi(asset);
+    final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
 
     return buildUploadTask(
       file,
@@ -457,7 +622,7 @@ class BackgroundUploadService {
 
     final fields = {'livePhotoVideoId': livePhotoVideoId, ...uploadVisibility.uploadFields};
 
-    final requiresWiFi = _shouldRequireWiFi(asset);
+    final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
     final originalFileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
 
     return buildUploadTask(
@@ -503,17 +668,6 @@ class BackgroundUploadService {
       return null;
     }
     return (isLivePhoto: exportedFiles.isLivePhoto, exportedFiles: exportedFiles);
-  }
-
-  bool _shouldRequireWiFi(LocalAsset asset) {
-    final backup = SettingsRepository.instance.appConfig.backup;
-    if (asset.isVideo && backup.useCellularForVideos) {
-      return false;
-    }
-    if (!asset.isVideo && backup.useCellularForPhotos) {
-      return false;
-    }
-    return true;
   }
 
   Future<UploadTask> buildUploadTask(

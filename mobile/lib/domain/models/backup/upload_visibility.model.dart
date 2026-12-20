@@ -14,6 +14,8 @@ enum UploadVisibility {
 
   bool get needsNativeFiles => this != timeline;
 
+  bool get isVisible => this == timeline;
+
   Map<String, String> get uploadFields => this == timeline ? const {} : {'visibility': serverVisibility.name};
 
   List<RemoteAssetMetadataItem> get uploadMetadata => this == locked ? const [deviceImportMetadata] : const [];

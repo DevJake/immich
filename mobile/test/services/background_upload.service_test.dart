@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
@@ -23,6 +24,7 @@ import 'package:immich_mobile/infrastructure/repositories/store.repository.dart'
 import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 
 import '../fixtures/asset.stub.dart';
 import '../infrastructure/repository.mock.dart';
@@ -67,6 +69,7 @@ void main() {
     mockAssetService = MockAssetService();
     when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
+    when(() => mockUploadRepository.getActiveTasks(any())).thenAnswer((_) async => []);
 
     sut = BackgroundUploadService(
       mockUploadRepository,
@@ -552,14 +555,232 @@ void main() {
 
     await sut.uploadBackupCandidates('user');
 
-    expect(enqueued, hasLength(100));
+    expect(enqueued, hasLength(102));
     expect(enqueued.first.taskId, 'locked');
     expect(enqueued.first.fields['visibility'], 'locked');
     expect(enqueued.first.priority, 0);
     expect(enqueued.skip(1).map((task) => task.priority), everyElement(greaterThan(0)));
-    expect(enqueued.skip(1).map((task) => task.fields.containsKey('visibility')), everyElement(isFalse));
+    expect(enqueued.skip(1).take(100).map((task) => task.fields.containsKey('visibility')), everyElement(isFalse));
     expect(enqueued[1].taskId, 'timeline-100');
-    expect(enqueued.map((task) => task.taskId), isNot(contains('safety-net')));
+    expect(enqueued.last.taskId, 'safety-net');
+  });
+
+  group('byte budget and hand-off', () {
+    const mib = 1 << 20;
+    const gib = 1 << 30;
+    late UploadClaims claims;
+    late Map<String, int> sizes;
+    late BackgroundUploadService budgetSut;
+
+    setUp(() {
+      claims = UploadClaims();
+      sizes = {};
+      budgetSut = BackgroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockLocalAssetRepository,
+        mockBackupRepository,
+        mockAssetMediaRepository,
+        mockAssetService,
+        claims: claims,
+        fileSize: (path) async => sizes[p.basenameWithoutExtension(path)] ?? mib,
+        freeSpace: () async => 100 * gib,
+      );
+      when(
+        () => mockStorageRepository.getFileForAsset(any()),
+      ).thenAnswer((invocation) async => File('/path/to/${invocation.positionalArguments.first as String}.jpg'));
+    });
+
+    tearDown(() => budgetSut.dispose());
+
+    List<BackupCandidate> timeline(int count) => [
+      for (var index = 0; index < count; index++)
+        BackupCandidate(asset: photo('t$index', DateTime(2025).subtract(Duration(days: index)))),
+    ];
+
+    List<UploadTask> stubBudgetUploads() {
+      final enqueued = stubUploads();
+      when(
+        () => mockStorageRepository.getFileForAsset(any()),
+      ).thenAnswer((invocation) async => File('/path/to/${invocation.positionalArguments.first as String}.jpg'));
+      return enqueued;
+    }
+
+    test('upload: background tasks are capped by temporary bytes, not by count', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(300));
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.uploadBackupCandidates('user');
+
+      expect(enqueued, hasLength(300));
+    });
+
+    test('upload: background tasks stop once twice their file size would exceed the budget', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(20));
+      for (var index = 0; index < 20; index++) {
+        sizes['t$index'] = 100 * mib;
+      }
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.uploadBackupCandidates('user', byteCeiling: gib);
+
+      expect(enqueued.map((task) => task.taskId), ['t0', 't1', 't2', 't3', 't4']);
+      expect(claims.isHandedOff('t5'), isFalse);
+    });
+
+    test('upload: an asset already queued in the background is not queued again', () async {
+      final queued = await budgetSut.buildUploadTask(
+        File('/path/to/t0.jpg'),
+        group: kBackupGroup,
+        createdAt: DateTime(2025),
+        modifiedAt: DateTime(2025),
+        taskId: 't0',
+      );
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [queued]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(3));
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.uploadBackupCandidates('user');
+
+      expect(enqueued.map((task) => task.taskId), ['t1', 't2']);
+      expect(claims.claimInProcess('t0'), isFalse);
+    });
+
+    test('upload: an asset uploading in-process is never handed to the background queue', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(3));
+      final enqueued = stubBudgetUploads();
+      claims.claimInProcess('t1');
+
+      await budgetSut.uploadBackupCandidates('user');
+
+      expect(enqueued.map((task) => task.taskId), ['t0', 't2']);
+      expect(claims.claimInProcess('t0'), isFalse);
+    });
+
+    test('upload: does not top up while the queue still holds more than half the budget', () async {
+      sizes['busy'] = 300 * mib;
+      final queued = await budgetSut.buildUploadTask(
+        File('/path/to/busy.jpg'),
+        group: kBackupGroup,
+        createdAt: DateTime(2025),
+        modifiedAt: DateTime(2025),
+        taskId: 'busy',
+      );
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [queued]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(3));
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.uploadBackupCandidates('user', byteCeiling: gib);
+
+      expect(enqueued, isEmpty);
+      verifyNever(() => mockBackupRepository.getCandidates(any()));
+    });
+
+    test('hand-off: a foreground top-up never clears exports that queued or in-process uploads still need', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(2));
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.startHandOff('user');
+
+      expect(enqueued, hasLength(2));
+      verifyNever(() => mockStorageRepository.clearCache());
+    });
+
+    test('hand-off: a finished background upload tops the queue up again while in the foreground', () async {
+      final void Function(TaskStatusUpdate) onStatus = verify(
+        () => mockUploadRepository.onUploadStatus = captureAny(),
+      ).captured.last;
+      final candidates = timeline(2);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => candidates.take(1).toList());
+      final enqueued = stubBudgetUploads();
+      await budgetSut.startHandOff('user');
+
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => candidates);
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+      await pumpEventQueue();
+
+      expect(enqueued.map((task) => task.taskId), ['t0', 't1']);
+    });
+
+    test('hand-off: once the app leaves the foreground a finished upload queues nothing more', () async {
+      final void Function(TaskStatusUpdate) onStatus = verify(
+        () => mockUploadRepository.onUploadStatus = captureAny(),
+      ).captured.last;
+      final candidates = timeline(2);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => candidates.take(1).toList());
+      final enqueued = stubBudgetUploads();
+      await budgetSut.startHandOff('user');
+      budgetSut.stopHandOff();
+
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => candidates);
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+      await pumpEventQueue();
+
+      expect(enqueued.map((task) => task.taskId), ['t0']);
+    });
+
+    test('hand-off: leaving the foreground stops exporting but still queues what was exported', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(3));
+      final enqueued = stubBudgetUploads();
+      when(() => mockStorageRepository.getFileForAsset(any())).thenAnswer((invocation) async {
+        final id = invocation.positionalArguments.first as String;
+        if (id == 't1') {
+          budgetSut.stopHandOff();
+        }
+        return File('/path/to/$id.jpg');
+      });
+
+      await budgetSut.startHandOff('user');
+
+      expect(enqueued.map((task) => task.taskId), ['t0', 't1']);
+      expect(claims.isHandedOff('t2'), isFalse);
+    });
+
+    test('hand-off: a failed background upload is released for the in-process uploader', () async {
+      final void Function(TaskStatusUpdate) onStatus = verify(
+        () => mockUploadRepository.onUploadStatus = captureAny(),
+      ).captured.last;
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => timeline(1));
+      final enqueued = stubBudgetUploads();
+      await budgetSut.uploadBackupCandidates('user');
+
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.failed));
+      await pumpEventQueue();
+
+      expect(claims.claimInProcess('t0'), isTrue);
+    });
+
+    test('progress: counts only timeline candidates, never locked or safety-net ones', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          BackupCandidate(asset: photo('locked', DateTime(2020)), uploadVisibility: UploadVisibility.locked),
+          ...timeline(2),
+          BackupCandidate(asset: photo('safety-net', DateTime(2019)), uploadVisibility: UploadVisibility.safetyNet),
+        ],
+      );
+      stubBudgetUploads();
+      final reports = <(int, int)>[];
+
+      await budgetSut.uploadBackupCandidates('user', onVisibleProgress: (done, total) => reports.add((done, total)));
+
+      expect(reports, [(0, 2), (1, 2), (2, 2), (2, 2)]);
+    });
+
+    test('network: background photos and live photos may use mobile data, videos wait for Wi-Fi', () async {
+      final video = photo('video', DateTime(2024)).copyWith(type: AssetType.video);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [BackupCandidate(asset: photo('photo', DateTime(2025))), BackupCandidate(asset: video)],
+      );
+      final enqueued = stubBudgetUploads();
+
+      await budgetSut.uploadBackupCandidates('user');
+
+      final livePhotoStill = await budgetSut.getLivePhotoUploadTask(photo('live', DateTime(2025)), 'motion');
+      final byId = {for (final task in enqueued) task.taskId: task};
+      expect(byId['photo']!.requiresWiFi, isFalse);
+      expect(livePhotoStill!.requiresWiFi, isFalse);
+      expect(byId['video']!.requiresWiFi, isTrue);
+    });
   });
 
   test('a safety-net candidate is enqueued hidden and after timeline candidates', () async {

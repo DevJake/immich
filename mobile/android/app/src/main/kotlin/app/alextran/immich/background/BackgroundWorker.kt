@@ -144,6 +144,8 @@ class BackgroundWorker(context: Context, params: WorkerParameters) :
     }
   }
 
+  override fun reportProgress(completed: Long, total: Long) {}
+
   override fun close() {
     if (isComplete) {
       return

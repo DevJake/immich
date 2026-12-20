@@ -29,11 +29,19 @@ abstract class BackgroundWorkerFgHostApi {
   void disable();
 
   bool wasLaunchedInBackground();
+
+  bool canBackUpNow();
+
+  void backUpNow();
+
+  int? freeTempBytes();
 }
 
 @HostApi()
 abstract class BackgroundWorkerBgHostApi {
   void onInitialized();
+
+  void reportProgress(int completed, int total);
 
   void close();
 }

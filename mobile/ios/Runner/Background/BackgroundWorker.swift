@@ -8,6 +8,7 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
   private let taskType: BackgroundTaskType
   private let maxSeconds: Int?
   private let completionHandler: (_ success: Bool) -> Void
+  private let progressHandler: ((_ completed: Int64, _ total: Int64) -> Void)?
   
   private let engine = FlutterEngine(name: "BackgroundImmich")
   
@@ -15,9 +16,15 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
   
   private var isComplete = false
   
-  init(taskType: BackgroundTaskType, maxSeconds: Int?, completionHandler: @escaping (_ success: Bool) -> Void) {
+  init(
+    taskType: BackgroundTaskType,
+    maxSeconds: Int?,
+    progressHandler: ((_ completed: Int64, _ total: Int64) -> Void)? = nil,
+    completionHandler: @escaping (_ success: Bool) -> Void
+  ) {
     self.taskType = taskType
     self.maxSeconds = maxSeconds
+    self.progressHandler = progressHandler
     self.completionHandler = completionHandler
     self.flutterApi = nil
   }
@@ -51,6 +58,10 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
     })
   }
   
+  func reportProgress(completed: Int64, total: Int64) throws {
+    progressHandler?(completed, total)
+  }
+
   func close() {
     if isComplete {
       return

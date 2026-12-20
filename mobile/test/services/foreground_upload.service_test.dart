@@ -8,9 +8,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset/device_asset_files.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/store.service.dart';
@@ -23,6 +25,7 @@ import 'package:immich_mobile/repositories/upload.repository.dart';
 import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 
 import '../api.mocks.dart';
 import '../fixtures/asset.stub.dart';
@@ -365,6 +368,85 @@ void main() {
     final still = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
 
     expect(still.single.containsKey('visibility'), isFalse);
+  });
+
+  group('shared upload rules', () {
+    late UploadClaims claims;
+
+    setUp(() {
+      claims = UploadClaims();
+      sut = ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        claims: claims,
+      );
+    });
+
+    Future<List<String>> uploadAll(List<LocalAsset> assets, {required bool onWifi}) async {
+      final mockEntity = MockAssetEntity();
+      when(() => mockEntity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+      when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => mockEntity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(any())).thenAnswer((_) async => true);
+      when(
+        () => mockStorageRepository.getFileForAsset(any()),
+      ).thenAnswer((invocation) async => File('/path/${invocation.positionalArguments.first as String}.jpg'));
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [for (final asset in assets) BackupCandidate(asset: asset)]);
+      when(
+        () => mockConnectivityApi.getCapabilities(),
+      ).thenAnswer((_) async => onWifi ? [NetworkCapability.unmetered] : [NetworkCapability.cellular]);
+      final names = captureOriginalFileNames();
+
+      await sut.uploadCandidates('user', Completer());
+
+      return [for (final name in names) p.basenameWithoutExtension(name)];
+    }
+
+    test('network: on mobile data photos upload in-process and videos wait for Wi-Fi', () async {
+      final video = LocalAssetStub.image2.copyWith(id: 'video', name: 'video.mov', type: AssetType.video);
+      final livePhoto = LocalAssetStub.image2.copyWith(
+        id: 'live',
+        name: 'live.heic',
+        playbackStyle: AssetPlaybackStyle.livePhoto,
+      );
+
+      final uploaded = await uploadAll([LocalAssetStub.image1, livePhoto, video], onWifi: false);
+
+      expect(uploaded, unorderedEquals(['image1', 'live']));
+    });
+
+    test('network: on Wi-Fi videos upload in-process too', () async {
+      final video = LocalAssetStub.image2.copyWith(id: 'video', name: 'video.mov', type: AssetType.video);
+
+      final uploaded = await uploadAll([LocalAssetStub.image1, video], onWifi: true);
+
+      expect(uploaded, unorderedEquals(['image1', 'video']));
+    });
+
+    test('hand-off: an asset queued in the background is not also uploaded in-process', () async {
+      claims.claimHandOff(LocalAssetStub.image1.id);
+
+      final uploaded = await uploadAll([LocalAssetStub.image1, LocalAssetStub.image2], onWifi: true);
+
+      expect(uploaded, ['image2']);
+      expect(claims.claimHandOff(LocalAssetStub.image2.id), isFalse);
+    });
+
+    test('hand-off: on iOS the in-process uploader never clears exports the background queue needs', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await uploadAll([LocalAssetStub.image1], onWifi: true);
+
+      verifyNever(() => mockStorageRepository.clearCache());
+    });
   });
 
   test('upload: a locked candidate is marked as a device import and other candidates are not', () async {

@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -165,11 +166,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _cancelToken = cancelToken;
     _privateUploads.clear();
 
-    if (CurrentPlatform.isIOS) {
-      await _backgroundUploadService.cancel();
-    }
-
     await getBackupStatus(userId);
+
+    if (CurrentPlatform.isIOS) {
+      unawaited(_backgroundUploadService.startHandOff(userId));
+    }
 
     return _foregroundUploadService.uploadCandidates(
       userId,
@@ -189,6 +190,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
     _cancelToken?.complete();
     _cancelToken = null;
+    _backgroundUploadService.stopHandOff();
     _uploadSpeedManager.clear();
     state = state.copyWith(uploadItems: {}, iCloudDownloadProgress: {});
   }
@@ -298,7 +300,12 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
   }
 
-  Future<void> startBackupWithURLSession(String userId, Future<bool> remoteSync) async {
+  Future<void> startBackupWithURLSession(
+    String userId,
+    Future<bool> remoteSync, {
+    int byteCeiling = UploadByteBudget.processingCeiling,
+    void Function(int completed, int total)? onVisibleProgress,
+  }) async {
     if (!mounted) {
       _logger.warning("Skip handleBackupResume (pre-call): notifier disposed");
       return;
@@ -312,17 +319,20 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
     _logger.info("Found ${tasks.length} pending tasks");
 
-    if (tasks.isEmpty) {
-      if (!await remoteSync) {
-        _logger.warning("Remote sync did not complete successfully, skipping new upload");
-        return;
-      }
-      _logger.info("No pending tasks, starting new upload");
-      return _backgroundUploadService.uploadBackupCandidates(userId);
+    if (tasks.isNotEmpty) {
+      _logger.info("Resuming upload ${tasks.length} assets");
+      await _backgroundUploadService.resume();
     }
 
-    _logger.info("Resuming upload ${tasks.length} assets");
-    return _backgroundUploadService.resume();
+    if (!await remoteSync) {
+      _logger.warning("Remote sync did not complete successfully, skipping new upload");
+      return;
+    }
+    return _backgroundUploadService.uploadBackupCandidates(
+      userId,
+      byteCeiling: byteCeiling,
+      onVisibleProgress: onVisibleProgress,
+    );
   }
 }
 

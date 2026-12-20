@@ -7,6 +7,8 @@ import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart' hide AssetVisibility;
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_network_policy.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
@@ -16,9 +18,9 @@ import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
@@ -50,6 +52,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
+    claims: ref.watch(uploadClaimsProvider),
   );
 });
 
@@ -64,6 +67,7 @@ class ForegroundUploadService {
     this._visibilityReconcile,
     this._deviceAssetFiles,
     this._failureReports,
+    this._claims,
   });
 
   final UploadRepository _uploadRepository;
@@ -75,6 +79,7 @@ class ForegroundUploadService {
   final VisibilityReconcileService? _visibilityReconcile;
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
+  final UploadClaims? _claims;
   final Logger _logger = Logger('ForegroundUploadService');
 
   bool shouldAbortUpload = false;
@@ -95,6 +100,7 @@ class ForegroundUploadService {
     bool useSequentialUpload = false,
   }) async {
     await _visibilityReconcile?.reconcileSafely(userId);
+    _claims?.resetInProcess();
 
     final candidates = await _backupRepository.getCandidates(userId);
     if (candidates.isEmpty) {
@@ -118,10 +124,7 @@ class ForegroundUploadService {
       await _executeWithWorkerPool<BackupCandidate>(
         items: candidates,
         cancelToken: cancelToken,
-        shouldSkip: (candidate) {
-          final requireWifi = _shouldRequireWiFi(candidate.asset);
-          return requireWifi && !hasWifi;
-        },
+        shouldSkip: (candidate) => !_mayUploadInProcess(candidate.asset, hasWifi: hasWifi),
         processItem: (candidate) => uploadSingleAsset(
           candidate.asset,
           cancelToken,
@@ -175,7 +178,7 @@ class ForegroundUploadService {
     required UploadCallbacks callbacks,
     required PrivateUploadFailures privateFailures,
   }) async {
-    await _storageRepository.clearCache();
+    await _clearCacheUnlessQueuedInBackground();
     shouldAbortUpload = false;
 
     for (final BackupCandidate(:asset, :uploadVisibility) in items) {
@@ -183,9 +186,7 @@ class ForegroundUploadService {
         break;
       }
 
-      final requireWifi = _shouldRequireWiFi(asset);
-      if (requireWifi && !hasWifi) {
-        _logger.warning('Skipping upload for ${asset.id} because it requires WiFi');
+      if (!_mayUploadInProcess(asset, hasWifi: hasWifi)) {
         continue;
       }
 
@@ -258,7 +259,7 @@ class ForegroundUploadService {
     bool Function(T item)? shouldSkip,
     int concurrentWorkers = 3,
   }) async {
-    await _storageRepository.clearCache();
+    await _clearCacheUnlessQueuedInBackground();
     shouldAbortUpload = false;
 
     int currentIndex = 0;
@@ -522,14 +523,17 @@ class ForegroundUploadService {
     }
   }
 
-  bool _shouldRequireWiFi(LocalAsset asset) {
-    final backup = SettingsRepository.instance.appConfig.backup;
-    if (asset.isVideo && backup.useCellularForVideos) {
+  bool _mayUploadInProcess(LocalAsset asset, {required bool hasWifi}) {
+    if (UploadNetworkPolicy.requiresWiFi(asset) && !hasWifi) {
       return false;
     }
-    if (!asset.isVideo && backup.useCellularForPhotos) {
-      return false;
+    return _claims?.claimInProcess(asset.id) ?? true;
+  }
+
+  Future<void> _clearCacheUnlessQueuedInBackground() async {
+    if (CurrentPlatform.isIOS) {
+      return;
     }
-    return true;
+    await _storageRepository.clearCache();
   }
 }
