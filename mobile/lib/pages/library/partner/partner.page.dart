@@ -29,12 +29,7 @@ class PartnerPage extends ConsumerWidget {
     final sharedByAsync = ref.watch(partnersStateProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.t.partners),
-        elevation: 0,
-        centerTitle: false,
-        actions: const [ActionIconButton(action: PartnerAddAction())],
-      ),
+      appBar: AppBar(title: Text(context.t.partners), elevation: 0, centerTitle: false),
       body: sharedByAsync.when(
         data: (partners) => PartnerSharedByList(partners: partners.toList(growable: false)),
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -51,18 +46,9 @@ class _EmptyPartners extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const .symmetric(horizontal: 16.0),
-      child: Column(
-        crossAxisAlignment: .start,
-        children: [
-          Padding(
-            padding: const .symmetric(vertical: 8),
-            child: Text(context.t.partner_page_empty_message, style: const TextStyle(fontSize: 14)),
-          ),
-          const Align(
-            alignment: .center,
-            child: ActionButton(action: PartnerAddAction()),
-          ),
-        ],
+      child: Padding(
+        padding: const .symmetric(vertical: 8),
+        child: Text(context.t.partner_page_empty_message, style: const TextStyle(fontSize: 14)),
       ),
     );
   }
