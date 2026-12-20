@@ -23,6 +23,7 @@ import 'package:immich_mobile/data/db/main/table/user/metadata.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
+import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/asset_edit.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
@@ -396,6 +397,9 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
           if (metadata.key == kMobileMetadataKey) {
             batch.deleteWhere(_db.remoteAssetCloudIdEntity, (row) => row.assetId.equals(metadata.assetId));
           }
+          if (metadata.key == RemoteAssetMetadataKey.deviceImport.key) {
+            batch.deleteWhere(_db.remoteAssetDeviceImportEntity, (row) => row.assetId.equals(metadata.assetId));
+          }
         }
       });
     } catch (error, stack) {
@@ -423,6 +427,13 @@ class SyncStreamRepository extends DatabaseAccessor<Drift> with $SyncStreamRepos
               _db.remoteAssetCloudIdEntity,
               companion.copyWith(assetId: Value(metadata.assetId)),
               onConflict: DoUpdate((_) => companion),
+            );
+          }
+          if (metadata.key == RemoteAssetMetadataKey.deviceImport.key) {
+            batch.customStatement(
+              'INSERT OR IGNORE INTO remote_asset_device_import_entity (asset_id) SELECT id FROM remote_asset_entity WHERE id = ?',
+              [metadata.assetId],
+              [TableUpdate.onTable(_db.remoteAssetDeviceImportEntity, kind: UpdateKind.insert)],
             );
           }
         }

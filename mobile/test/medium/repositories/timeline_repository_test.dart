@@ -214,6 +214,34 @@ void main() {
       final assets = await query.assetSource(0, 10);
       expect(assets.map((asset) => (asset as RemoteAsset).id), [lockedInImmich.id]);
     });
+
+    test('locked folder: excludes a marked device import that is not hidden on this device', () async {
+      final user = await ctx.newUser();
+      final lockedInImmich = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final fromOtherPhone = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newRemoteAssetDeviceImport(assetId: fromOtherPhone.id);
+      await ctx.newLocalAsset(checksum: fromOtherPhone.checksum);
+
+      final query = sut.locked(user.id, .day);
+
+      final buckets = await query.bucketSource().first;
+      expect(buckets.map((bucket) => bucket.assetCount), [1]);
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), [lockedInImmich.id]);
+    });
+
+    test('locked folder: unmarked locked assets still show beside a marked one', () async {
+      final user = await ctx.newUser();
+      final first = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final second = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final marked = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newRemoteAssetDeviceImport(assetId: marked.id);
+
+      final query = sut.locked(user.id, .day);
+
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), unorderedEquals([first.id, second.id]));
+    });
   });
 
   group('localAlbum assets', () {

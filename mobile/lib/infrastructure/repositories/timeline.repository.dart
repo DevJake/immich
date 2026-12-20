@@ -361,6 +361,11 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
           _db.localAssetEntity.selectOnly()
             ..addColumns([_db.localAssetEntity.id])
             ..where(_db.localAssetEntity.checksum.equalsExp(row.checksum) & _db.localAssetEntity.isHidden.equals(true)),
+        ) &
+        notExistsQuery(
+          _db.remoteAssetDeviceImportEntity.selectOnly()
+            ..addColumns([_db.remoteAssetDeviceImportEntity.assetId])
+            ..where(_db.remoteAssetDeviceImportEntity.assetId.equalsExp(row.id)),
         ),
     origin: TimelineOrigin.lockedFolder,
     groupBy: groupBy,

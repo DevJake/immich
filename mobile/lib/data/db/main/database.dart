@@ -31,6 +31,7 @@ import 'package:immich_mobile/data/db/main/table/remote/album_user.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.dart';
+import 'package:immich_mobile/data/db/main/table/remote/device_import.dart';
 import 'package:immich_mobile/data/db/main/table/remote/exif.dart';
 import 'package:immich_mobile/data/db/main/table/remote/stack.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.dart';
@@ -75,6 +76,7 @@ import 'package:sqlite_async/sqlite_async.dart';
     RemoteAlbumAssetEntity,
     RemoteAlbumUserEntity,
     RemoteAssetCloudIdEntity,
+    RemoteAssetDeviceImportEntity,
     MemoryEntity,
     MemoryAssetEntity,
     StackEntity,
@@ -160,7 +162,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 38;
+  int get schemaVersion => 39;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -390,6 +392,9 @@ class Drift extends $Drift {
                 await m.addColumn(v38.localAssetEntity, v38.localAssetEntity.isHidden);
                 await m.addColumn(v38.localAssetEntity, v38.localAssetEntity.isSafetyNet);
                 await m.addColumn(v38.localAlbumEntity, v38.localAlbumEntity.kind);
+              },
+              from38To39: (m, v39) async {
+                await m.createTable(v39.remoteAssetDeviceImportEntity);
               },
             ),
           );

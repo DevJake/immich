@@ -15,6 +15,7 @@ import 'package:immich_mobile/data/db/main/table/remote/album_asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/album_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
 import 'package:immich_mobile/data/db/main/table/remote/cloud_id.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/device_import.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/auth_user.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/partner.drift.dart';
 import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
@@ -176,6 +177,12 @@ class MediumRepositoryContext {
             longitude: _resolveOption(longitude, TestUtils.randDouble(-180, 180)),
           ),
         );
+  }
+
+  Future<RemoteAssetDeviceImportEntityData> newRemoteAssetDeviceImport({required String assetId}) {
+    return db
+        .into(db.remoteAssetDeviceImportEntity)
+        .insertReturning(RemoteAssetDeviceImportEntityCompanion(assetId: .new(assetId)));
   }
 
   Future<RemoteAlbumEntityData> newRemoteAlbum({

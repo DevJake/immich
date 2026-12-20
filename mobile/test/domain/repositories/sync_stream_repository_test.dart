@@ -534,4 +534,52 @@ void main() {
       expect(remoteAssetRows, hasLength(2));
     });
   });
+
+  group('SyncStreamRepository - device-import marker', () {
+    Future<Set<String>> markedIds() async =>
+        (await db.remoteAssetDeviceImportEntity.select().get()).map((row) => row.assetId).toSet();
+
+    setUp(() async {
+      await sut.updateUsersV1([_createUser()]);
+      await sut.updateAssetsV1([
+        _createAsset(id: 'marked', checksum: 'AAA', fileName: 'a.jpg'),
+        _createAsset(id: 'plain', checksum: 'BBB', fileName: 'b.jpg'),
+      ]);
+    });
+
+    test('sync: stores the device-import marker from asset metadata', () async {
+      await sut.updateAssetsMetadataV1([
+        SyncAssetMetadataV1(assetId: 'marked', key: 'fork-device-import', value: const {}),
+        SyncAssetMetadataV1(assetId: 'plain', key: 'mobile-app', value: const {'iCloudId': 'cloud'}),
+      ]);
+      await sut.updateAssetsMetadataV1([
+        SyncAssetMetadataV1(assetId: 'marked', key: 'fork-device-import', value: const {}),
+      ]);
+
+      expect(await markedIds(), {'marked'});
+    });
+
+    test('sync: clears the device-import marker when its metadata is deleted', () async {
+      await sut.updateAssetsMetadataV1([
+        SyncAssetMetadataV1(assetId: 'marked', key: 'fork-device-import', value: const {}),
+        SyncAssetMetadataV1(assetId: 'plain', key: 'fork-device-import', value: const {}),
+      ]);
+
+      await sut.deleteAssetsMetadataV1([
+        SyncAssetMetadataDeleteV1(assetId: 'marked', key: 'fork-device-import'),
+        SyncAssetMetadataDeleteV1(assetId: 'plain', key: 'mobile-app'),
+      ]);
+
+      expect(await markedIds(), {'plain'});
+    });
+
+    test('sync: a marker for an asset not yet synced is skipped without failing the batch', () async {
+      await sut.updateAssetsMetadataV1([
+        SyncAssetMetadataV1(assetId: 'unknown', key: 'fork-device-import', value: const {}),
+        SyncAssetMetadataV1(assetId: 'marked', key: 'fork-device-import', value: const {}),
+      ]);
+
+      expect(await markedIds(), {'marked'});
+    });
+  });
 }
