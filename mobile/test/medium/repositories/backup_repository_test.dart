@@ -329,7 +329,7 @@ void main() {
         hiddenSafetyNet.id: UploadVisibility.locked,
       },
     );
-    expect(await sut.getAllCounts(userId), (total: 3, remainder: 3, processing: 0));
+    expect(await sut.getAllCounts(userId), (total: 1, remainder: 1, processing: 0));
   });
 
   test('backup: safety-net assets are candidates with safety-net visibility', () async {
@@ -344,7 +344,7 @@ void main() {
       {for (final candidate in candidates) candidate.asset.id: candidate.uploadVisibility},
       {burstFrame.id: UploadVisibility.safetyNet, sharedAlbumAsset.id: UploadVisibility.safetyNet},
     );
-    expect(await sut.getAllCounts(userId), (total: 2, remainder: 2, processing: 0));
+    expect(await sut.getAllCounts(userId), (total: 0, remainder: 0, processing: 0));
   });
 
   test('backup: candidates are ordered locked first, then timeline newest first, then safety net', () async {
@@ -394,6 +394,6 @@ void main() {
     await markPrivacy(await ctx.newLocalAsset(checksum: remote.checksum), hidden: true);
 
     expect(await sut.getCandidates(userId), isEmpty);
-    expect(await sut.getAllCounts(userId), (total: 1, remainder: 0, processing: 0));
+    expect(await sut.getAllCounts(userId), (total: 0, remainder: 0, processing: 0));
   });
 }

@@ -52,25 +52,21 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
         FROM local_asset_entity lae
         LEFT JOIN main.remote_asset_entity rae
             ON lae.checksum = rae.checksum AND rae.owner_id = ?1
-        WHERE (
-            lae.is_hidden = 1
-            OR lae.is_safety_net = 1
-            OR (
-                EXISTS (
-                    SELECT 1
-                    FROM local_album_asset_entity laa
-                    INNER JOIN main.local_album_entity la on laa.album_id = la.id
-                    WHERE laa.asset_id = lae.id
-                        AND la.backup_selection = ?2
-                )
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM local_album_asset_entity laa
-                    INNER JOIN main.local_album_entity la on laa.album_id = la.id
-                    WHERE laa.asset_id = lae.id
-                        AND la.backup_selection = ?3
-                )
-            )
+        WHERE lae.is_hidden = 0
+        AND lae.is_safety_net = 0
+        AND EXISTS (
+            SELECT 1
+            FROM local_album_asset_entity laa
+            INNER JOIN main.local_album_entity la on laa.album_id = la.id
+            WHERE laa.asset_id = lae.id
+                AND la.backup_selection = ?2
+        )
+        AND NOT EXISTS (
+            SELECT 1
+            FROM local_album_asset_entity laa
+            INNER JOIN main.local_album_entity la on laa.album_id = la.id
+            WHERE laa.asset_id = lae.id
+                AND la.backup_selection = ?3
         )
         AND (lae.unsupported = 0 OR rae.id IS NOT NULL);
       ''';
@@ -93,6 +89,11 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
       remainder: (data['remainder_count'] as int?) ?? 0,
       processing: (data['processing_count'] as int?) ?? 0,
     );
+  }
+
+  Future<bool> isPrivateUpload(String localAssetId) async {
+    final row = await (_db.localAssetEntity.select()..where((lae) => lae.id.equals(localAssetId))).getSingleOrNull();
+    return row == null || row.isHidden || row.isSafetyNet;
   }
 
   Expression<bool> _inSelectedAlbum($LocalAssetEntityTable lae) {

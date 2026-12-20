@@ -79,7 +79,13 @@ class TestWebsocketNotifier extends WebsocketNotifier {
 }
 
 class TestDriftBackupNotifier extends BackupNotifier {
-  TestDriftBackupNotifier() : super(MockForegroundUploadService(), MockBackgroundUploadService(), UploadSpeedManager());
+  TestDriftBackupNotifier()
+    : super(
+        MockForegroundUploadService(),
+        MockBackgroundUploadService(),
+        UploadSpeedManager(),
+        isPrivateUpload: (_) => SynchronousFuture(false),
+      );
 }
 
 class TestNotificationPermissionNotifier extends NotificationPermissionNotifier {

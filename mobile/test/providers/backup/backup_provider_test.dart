@@ -25,7 +25,12 @@ void main() {
   setUp(() {
     foregroundUploadService = MockForegroundUploadService();
     backgroundUploadService = MockBackgroundUploadService();
-    notifier = BackupNotifier(foregroundUploadService, backgroundUploadService, UploadSpeedManager());
+    notifier = BackupNotifier(
+      foregroundUploadService,
+      backgroundUploadService,
+      UploadSpeedManager(),
+      isPrivateUpload: (_) => SynchronousFuture(false),
+    );
     addTearDown(() {
       if (notifier.mounted) {
         notifier.dispose();

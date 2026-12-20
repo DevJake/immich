@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -54,29 +55,61 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     ref.watch(foregroundUploadServiceProvider),
     ref.watch(backgroundUploadServiceProvider),
     UploadSpeedManager(),
+    isPrivateUpload: ref.watch(driftProvider).backupRepository.isPrivateUpload,
   );
 });
 
 class BackupNotifier extends StateNotifier<BackupState> {
-  BackupNotifier(this._foregroundUploadService, this._backgroundUploadService, this._uploadSpeedManager)
-    : super(
-        const BackupState(
-          totalCount: 0,
-          backupCount: 0,
-          remainderCount: 0,
-          processingCount: 0,
-          isSyncing: false,
-          uploadItems: {},
-          error: BackupError.none,
-        ),
-      );
+  BackupNotifier(
+    this._foregroundUploadService,
+    this._backgroundUploadService,
+    this._uploadSpeedManager, {
+    required this._isPrivateUpload,
+  }) : super(
+         const BackupState(
+           totalCount: 0,
+           backupCount: 0,
+           remainderCount: 0,
+           processingCount: 0,
+           isSyncing: false,
+           uploadItems: {},
+           error: BackupError.none,
+         ),
+       );
 
   final ForegroundUploadService _foregroundUploadService;
   final BackgroundUploadService _backgroundUploadService;
   final UploadSpeedManager _uploadSpeedManager;
+  final Future<bool> Function(String localAssetId) _isPrivateUpload;
   Completer<void>? _cancelToken;
 
   final _logger = Logger("BackupNotifier");
+  final Map<String, Future<bool>> _privateUploads = {};
+
+  Future<bool> _isPrivate(String localAssetId) {
+    return _privateUploads[localAssetId] ??= _isPrivateUpload(localAssetId).then(
+      (isPrivate) => _rememberPrivacy(localAssetId, isPrivate),
+      onError: (Object error, StackTrace stackTrace) {
+        _logger.warning("Treating $localAssetId as private: privacy lookup failed", error, stackTrace);
+        return _rememberPrivacy(localAssetId, true);
+      },
+    );
+  }
+
+  bool _rememberPrivacy(String localAssetId, bool isPrivate) {
+    _privateUploads[localAssetId] = SynchronousFuture(isPrivate);
+    return isPrivate;
+  }
+
+  void _unlessPrivate(String localAssetId, void Function() show) {
+    unawaited(
+      _isPrivate(localAssetId).then((isPrivate) {
+        if (!isPrivate && mounted) {
+          show();
+        }
+      }),
+    );
+  }
 
   /// Remove upload item from state
   void _removeUploadItem(String taskId) {
@@ -133,6 +166,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     // A pause during the recount below nulls _cancelToken, so the run keeps its own reference.
     final cancelToken = Completer<void>();
     _cancelToken = cancelToken;
+    _privateUploads.clear();
 
     // TODO: Once the tmp cleanup is fixed, revert this and handle it differently.
     // Since we clean up tmp files whenever a foreground upload starts, we need to cancel ongoing background uploads.
@@ -167,6 +201,10 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   void _handleICloudProgress(String localAssetId, double progress) {
+    _unlessPrivate(localAssetId, () => _showICloudProgress(localAssetId, progress));
+  }
+
+  void _showICloudProgress(String localAssetId, double progress) {
     state = state.copyWith(iCloudDownloadProgress: {...state.iCloudDownloadProgress, localAssetId: progress});
 
     if (progress >= 1.0) {
@@ -179,6 +217,10 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   void _handleForegroundBackupProgress(String localAssetId, String filename, int bytes, int totalBytes) {
+    _unlessPrivate(localAssetId, () => _showForegroundBackupProgress(localAssetId, filename, bytes, totalBytes));
+  }
+
+  void _showForegroundBackupProgress(String localAssetId, String filename, int bytes, int totalBytes) {
     if (_cancelToken == null) {
       return;
     }
@@ -219,8 +261,12 @@ class BackupNotifier extends StateNotifier<BackupState> {
       _logger.warning("Skip _handleForegroundBackupSuccess: notifier disposed");
       return;
     }
-    state = state.copyWith(backupCount: state.backupCount + 1, remainderCount: state.remainderCount - 1);
     _uploadSpeedManager.removeTask(localAssetId);
+    _unlessPrivate(localAssetId, () => _showForegroundBackupSuccess(localAssetId));
+  }
+
+  void _showForegroundBackupSuccess(String localAssetId) {
+    state = state.copyWith(backupCount: state.backupCount + 1, remainderCount: state.remainderCount - 1);
 
     Future.delayed(const Duration(milliseconds: 1000), () {
       _removeUploadItem(localAssetId);
@@ -228,6 +274,11 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   void _handleForegroundBackupError(String localAssetId, String errorMessage) {
+    _uploadSpeedManager.removeTask(localAssetId);
+    _unlessPrivate(localAssetId, () => _showForegroundBackupError(localAssetId, errorMessage));
+  }
+
+  void _showForegroundBackupError(String localAssetId, String errorMessage) {
     final currentItem = state.uploadItems[localAssetId];
     if (currentItem != null) {
       state = state.copyWith(
@@ -252,8 +303,6 @@ class BackupNotifier extends StateNotifier<BackupState> {
         },
       );
     }
-
-    _uploadSpeedManager.removeTask(localAssetId);
   }
 
   Future<void> startBackupWithURLSession(String userId, Future<bool> remoteSync) async {
@@ -284,13 +333,17 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 }
 
-final backupCandidateProvider = FutureProvider.autoDispose<List<LocalAsset>>((ref) {
+final backupCandidateProvider = FutureProvider.autoDispose<List<LocalAsset>>((ref) async {
   final user = ref.watch(currentUserProvider);
   if (user == null) {
     return [];
   }
 
-  return ref.read(foregroundUploadServiceProvider).getBackupCandidates(user.id, onlyHashed: false);
+  final candidates = await ref.read(driftProvider).backupRepository.getCandidates(user.id, onlyHashed: false);
+  return [
+    for (final candidate in candidates)
+      if (candidate.uploadVisibility == UploadVisibility.timeline) candidate.asset,
+  ];
 });
 
 final candidateBackupAlbumInfoProvider = FutureProvider.autoDispose.family<List<LocalAlbum>, String>((ref, assetId) {

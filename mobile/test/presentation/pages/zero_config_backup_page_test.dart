@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -51,7 +52,12 @@ void main() {
   });
 
   Override backupNotifierOverride() => backupProvider.overrideWith(
-    (ref) => BackupNotifier(foregroundUploadService, backgroundUploadService, UploadSpeedManager()),
+    (ref) => BackupNotifier(
+      foregroundUploadService,
+      backgroundUploadService,
+      UploadSpeedManager(),
+      isPrivateUpload: (_) => SynchronousFuture(false),
+    ),
   );
 
   Future<SettingsRepository> storedBackupOff() async {
