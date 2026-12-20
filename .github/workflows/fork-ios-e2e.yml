@@ -1,0 +1,112 @@
+name: Fork iOS end-to-end
+
+on:
+  push:
+    branches:
+      - 'IMF-007/**'
+      - 'release/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  simulator-e2e:
+    name: Simulator against a local server of this commit
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      E2E_WORK: ${{ github.workspace }}/../immich-e2e
+      E2E_SERVER: http://127.0.0.1:2283
+
+    steps:
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          echo "Using $xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+        with:
+          github_token: ${{ github.token }}
+          working_directory: ./mobile
+
+      - name: Seed the simulator photo library
+        run: scripts/fork/e2e/seed-simulator.sh
+
+      - name: Build and start the Immich server of this commit
+        run: scripts/fork/e2e/server-up.sh
+
+      - name: Create throwaway accounts
+        run: scripts/fork/e2e/accounts.sh
+
+      - name: Install Ruby gems
+        working-directory: ./mobile/ios
+        run: bundle install
+
+      - name: Install mobile dependencies
+        run: mise //mobile:install:ci
+
+      - name: Replay the App Store 3.4.2 requests against the fresh server
+        working-directory: ./mobile
+        run: |
+          set -a
+          source "$E2E_WORK/accounts.env"
+          set +a
+          dart run ../scripts/fork/e2e/app_store_342_replay.dart --seed-fork-assets
+
+      - name: Perform codegen
+        run: mise //mobile:codegen
+
+      - name: Run the simple-backup end-to-end test in the simulator
+        working-directory: ./mobile
+        timeout-minutes: 55
+        run: |
+          set -a
+          source "$E2E_WORK/accounts.env"
+          source "$E2E_WORK/simulator.env"
+          set +a
+          flutter test integration_test/fork/simple_backup_e2e_test.dart \
+            -d "$E2E_UDID" \
+            --reporter expanded \
+            --file-reporter "json:$E2E_WORK/simple-backup-e2e.json" \
+            --dart-define="E2E_SERVER=$E2E_SERVER" \
+            --dart-define="E2E_USER_EMAIL=$E2E_USER_EMAIL" \
+            --dart-define="E2E_USER_PASSWORD=$E2E_USER_PASSWORD" \
+            --dart-define="E2E_ADMIN_EMAIL=$E2E_ADMIN_EMAIL" \
+            --dart-define="E2E_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" \
+            --dart-define="E2E_SEED_PLAN_B64=$E2E_SEED_PLAN_B64" \
+            --dart-define="E2E_SEED_REPORT_B64=$E2E_SEED_REPORT_B64"
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          cp -R "$E2E_WORK/logs" "$RUNNER_TEMP/e2e-logs/" 2>/dev/null || true
+          cp "$E2E_WORK"/seed-report.json "$E2E_WORK"/simple-backup-e2e.json "$RUNNER_TEMP/e2e-logs/" 2>/dev/null || true
+          if [ -f "$E2E_WORK/simulator.env" ]; then
+            udid="$(grep '^E2E_UDID=' "$E2E_WORK/simulator.env" | cut -d= -f2)"
+            xcrun simctl spawn "$udid" log show --last 30m --style compact \
+              --predicate 'process == "Runner" OR process == "PhotoKitSeed"' >"$RUNNER_TEMP/e2e-logs/simulator.log" 2>/dev/null || true
+          fi
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-e2e-logs-${{ github.sha }}
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: warn
+          retention-days: 14
