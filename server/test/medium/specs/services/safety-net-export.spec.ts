@@ -145,15 +145,7 @@ describe('safety net export', () => {
     const curl = await newCurlRecorder(files);
 
     try {
-      const scriptArguments = [
-        exportScript,
-        '--server',
-        `http://127.0.0.1:${port}`,
-        '--user',
-        target.id,
-        '--out',
-        out,
-      ];
+      const scriptArguments = [exportScript, '--server', `http://127.0.0.1:${port}`, '--user', target.id, '--out', out];
       expect(scriptArguments.join(' ')).not.toContain(adminToken);
       const { stdout } = await promisify(execFile)('bash', scriptArguments, {
         env: { ...process.env, PATH: `${curl.bin}:${process.env.PATH}`, IMMICH_SESSION_TOKEN: adminToken },
