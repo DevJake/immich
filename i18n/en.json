@@ -1930,7 +1930,7 @@
   "rotate_api_key_prompt": "Are you sure you want to rotate this API key? The current key will stop working immediately.",
   "rotate_key": "Rotate key",
   "running": "Running",
-  "safety_net": "Safety net",
+  "safety_net": "Safety Net",
   "safety_net_description": "Photos and videos from the phone that are in no album, kept only so they can be restored",
   "safety_net_empty": "There are no safety-net photos or videos",
   "save": "Save",
