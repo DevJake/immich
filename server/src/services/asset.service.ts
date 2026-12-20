@@ -52,6 +52,7 @@ import {
 } from 'src/utils/asset.util.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { extractTimeZone } from 'src/utils/date.js';
+import { lockedDeviceImportsOption } from 'src/utils/device-import.js';
 import { batched, findOrFail } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
 
@@ -62,7 +63,10 @@ export class AssetService extends BaseService {
       requireElevatedPermission(auth);
     }
 
-    const stats = await this.assetRepository.getStatistics(auth.user.id, dto);
+    const stats = await this.assetRepository.getStatistics(auth.user.id, {
+      ...dto,
+      ...(await lockedDeviceImportsOption(auth, this.userRepository, dto.visibility === AssetVisibility.Locked)),
+    });
     return mapStats(stats);
   }
 

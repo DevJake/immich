@@ -601,6 +601,35 @@ void main() {
     expect(enqueued.last.fields['visibility'], 'locked');
   });
 
+  test('upload: background tasks mark locked candidates as device imports and no others', () async {
+    List<String> metadataKeys(UploadTask task) => [
+      for (final item in jsonDecode(task.fields['metadata'] ?? '[]') as List) (item as Map)['key'] as String,
+    ];
+    final asset = photo('live', DateTime(2024));
+    final void Function(TaskStatusUpdate) onStatus = verify(
+      () => mockUploadRepository.onUploadStatus = captureAny(),
+    ).captured.first;
+    when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+      (_) async => [
+        BackupCandidate(asset: asset, uploadVisibility: UploadVisibility.locked),
+        BackupCandidate(asset: photo('timeline', DateTime(2023))),
+        BackupCandidate(asset: photo('safety-net', DateTime(2022)), uploadVisibility: UploadVisibility.safetyNet),
+      ],
+    );
+    when(() => mockLocalAssetRepository.getById(asset.id)).thenAnswer((_) async => asset);
+    final enqueued = stubUploads(livePhoto: true);
+
+    await sut.uploadBackupCandidates('user');
+    onStatus(TaskStatusUpdate(enqueued.first, TaskStatus.complete, null, '{"id": "video"}'));
+    await pumpEventQueue();
+
+    final byId = {for (final task in enqueued) '${task.taskId}:${task.fields['livePhotoVideoId'] ?? ''}': task};
+    expect(metadataKeys(byId['live:']!), ['fork-device-import']);
+    expect(metadataKeys(byId['live:video']!), ['fork-device-import']);
+    expect(metadataKeys(byId['timeline:']!), isEmpty);
+    expect(metadataKeys(byId['safety-net:']!), isEmpty);
+  });
+
   group('iOS private asset files', () {
     late MockDeviceAssetFileRepository deviceAssetFiles;
     late BackgroundUploadService iosSut;

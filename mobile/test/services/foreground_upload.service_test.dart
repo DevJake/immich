@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -364,6 +365,27 @@ void main() {
     final still = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
 
     expect(still.single.containsKey('visibility'), isFalse);
+  });
+
+  test('upload: a locked candidate is marked as a device import and other candidates are not', () async {
+    List<String> metadataKeys(Map<String, String> fields) => [
+      for (final item in jsonDecode(fields['metadata'] ?? '[]') as List) (item as Map)['key'] as String,
+    ];
+
+    final locked = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image2, uploadVisibility: UploadVisibility.locked),
+      livePhoto: true,
+    );
+    final safetyNet = await uploadOne(
+      BackupCandidate(asset: LocalAssetStub.image1, uploadVisibility: UploadVisibility.safetyNet),
+      livePhoto: false,
+    );
+    final timeline = await uploadOne(BackupCandidate(asset: LocalAssetStub.image1), livePhoto: false);
+
+    expect(locked.map(metadataKeys), everyElement(['fork-device-import']));
+    expect(locked, hasLength(2));
+    expect(metadataKeys(safetyNet.single), isEmpty);
+    expect(metadataKeys(timeline.single), isEmpty);
   });
 
   group('iOS private asset files', () {

@@ -36,6 +36,9 @@ class VisibilityReconcileService {
   Future<void> _move(List<String> remoteIds, AssetVisibility visibility) async {
     for (final chunk in remoteIds.slices(_updateChunkSize)) {
       _log.info('Moving ${chunk.length} assets to ${visibility.name}');
+      if (visibility == AssetVisibility.locked) {
+        await _assetApiRepository.markDeviceImports(chunk);
+      }
       await _assetApiRepository.update(chunk, visibility: Option.some(visibility));
       await _backupRepository.setRemoteVisibility(chunk, visibility);
     }

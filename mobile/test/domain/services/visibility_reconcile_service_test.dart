@@ -32,6 +32,7 @@ void main() {
     backupRepository = BackupRepository(ctx.db);
     assetApi = MockAssetApiRepository();
     when(() => assetApi.update(any(), visibility: any(named: 'visibility'))).thenAnswer((_) async {});
+    when(() => assetApi.markDeviceImports(any())).thenAnswer((_) async {});
     sut = VisibilityReconcileService(backupRepository, assetApi);
     userId = (await ctx.newUser()).id;
     albumId = (await ctx.newLocalAlbum(backupSelection: BackupSelection.selected)).id;
@@ -77,6 +78,25 @@ void main() {
     expect(updates.single.$2, AssetVisibility.locked);
     expect(await serverVisibility(onTimeline.id), AssetVisibility.locked);
     expect(await serverVisibility(unrelated.id), AssetVisibility.timeline);
+  });
+
+  test('reconcile: a device-hidden asset moved to locked is marked as a device import first', () async {
+    final onTimeline = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.timeline);
+    final inSafetyNet = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.hidden);
+    final shownOnDevice = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.hidden);
+    await deviceAsset(onTimeline.checksum, hidden: true);
+    await deviceAsset(inSafetyNet.checksum, hidden: true, safetyNet: true);
+    await deviceAsset(shownOnDevice.checksum);
+
+    await sut.reconcile(userId);
+
+    final calls = verifyInOrder([
+      () => assetApi.markDeviceImports(captureAny()),
+      () => assetApi.update(any(), visibility: const Option.some(AssetVisibility.locked)),
+    ]);
+    final marked = calls.first.captured;
+    expect(marked, hasLength(1));
+    expect(marked.single, unorderedEquals([onTimeline.id, inSafetyNet.id]));
   });
 
   test(

@@ -198,6 +198,24 @@ void main() {
     });
   });
 
+  group('locked folder', () {
+    test('locked folder: excludes a locked asset whose checksum matches a device-hidden local asset', () async {
+      final user = await ctx.newUser();
+      final lockedInImmich = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      final deviceImport = await ctx.newRemoteAsset(ownerId: user.id, visibility: AssetVisibility.locked);
+      await ctx.newLocalAsset(checksum: deviceImport.checksum, isHidden: true);
+      await ctx.newLocalAsset(checksum: deviceImport.checksum);
+      await ctx.newLocalAsset(checksum: lockedInImmich.checksum);
+
+      final query = sut.locked(user.id, .day);
+
+      final buckets = await query.bucketSource().first;
+      expect(buckets.map((bucket) => bucket.assetCount), [1]);
+      final assets = await query.assetSource(0, 10);
+      expect(assets.map((asset) => (asset as RemoteAsset).id), [lockedInImmich.id]);
+    });
+  });
+
   group('localAlbum assets', () {
     late String userId;
     late String otherUserId;

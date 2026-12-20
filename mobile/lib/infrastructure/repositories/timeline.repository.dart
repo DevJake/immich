@@ -354,7 +354,14 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
 
   TimelineQuery locked(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
     filter: (row) =>
-        row.deletedAt.isNull() & row.visibility.equalsValue(AssetVisibility.locked) & row.ownerId.equals(userId),
+        row.deletedAt.isNull() &
+        row.visibility.equalsValue(AssetVisibility.locked) &
+        row.ownerId.equals(userId) &
+        notExistsQuery(
+          _db.localAssetEntity.selectOnly()
+            ..addColumns([_db.localAssetEntity.id])
+            ..where(_db.localAssetEntity.checksum.equalsExp(row.checksum) & _db.localAssetEntity.isHidden.equals(true)),
+        ),
     origin: TimelineOrigin.lockedFolder,
     groupBy: groupBy,
   );

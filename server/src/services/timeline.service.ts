@@ -6,6 +6,7 @@ import { TimeBucketOptions } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { isAdminStartedViewAs, lockedDeviceImportsOption } from 'src/utils/device-import.js';
 
 @Injectable()
 export class TimelineService extends BaseService {
@@ -41,7 +42,12 @@ export class TimelineService extends BaseService {
       }
     }
 
-    return { ...options, visibility: options.safetyNet ? AssetVisibility.Hidden : options.visibility, userIds };
+    return {
+      ...options,
+      visibility: options.safetyNet ? AssetVisibility.Hidden : options.visibility,
+      userIds,
+      ...(await lockedDeviceImportsOption(auth, this.userRepository, options.visibility === AssetVisibility.Locked)),
+    };
   }
 
   private async requireSafetyNetAccess(auth: AuthDto, dto: TimeBucketDto) {
@@ -61,13 +67,11 @@ export class TimelineService extends BaseService {
   }
 
   private async isAdminOrAdminViewingAs(auth: AuthDto) {
-    const viewAsBy = auth.session?.viewAsBy;
-    if (!viewAsBy) {
+    if (!auth.session?.viewAsBy) {
       return auth.user.isAdmin;
     }
 
-    const admin = await this.userRepository.get(viewAsBy, {});
-    return !!admin?.isAdmin;
+    return isAdminStartedViewAs(auth, this.userRepository);
   }
 
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {

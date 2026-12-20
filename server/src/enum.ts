@@ -425,6 +425,7 @@ export const UserMetadataKeySchema = z
 
 export enum AssetMetadataKey {
   MobileApp = 'mobile-app',
+  DeviceImport = 'fork-device-import',
 }
 
 export enum UserAvatarColor {

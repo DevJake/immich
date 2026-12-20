@@ -28,6 +28,7 @@ import { AssetSearchScope } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { lockedDeviceImportsOption } from 'src/utils/device-import.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import {
   decodeMetadataCursor,
@@ -109,7 +110,7 @@ export class SearchService extends BaseService {
       {
         ...dto,
         checksum,
-        visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+        ...(await this.legacyVisibilityOptions(auth, dto.visibility)),
         userIds,
         viewingUserId: auth.user.id,
         orderDirection: dto.order ?? AssetOrder.Desc,
@@ -131,7 +132,7 @@ export class SearchService extends BaseService {
 
     return await this.searchRepository.searchStatistics({
       ...dto,
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      ...(await this.legacyVisibilityOptions(auth, dto.visibility)),
       userIds,
       viewingUserId: auth.user.id,
     });
@@ -149,7 +150,7 @@ export class SearchService extends BaseService {
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
     const items = await this.searchRepository.searchRandom(dto.size, {
       ...dto,
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      ...(await this.legacyVisibilityOptions(auth, dto.visibility)),
       userIds,
       viewingUserId: auth.user.id,
     });
@@ -164,7 +165,7 @@ export class SearchService extends BaseService {
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
     const items = await this.searchRepository.searchLargeAssets(dto.size, {
       ...dto,
-      visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      ...(await this.legacyVisibilityOptions(auth, dto.visibility)),
       userIds,
       viewingUserId: auth.user.id,
     });
@@ -196,7 +197,7 @@ export class SearchService extends BaseService {
         userIds: await userIds,
         viewingUserId: auth.user.id,
         embedding,
-        visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+        ...(await this.legacyVisibilityOptions(auth, dto.visibility)),
       },
     );
 
@@ -327,7 +328,15 @@ export class SearchService extends BaseService {
       albumIds.length > 0 ? this.requireAccess({ auth, ids: albumIds, permission: Permission.AlbumRead }) : undefined,
     ]);
 
-    return { filter: effectiveFilter, scope: { userIds, lockedOwnerId: auth.user.id, viewingUserId: auth.user.id } };
+    return {
+      filter: effectiveFilter,
+      scope: {
+        userIds,
+        lockedOwnerId: auth.user.id,
+        viewingUserId: auth.user.id,
+        ...(await lockedDeviceImportsOption(auth, this.userRepository, !!auth.session?.hasElevatedPermission)),
+      },
+    };
   }
 
   private async resolveEmbedding(
@@ -359,6 +368,12 @@ export class SearchService extends BaseService {
     }
 
     throw new BadRequestException('Either `query` or `queryAssetId` must be set');
+  }
+
+  private async legacyVisibilityOptions(auth: AuthDto, requested?: AssetVisibility) {
+    const visibility = requested ?? (auth.session?.hasElevatedPermission ? undefined : ('not-locked' as const));
+    const mayIncludeLocked = visibility === undefined || visibility === AssetVisibility.Locked;
+    return { visibility, ...(await lockedDeviceImportsOption(auth, this.userRepository, mayIncludeLocked)) };
   }
 
   private async getUserIdsToSearch(auth: AuthDto, visibility?: AssetVisibility): Promise<string[]> {

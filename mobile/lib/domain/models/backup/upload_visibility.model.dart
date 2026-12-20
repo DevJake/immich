@@ -1,3 +1,4 @@
+import 'package:immich_mobile/domain/models/asset/asset_metadata.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 
 enum UploadVisibility {
@@ -14,6 +15,8 @@ enum UploadVisibility {
   bool get needsNativeFiles => this != timeline;
 
   Map<String, String> get uploadFields => this == timeline ? const {} : {'visibility': serverVisibility.name};
+
+  List<RemoteAssetMetadataItem> get uploadMetadata => this == locked ? const [deviceImportMetadata] : const [];
 
   AssetVisibility get motionPartVisibility => this == locked ? AssetVisibility.locked : AssetVisibility.hidden;
 }

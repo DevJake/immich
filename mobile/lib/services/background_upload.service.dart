@@ -460,6 +460,7 @@ class BackgroundUploadService {
       adjustmentTime: isLivePhoto ? null : asset.adjustmentTime?.toIso8601String(),
       latitude: isLivePhoto ? null : asset.latitude?.toString(),
       longitude: isLivePhoto ? null : asset.longitude?.toString(),
+      metadataItems: uploadVisibility.uploadMetadata,
     );
   }
 
@@ -506,6 +507,7 @@ class BackgroundUploadService {
       adjustmentTime: asset.adjustmentTime?.toIso8601String(),
       latitude: asset.latitude?.toString(),
       longitude: asset.longitude?.toString(),
+      metadataItems: uploadVisibility.uploadMetadata,
     );
   }
 
@@ -555,6 +557,7 @@ class BackgroundUploadService {
     String? adjustmentTime,
     String? latitude,
     String? longitude,
+    List<RemoteAssetMetadataItem> metadataItems = const [],
   }) async {
     final serverEndpoint = Store.get(StoreKey.serverEndpoint);
     final url = Uri.parse('$serverEndpoint/assets').toString();
@@ -567,8 +570,8 @@ class BackgroundUploadService {
       'isFavorite': isFavorite?.toString() ?? 'false',
       'duration': '0',
       ...?fields,
-      if (CurrentPlatform.isIOS && cloudId != null)
-        'metadata': jsonEncode([
+      ...uploadMetadataField([
+        if (CurrentPlatform.isIOS && cloudId != null)
           RemoteAssetMetadataItem(
             key: RemoteAssetMetadataKey.mobileApp,
             value: RemoteAssetMobileAppMetadata(
@@ -579,7 +582,8 @@ class BackgroundUploadService {
               longitude: longitude,
             ),
           ),
-        ]),
+        ...metadataItems,
+      ]),
     };
 
     return UploadTask(
