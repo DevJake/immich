@@ -410,6 +410,7 @@ export enum SystemMetadataKey {
   License = 'license',
   IntegrityChecksumCheckpoint = 'integrity-checksum-checkpoint',
   UploadFailureReports = 'fork-upload-failures',
+  BackupCheckIns = 'fork-backup-check-ins',
 }
 
 export enum UserMetadataKey {

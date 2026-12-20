@@ -10,6 +10,15 @@ class DeviceAssetFileRepository {
 
   DeviceAssetFileRepository(this._nativeSyncApi);
 
+  Future<int?> getUploadSize(String assetId) async {
+    try {
+      return await _nativeSyncApi.getAssetUploadSize(assetId);
+    } catch (error) {
+      _log.warning("Could not read the upload size of asset $assetId", error);
+      return null;
+    }
+  }
+
   Future<DeviceAssetFiles?> getFiles(String assetId) async {
     try {
       final files = await _nativeSyncApi.getAssetFiles(assetId, allowNetworkAccess: true);

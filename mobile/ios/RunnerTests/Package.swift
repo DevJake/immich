@@ -6,6 +6,11 @@ let package = Package(
   platforms: [.macOS(.v13)],
   targets: [
     .target(name: "SyncClassification", path: "Sources/SyncClassification"),
-    .testTarget(name: "RunnerTests", dependencies: ["SyncClassification"], path: "Tests/RunnerTests"),
+    .target(name: "BackgroundUploadPolicy", path: "Sources/BackgroundUploadPolicy"),
+    .testTarget(
+      name: "RunnerTests",
+      dependencies: ["SyncClassification", "BackgroundUploadPolicy"],
+      path: "Tests/RunnerTests"
+    ),
   ]
 )

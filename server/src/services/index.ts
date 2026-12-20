@@ -8,6 +8,7 @@ import { AssetUploadService } from 'src/services/asset-upload.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { AuthAdminService } from 'src/services/auth-admin.service.js';
 import { AuthService } from 'src/services/auth.service.js';
+import { BackupCheckInService } from 'src/services/backup-check-in.service.js';
 import { CliService } from 'src/services/cli.service.js';
 import { ClusterGroupService } from 'src/services/cluster-group.service.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
@@ -96,6 +97,7 @@ export const services = [
   ServerService,
   SessionService,
   UploadFailureService,
+  BackupCheckInService,
   ViewAsService,
   SharedLinkService,
   SmartInfoService,

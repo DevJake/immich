@@ -9,13 +9,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/data_controller.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/models/settings_key.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
+import 'package:immich_mobile/domain/services/backup_check_in.service.dart';
 import 'package:immich_mobile/domain/services/hash.service.dart';
 import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/platform/background_worker_api.g.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/sync.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
@@ -35,12 +39,18 @@ class MockHashService extends Mock implements HashService {}
 
 class MockSyncLinkedAlbumService extends Mock implements SyncLinkedAlbumService {}
 
+class MockBackgroundWorkerBgHostApi extends Mock implements BackgroundWorkerBgHostApi {}
+
+class MockBackupCheckInService extends Mock implements BackupCheckInService {}
+
 void main() {
   late BackgroundWorkerBgService sut;
   late MockSyncStreamService mockRemoteSyncService;
   late MockBackgroundUploadService mockBackgroundUploadService;
   late MockForegroundUploadService mockForegroundUploadService;
   late MockSyncLinkedAlbumService mockSyncLinkedAlbumService;
+  late MockBackgroundWorkerBgHostApi mockBackgroundHostApi;
+  late MockBackupCheckInService mockCheckIns;
   late int albumSteps;
   late Drift db;
 
@@ -69,15 +79,27 @@ void main() {
     mockBackgroundUploadService = MockBackgroundUploadService();
     mockForegroundUploadService = MockForegroundUploadService();
     mockSyncLinkedAlbumService = MockSyncLinkedAlbumService();
+    mockBackgroundHostApi = MockBackgroundWorkerBgHostApi();
+    when(() => mockBackgroundHostApi.reportProgress(any(), any())).thenAnswer((_) async {});
 
     when(() => mockLocalSyncService.sync()).thenAnswer((_) async {});
     when(() => mockHashService.hashAssets()).thenAnswer((_) async {});
     when(() => mockUserService.tryGetMyUser()).thenReturn(UserStub.admin);
     when(() => mockUserService.watchMyUser()).thenAnswer((_) => const Stream.empty());
     when(() => mockBackgroundUploadService.getActiveTasks(kBackupGroup)).thenAnswer((_) async => []);
-    when(() => mockBackgroundUploadService.uploadBackupCandidates(any())).thenAnswer((_) async {});
+    when(
+      () => mockBackgroundUploadService.startHandOff(
+        any(),
+        byteCeiling: any(named: 'byteCeiling'),
+        onVisibleProgress: any(named: 'onVisibleProgress'),
+      ),
+    ).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.resume()).thenAnswer((_) async {});
+    when(() => mockBackgroundUploadService.whenSettled()).thenAnswer((_) async {});
+    when(() => mockBackgroundUploadService.taskStatusStream).thenAnswer((_) => const Stream.empty());
     albumSteps = 0;
+    mockCheckIns = MockBackupCheckInService();
+    when(() => mockCheckIns.checkIn(any())).thenAnswer((_) async {});
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
     ).thenAnswer((_) async => albumSteps += 1);
@@ -87,6 +109,7 @@ void main() {
     sut = BackgroundWorkerBgService(
       dataController: dataController,
       apiService: MockApiService(),
+      backgroundHostApi: mockBackgroundHostApi,
       overrides: [
         localSyncServiceProvider.overrideWithValue(mockLocalSyncService),
         syncStreamServiceProvider.overrideWithValue(mockRemoteSyncService),
@@ -95,6 +118,7 @@ void main() {
         foregroundUploadServiceProvider.overrideWithValue(mockForegroundUploadService),
         backgroundUploadServiceProvider.overrideWithValue(mockBackgroundUploadService),
         syncLinkedAlbumServiceProvider.overrideWithValue(mockSyncLinkedAlbumService),
+        backupCheckInServiceProvider.overrideWithValue(mockCheckIns),
       ],
     );
   });
@@ -125,6 +149,14 @@ void main() {
 
       verify(() => mockRemoteSyncService.sync()).called(2);
       expect(albumSteps, 1);
+    });
+
+    test('check-in: an Android background run checks in when it ends', () async {
+      stubUploads((_) async {});
+
+      await sut.onAndroidUpload(20);
+
+      verify(() => mockCheckIns.checkIn(UserStub.admin.id)).called(1);
     });
 
     test('adds earlier uploads to their albums when nothing was uploaded', () async {
@@ -198,11 +230,23 @@ void main() {
 
       final upload = sut.onIosUpload(true, 20);
       await pumpEventQueue();
-      verifyNever(() => mockBackgroundUploadService.uploadBackupCandidates(any()));
+      verifyNever(
+        () => mockBackgroundUploadService.startHandOff(
+          any(),
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      );
 
       remoteSync.complete(true);
       await upload;
-      verify(() => mockBackgroundUploadService.uploadBackupCandidates(UserStub.admin.id)).called(1);
+      verify(
+        () => mockBackgroundUploadService.startHandOff(
+          UserStub.admin.id,
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).called(1);
     });
 
     test('does not list a new batch when the remote sync fails', () async {
@@ -210,7 +254,13 @@ void main() {
 
       await sut.onIosUpload(true, 20);
 
-      verifyNever(() => mockBackgroundUploadService.uploadBackupCandidates(any()));
+      verifyNever(
+        () => mockBackgroundUploadService.startHandOff(
+          any(),
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      );
     });
 
     test('does not list a new batch when the run times out before the remote sync finished', () {
@@ -223,7 +273,13 @@ void main() {
         remoteSync.complete(true);
         async.flushMicrotasks();
 
-        verifyNever(() => mockBackgroundUploadService.uploadBackupCandidates(any()));
+        verifyNever(
+          () => mockBackgroundUploadService.startHandOff(
+            any(),
+            byteCeiling: any(named: 'byteCeiling'),
+            onVisibleProgress: any(named: 'onVisibleProgress'),
+          ),
+        );
       });
     });
 
@@ -242,6 +298,19 @@ void main() {
       await upload;
     });
 
+    test('check-in: an iOS background run checks in when it ends, not before', () async {
+      final remoteSync = Completer<bool>();
+      when(() => mockRemoteSyncService.sync()).thenAnswer((_) => remoteSync.future);
+
+      final upload = sut.onIosUpload(true, 20);
+      await pumpEventQueue();
+      verifyNever(() => mockCheckIns.checkIn(any()));
+
+      remoteSync.complete(true);
+      await upload;
+      verify(() => mockCheckIns.checkIn(UserStub.admin.id)).called(1);
+    });
+
     test('adds earlier uploads to their albums after the remote sync', () async {
       final remoteSync = Completer<bool>();
       when(() => mockRemoteSyncService.sync()).thenAnswer((_) => remoteSync.future);
@@ -257,6 +326,52 @@ void main() {
       remoteSync.complete(true);
       await upload;
       expect(albumSteps, 1);
+    });
+
+    test('a refresh wake queues up to the refresh byte budget', () async {
+      when(() => mockRemoteSyncService.sync()).thenAnswer((_) async => true);
+
+      await sut.onIosUpload(true, 20);
+
+      verify(
+        () => mockBackgroundUploadService.startHandOff(
+          UserStub.admin.id,
+          byteCeiling: UploadByteBudget.refreshCeiling,
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).called(1);
+    });
+
+    test('a processing wake queues up to the larger processing byte budget', () async {
+      when(() => mockRemoteSyncService.sync()).thenAnswer((_) async => true);
+
+      await sut.onIosUpload(false, null);
+
+      verify(
+        () => mockBackgroundUploadService.startHandOff(
+          UserStub.admin.id,
+          byteCeiling: UploadByteBudget.processingCeiling,
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).called(1);
+    });
+
+    test('progress of visible uploads reaches the native task', () async {
+      when(() => mockRemoteSyncService.sync()).thenAnswer((_) async => true);
+      when(
+        () => mockBackgroundUploadService.startHandOff(
+          any(),
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).thenAnswer((invocation) async {
+        final onProgress = invocation.namedArguments[#onVisibleProgress] as void Function(int, int);
+        onProgress(1, 3);
+      });
+
+      await sut.onIosUpload(false, null);
+
+      verify(() => mockBackgroundHostApi.reportProgress(1, 3)).called(1);
     });
   });
 }

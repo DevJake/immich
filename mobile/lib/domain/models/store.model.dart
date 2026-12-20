@@ -16,6 +16,8 @@ enum StoreKey<T> {
   readonlyModeEnabled<bool>._(138),
 
   syncMigrationStatus<String>._(1013),
+  lastTimelineUploadAt<DateTime>._(1014),
+  lastBackupCheckInAt<DateTime>._(1015),
 
   legacyBackupRequireCharging<bool>._(7),
   legacyBackupTriggerDelay<int>._(8),

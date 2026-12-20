@@ -23,6 +23,19 @@ extension NativeSyncApiImpl {
     }
   }
 
+  func getAssetUploadSize(assetId: String) throws -> Int64? {
+    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: PHFetchOptions(policy: AssetFileSelection.fetchPolicy))
+    guard let asset = fetched.firstObject, let primary = asset.getResource() else {
+      return nil
+    }
+    var resources = [primary]
+    if asset.mediaSubtypes.contains(.photoLive),
+       let motion = AssetFileSelection.motionResource(of: PHAssetResource.assetResources(for: asset)) {
+      resources.append(motion)
+    }
+    return AssetFileSelection.uploadBytes(resources.map { ($0.value(forKey: "fileSize") as? NSNumber)?.int64Value })
+  }
+
   private static func exportAssetFiles(assetId: String, allowNetworkAccess: Bool) async throws -> PlatformAssetFiles? {
     let fetched = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: PHFetchOptions(policy: AssetFileSelection.fetchPolicy))
     guard let asset = fetched.firstObject, let primary = asset.getResource() else {

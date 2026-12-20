@@ -7703,6 +7703,103 @@
         "x-immich-state": "Stable"
       }
     },
+    "/fork/backup-check-ins": {
+      "get": {
+        "description": "List the latest backup check-in of every user who has checked in.",
+        "operationId": "getBackupCheckIns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BackupCheckInResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List backup check-ins",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Beta",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "adminUser.read",
+        "x-immich-state": "Beta"
+      },
+      "post": {
+        "description": "Record the state of the backup on a phone at the end of a backup run, replacing its last check-in.",
+        "operationId": "checkInBackup",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupCheckInDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Check in after a backup run",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "state": "Added",
+            "version": "v4.0.0"
+          },
+          {
+            "state": "Beta",
+            "version": "v4.0.0"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Beta"
+      }
+    },
     "/fork/upload-failures": {
       "post": {
         "description": "Record how many locked-folder and safety-net items failed to upload in one backup run on a phone.",
@@ -23761,6 +23858,127 @@
           }
         },
         "type": "object"
+      },
+      "BackupCheckInDto": {
+        "additionalProperties": false,
+        "properties": {
+          "appVersion": {
+            "description": "App version that checked in",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "backgroundRefreshAvailable": {
+            "description": "Whether the phone lets the app run in the background",
+            "type": "boolean"
+          },
+          "lastUploadAt": {
+            "description": "When the phone last uploaded a timeline item, if ever",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lowPowerMode": {
+            "description": "Whether Low Power Mode is on",
+            "type": "boolean"
+          },
+          "photoAccess": {
+            "$ref": "#/components/schemas/BackupPhotoAccess"
+          },
+          "waitingCount": {
+            "description": "Timeline items still waiting to upload",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appVersion",
+          "backgroundRefreshAvailable",
+          "lastUploadAt",
+          "lowPowerMode",
+          "photoAccess",
+          "waitingCount"
+        ],
+        "type": "object"
+      },
+      "BackupCheckInResponseDto": {
+        "properties": {
+          "appVersion": {
+            "description": "App version that checked in",
+            "type": "string"
+          },
+          "backgroundRefreshAvailable": {
+            "description": "Whether the phone lets the app run in the background",
+            "type": "boolean"
+          },
+          "lastUploadAt": {
+            "description": "When the phone last uploaded a timeline item, if ever",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lowPowerMode": {
+            "description": "Whether Low Power Mode is on",
+            "type": "boolean"
+          },
+          "lowPowerModeSince": {
+            "description": "Since when Low Power Mode has been reported on without a break",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photoAccess": {
+            "$ref": "#/components/schemas/BackupPhotoAccess"
+          },
+          "receivedAt": {
+            "description": "When the server received the check-in",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "userId": {
+            "description": "User who checked in",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "waitingCount": {
+            "description": "Timeline items still waiting to upload",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appVersion",
+          "backgroundRefreshAvailable",
+          "lastUploadAt",
+          "lowPowerMode",
+          "lowPowerModeSince",
+          "photoAccess",
+          "receivedAt",
+          "userId",
+          "waitingCount"
+        ],
+        "type": "object"
+      },
+      "BackupPhotoAccess": {
+        "description": "How much of the photo library the app may read",
+        "enum": [
+          "full",
+          "limited",
+          "denied"
+        ],
+        "type": "string"
       },
       "BoolFilter": {
         "properties": {

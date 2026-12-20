@@ -18,6 +18,13 @@ class BackgroundWorkerSettings {
   const BackgroundWorkerSettings({required this.requiresCharging, required this.minimumDelaySeconds});
 }
 
+class BackupDeviceConditions {
+  final bool backgroundRefreshAvailable;
+  final bool lowPowerMode;
+
+  const BackupDeviceConditions({required this.backgroundRefreshAvailable, required this.lowPowerMode});
+}
+
 @HostApi()
 abstract class BackgroundWorkerFgHostApi {
   void enable();
@@ -29,11 +36,25 @@ abstract class BackgroundWorkerFgHostApi {
   void disable();
 
   bool wasLaunchedInBackground();
+
+  bool canBackUpNow();
+
+  void backUpNow();
+
+  int? freeTempBytes();
+
+  bool claimForegroundBackup();
+
+  void releaseForegroundBackup();
+
+  BackupDeviceConditions backupDeviceConditions();
 }
 
 @HostApi()
 abstract class BackgroundWorkerBgHostApi {
   void onInitialized();
+
+  void reportProgress(int completed, int total);
 
   void close();
 }

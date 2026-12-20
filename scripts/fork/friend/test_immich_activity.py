@@ -12,12 +12,13 @@ FIXTURES = HERE / "fixtures"
 FILE_NAMES = ["IMG_0001.HEIC", "IMG_0002.HEIC", "IMG_0003_SECRET.HEIC"]
 
 
-def run_activity(state_dir, snapshot):
+def run_activity(state_dir, snapshot, now="2026-12-20T10:05:00Z"):
     env = {
         **os.environ,
         "IMMICH_ACTIVITY_DRY_RUN": "1",
         "IMMICH_ACTIVITY_STATE": state_dir,
         "IMMICH_ACTIVITY_SNAPSHOT_FILE": str(snapshot),
+        "IMMICH_ACTIVITY_NOW": now,
     }
     result = subprocess.run([sys.executable, "-B", str(SCRIPT)], env=env, capture_output=True, text=True, check=True)
     return result.stdout
@@ -89,6 +90,112 @@ class ImmichActivityTest(unittest.TestCase):
         sent = messages(run_activity(self.state.name, FIXTURES / "activity-after.json"))
 
         self.assertEqual(len([message for message in sent if message["priority"] == "high"]), 4)
+
+
+class CheckInAlertTest(unittest.TestCase):
+    def setUp(self):
+        self.state = tempfile.TemporaryDirectory()
+        self.addCleanup(self.state.cleanup)
+        self.snapshot = json.loads((FIXTURES / "check-ins.json").read_text())
+        self.runs = 0
+
+    def loui(self, **changes):
+        self.snapshot["backupCheckIns"]["u-loui"].update(changes)
+
+    def run_at(self, now):
+        self.runs += 1
+        path = Path(self.state.name) / f"snapshot-{self.runs}.json"
+        path.write_text(json.dumps(self.snapshot))
+        return messages(run_activity(self.state.name, path, now=now))
+
+    def test_first_run_only_records_a_baseline(self):
+        self.loui(backgroundRefreshAvailable=False)
+
+        self.assertEqual(self.run_at("2026-12-23T10:00:00Z"), [])
+
+    def test_a_stalled_phone_alerts_once_per_stall_and_re_arms_after_a_check_in(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        self.assertEqual(self.run_at("2026-12-22T09:59:00Z"), [])
+
+        stalled = self.run_at("2026-12-22T10:00:00Z")
+        self.assertEqual([(m["priority"], m["title"]) for m in stalled],
+                         [("high", "Immich backup stalled: jake"), ("high", "Immich backup stalled: loui")])
+        self.assertEqual(
+            stalled[1]["body"],
+            "Immich: loui's phone has not checked in for 48 hours.\n"
+            "last check-in 2026-12-20T10:00:00.000Z, last upload 2026-12-20T09:55:00.000Z,"
+            " 12 timeline items waiting, app 4.0.0",
+        )
+        self.assertEqual(self.run_at("2026-12-23T10:00:00Z"), [])
+
+        self.loui(receivedAt="2026-12-23T11:00:00.000Z")
+        self.assertEqual(self.run_at("2026-12-23T11:05:00Z"), [])
+        again = self.run_at("2026-12-25T11:00:00Z")
+        self.assertEqual([m["title"] for m in again], ["Immich backup stalled: loui"])
+
+    def test_a_user_who_never_checked_in_is_never_called_stalled(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        sent = self.run_at("2026-12-30T10:00:00Z")
+
+        self.assertNotIn("new", " ".join(m["title"] for m in sent))
+
+    def test_background_refresh_off_alerts_once_per_change(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        self.loui(backgroundRefreshAvailable=False)
+
+        sent = self.run_at("2026-12-20T10:10:00Z")
+        self.assertEqual([(m["priority"], m["title"]) for m in sent], [("high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0]["body"].split("\n")[0],
+            "Immich: loui's phone has Background App Refresh off for Immich, so backups only run while the app is open.",
+        )
+        self.assertEqual(self.run_at("2026-12-20T10:15:00Z"), [])
+
+        self.loui(backgroundRefreshAvailable=True)
+        self.assertEqual(self.run_at("2026-12-20T10:20:00Z"), [])
+        self.loui(backgroundRefreshAvailable=False)
+        self.assertEqual([m["title"] for m in self.run_at("2026-12-20T10:25:00Z")], ["Immich backup at risk: loui"])
+
+    def test_low_power_mode_alerts_only_once_it_has_been_on_for_a_day(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        self.loui(lowPowerMode=True, lowPowerModeSince="2026-12-20T10:00:00.000Z", receivedAt="2026-12-21T09:00:00.000Z")
+
+        self.assertEqual(self.run_at("2026-12-21T09:59:00Z"), [])
+        sent = self.run_at("2026-12-21T10:00:00Z")
+        self.assertEqual([m["title"] for m in sent], ["Immich backup at risk: loui"])
+        self.assertEqual(
+            sent[0]["body"].split("\n")[0],
+            "Immich: loui's phone has been in Low Power Mode since 2026-12-20T10:00:00.000Z, which pauses background backups.",
+        )
+        self.assertEqual(self.run_at("2026-12-21T10:05:00Z"), [])
+
+    def test_photo_access_that_is_not_full_alerts_once_per_level(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        self.loui(photoAccess="limited")
+
+        limited = self.run_at("2026-12-20T10:10:00Z")
+        self.assertEqual(
+            [m["body"].split("\n")[0] for m in limited],
+            ["Immich: loui's phone only lets Immich see some photos, so new photos may not be backed up."],
+        )
+        self.assertEqual(self.run_at("2026-12-20T10:15:00Z"), [])
+
+        self.loui(photoAccess="denied")
+        denied = self.run_at("2026-12-20T10:20:00Z")
+        self.assertEqual(
+            [m["body"].split("\n")[0] for m in denied],
+            ["Immich: loui's phone does not let Immich read photos, so nothing is backed up."],
+        )
+
+    def test_a_state_from_before_check_ins_still_loads_and_alerts(self):
+        legacy = dict(self.snapshot)
+        legacy.pop("backupCheckIns")
+        (Path(self.state.name) / "snapshot.json").write_text(json.dumps(legacy))
+        self.loui(photoAccess="denied")
+
+        sent = self.run_at("2026-12-20T10:05:00Z")
+
+        self.assertEqual([m["title"] for m in sent], ["Immich backup at risk: loui"])
 
 
 if __name__ == "__main__":

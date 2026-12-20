@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -55,6 +57,31 @@ void main() {
     return onSuccess!;
   }
 
+  test('check-in: a foreground backup run checks in when it ends, even when it fails', () async {
+    final checkedIn = <String>[];
+    notifier.dispose();
+    notifier = BackupNotifier(
+      foregroundUploadService,
+      backgroundUploadService,
+      UploadSpeedManager(),
+      isPrivateUpload: (_) => SynchronousFuture(false),
+      checkIn: (userId) async => checkedIn.add(userId),
+    );
+    mockCounts(total: 1, remainder: 1);
+    final upload = Completer<void>();
+    when(
+      () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
+    ).thenAnswer((_) => upload.future);
+
+    final run = notifier.startForegroundBackup('user-1');
+    await pumpEventQueue();
+    expect(checkedIn, isEmpty);
+
+    upload.completeError(Exception('server down'));
+    await expectLater(run, throwsException);
+    expect(checkedIn, ['user-1']);
+  });
+
   group('foreground backup counts', () {
     test('successes move one asset from remainder to backup', () async {
       mockCounts(total: 25, remainder: 25);
@@ -99,25 +126,35 @@ void main() {
       expect(notifier.state.backupCount, 84);
     });
 
-    test('on iOS uploads start only after the background queue is cancelled', () async {
+    test('on iOS the foreground keeps the background queue topped up instead of cancelling it', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       mockCounts(total: 1, remainder: 1);
-      final cancel = Completer<int>();
-      when(() => backgroundUploadService.cancel()).thenAnswer((_) => cancel.future);
+      when(() => backgroundUploadService.startHandOff('user-1')).thenAnswer((_) async {});
       when(
         () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
       ).thenAnswer((_) async {});
 
-      final backup = notifier.startForegroundBackup('user-1');
-      await pumpEventQueue();
-      verifyNever(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')));
+      await notifier.startForegroundBackup('user-1');
 
-      cancel.complete(0);
-      await backup;
+      verify(() => backgroundUploadService.startHandOff('user-1')).called(1);
+      verifyNever(() => backgroundUploadService.cancel());
       verify(
         () => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')),
       ).called(1);
+    });
+
+    test('leaving the foreground stops topping up but keeps the queued uploads', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      mockCounts(total: 1, remainder: 1);
+      when(() => backgroundUploadService.startHandOff('user-1')).thenAnswer((_) async {});
+      await startAndCaptureOnSuccess();
+
+      notifier.stopForegroundBackup(reason: 'test');
+
+      verify(() => backgroundUploadService.stopHandOff()).called(1);
+      verifyNever(() => backgroundUploadService.cancel());
     });
 
     test('a late success after dispose does not throw', () async {
@@ -126,6 +163,176 @@ void main() {
       notifier.dispose();
 
       onSuccess('asset-1', 'remote-1');
+    });
+  });
+
+  group('background wake', () {
+    test('keeps the queue topped up within the byte budget until its uploads settle', () async {
+      final task = UploadTask(taskId: 'queued', url: 'http://server/assets', filename: 'a.jpg');
+      when(() => backgroundUploadService.getActiveTasks(any())).thenAnswer((_) async => [task]);
+      when(() => backgroundUploadService.resume()).thenAnswer((_) async {});
+      when(
+        () => backgroundUploadService.startHandOff(
+          'user-1',
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).thenAnswer((_) async {});
+      final settled = Completer<void>();
+      when(() => backgroundUploadService.whenSettled()).thenAnswer((_) => settled.future);
+
+      var finished = false;
+      unawaited(
+        notifier
+            .startBackupWithURLSession('user-1', Future.value(true), byteCeiling: 42, until: Completer<void>().future)
+            .then((_) => finished = true),
+      );
+      await pumpEventQueue();
+
+      verify(() => backgroundUploadService.resume()).called(1);
+      verify(
+        () => backgroundUploadService.startHandOff(
+          'user-1',
+          byteCeiling: 42,
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).called(1);
+      expect(finished, isFalse);
+
+      settled.complete();
+      await pumpEventQueue();
+      expect(finished, isTrue);
+    });
+
+    test('stops waiting for uploads once the wake runs out of time', () async {
+      when(() => backgroundUploadService.getActiveTasks(any())).thenAnswer((_) async => []);
+      when(
+        () => backgroundUploadService.startHandOff(
+          'user-1',
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => backgroundUploadService.whenSettled()).thenAnswer((_) => Completer<void>().future);
+
+      await notifier.startBackupWithURLSession('user-1', Future.value(true), until: Future.value());
+    });
+
+    test('queues nothing new when the remote sync failed', () async {
+      when(() => backgroundUploadService.getActiveTasks(any())).thenAnswer((_) async => []);
+
+      await notifier.startBackupWithURLSession('user-1', Future.value(false));
+
+      verifyNever(
+        () => backgroundUploadService.startHandOff(
+          any(),
+          byteCeiling: any(named: 'byteCeiling'),
+          onVisibleProgress: any(named: 'onVisibleProgress'),
+        ),
+      );
+    });
+  });
+
+  group('handed-off uploads', () {
+    late StreamController<TaskStatusUpdate> statuses;
+
+    setUp(() {
+      statuses = StreamController<TaskStatusUpdate>.broadcast();
+      addTearDown(statuses.close);
+      notifier.dispose();
+      notifier = BackupNotifier(
+        foregroundUploadService,
+        backgroundUploadService,
+        UploadSpeedManager(),
+        isPrivateUpload: (localAssetId) => SynchronousFuture(localAssetId == 'private'),
+        handedOffUploads: statuses.stream,
+      );
+      mockCounts(total: 5, remainder: 5);
+    });
+
+    UploadTask task(
+      String id, {
+      UploadVisibility visibility = UploadVisibility.timeline,
+      bool livePhotoMotion = false,
+    }) => UploadTask(
+      taskId: id,
+      url: 'http://server/assets',
+      filename: '$id.jpg',
+      metaData: UploadTaskMetadata(
+        localAssetId: id,
+        isLivePhotos: livePhotoMotion,
+        livePhotoVideoId: '',
+        uploadVisibility: visibility,
+      ).toJson(),
+    );
+
+    test('counts: a finished background upload of a timeline asset moves it from remainder to backup', () async {
+      await notifier.getBackupStatus('user-1');
+
+      statuses.add(TaskStatusUpdate(task('done'), TaskStatus.complete));
+      statuses.add(TaskStatusUpdate(task('failed'), TaskStatus.failed));
+      statuses.add(TaskStatusUpdate(task('live', livePhotoMotion: true), TaskStatus.complete));
+      await pumpEventQueue();
+
+      expect(notifier.state.backupCount, 1);
+      expect(notifier.state.remainderCount, 4);
+    });
+
+    test('counts: finished background uploads of locked, safety-net or private assets are never counted', () async {
+      await notifier.getBackupStatus('user-1');
+
+      statuses.add(TaskStatusUpdate(task('locked', visibility: UploadVisibility.locked), TaskStatus.complete));
+      statuses.add(TaskStatusUpdate(task('net', visibility: UploadVisibility.safetyNet), TaskStatus.complete));
+      statuses.add(TaskStatusUpdate(task('private'), TaskStatus.complete));
+      await pumpEventQueue();
+
+      expect(notifier.state.backupCount, 0);
+      expect(notifier.state.remainderCount, 5);
+    });
+  });
+
+  group('backup ownership', () {
+    test('on iOS the app does not back up while a background run owns the backup', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      notifier.dispose();
+      notifier = BackupNotifier(
+        foregroundUploadService,
+        backgroundUploadService,
+        UploadSpeedManager(),
+        isPrivateUpload: (_) => SynchronousFuture(false),
+        claimForegroundBackup: () async => false,
+      );
+      mockCounts(total: 1, remainder: 1);
+
+      await notifier.startForegroundBackup('user-1');
+
+      verifyNever(() => backgroundUploadService.startHandOff(any()));
+      verifyNever(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks')));
+    });
+
+    test('on iOS stopping the app backup hands ownership back for background runs', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      var owned = false;
+      notifier.dispose();
+      notifier = BackupNotifier(
+        foregroundUploadService,
+        backgroundUploadService,
+        UploadSpeedManager(),
+        isPrivateUpload: (_) => SynchronousFuture(false),
+        claimForegroundBackup: () async => owned = true,
+        releaseForegroundBackup: () async => owned = false,
+      );
+      mockCounts(total: 1, remainder: 1);
+      when(() => backgroundUploadService.startHandOff('user-1')).thenAnswer((_) async {});
+      await startAndCaptureOnSuccess();
+      expect(owned, isTrue);
+
+      notifier.stopForegroundBackup(reason: 'test');
+      await pumpEventQueue();
+
+      expect(owned, isFalse);
     });
   });
 }

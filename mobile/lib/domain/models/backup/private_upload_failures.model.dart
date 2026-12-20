@@ -6,6 +6,7 @@ enum UploadFailureReason {
   server('server'),
   quota('quota'),
   tooLarge('too large'),
+  noFreeSpace('too large for free space'),
   failed('upload failed');
 
   const UploadFailureReason(this.label);

@@ -525,4 +525,9 @@ open class NativeSyncApiImplBase(context: Context) : ImmichPlugin(), ActivityAwa
   fun getAssetFiles(assetId: String, allowNetworkAccess: Boolean, callback: (Result<PlatformAssetFiles?>) -> Unit) {
     callback(Result.success(null))
   }
+
+  @Suppress("unused", "UNUSED_PARAMETER")
+  fun getAssetUploadSize(assetId: String): Long? {
+    return null
+  }
 }

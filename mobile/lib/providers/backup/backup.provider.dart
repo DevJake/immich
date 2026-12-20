@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/backup/upload_byte_budget.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
+import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:immich_mobile/services/foreground_upload.service.dart';
@@ -56,6 +60,10 @@ final backupProvider = StateNotifierProvider<BackupNotifier, BackupState>((ref) 
     ref.watch(backgroundUploadServiceProvider),
     UploadSpeedManager(),
     isPrivateUpload: ref.watch(driftProvider).backupRepository.isPrivateUpload,
+    handedOffUploads: ref.watch(backgroundUploadServiceProvider).taskStatusStream,
+    claimForegroundBackup: ref.watch(backgroundWorkerFgServiceProvider).claimForegroundBackup,
+    releaseForegroundBackup: ref.watch(backgroundWorkerFgServiceProvider).releaseForegroundBackup,
+    checkIn: ref.watch(backupCheckInServiceProvider).checkIn,
   );
 });
 
@@ -65,6 +73,10 @@ class BackupNotifier extends StateNotifier<BackupState> {
     this._backgroundUploadService,
     this._uploadSpeedManager, {
     required this._isPrivateUpload,
+    Stream<TaskStatusUpdate>? handedOffUploads,
+    this._claimForegroundBackup,
+    this._releaseForegroundBackup,
+    this._checkIn,
   }) : super(
          const BackupState(
            totalCount: 0,
@@ -75,12 +87,21 @@ class BackupNotifier extends StateNotifier<BackupState> {
            uploadItems: {},
            error: BackupError.none,
          ),
-       );
+       ) {
+    _handedOffUploads = handedOffUploads?.listen(_handleHandedOffUpload);
+  }
+
+  static const ownershipRetryDelay = Duration(seconds: 15);
 
   final ForegroundUploadService _foregroundUploadService;
   final BackgroundUploadService _backgroundUploadService;
   final UploadSpeedManager _uploadSpeedManager;
   final Future<bool> Function(String localAssetId) _isPrivateUpload;
+  final Future<bool> Function()? _claimForegroundBackup;
+  final Future<void> Function()? _releaseForegroundBackup;
+  final Future<void> Function(String userId)? _checkIn;
+  StreamSubscription<TaskStatusUpdate>? _handedOffUploads;
+  Timer? _ownershipRetry;
   Completer<void>? _cancelToken;
 
   final _logger = Logger("BackupNotifier");
@@ -99,6 +120,45 @@ class BackupNotifier extends StateNotifier<BackupState> {
   bool _rememberPrivacy(String localAssetId, bool isPrivate) {
     _privateUploads[localAssetId] = SynchronousFuture(isPrivate);
     return isPrivate;
+  }
+
+  @override
+  void dispose() {
+    _ownershipRetry?.cancel();
+    unawaited(_handedOffUploads?.cancel());
+    super.dispose();
+  }
+
+  void _handleHandedOffUpload(TaskStatusUpdate update) {
+    if (update.status != TaskStatus.complete || update.task.metaData.isEmpty) {
+      return;
+    }
+    final UploadTaskMetadata metadata;
+    try {
+      metadata = UploadTaskMetadata.fromJson(update.task.metaData);
+    } catch (_) {
+      return;
+    }
+    if (!metadata.uploadVisibility.isVisible || metadata.isLivePhotos) {
+      return;
+    }
+    _unlessPrivate(
+      metadata.localAssetId,
+      () => state = state.copyWith(backupCount: state.backupCount + 1, remainderCount: state.remainderCount - 1),
+    );
+  }
+
+  Future<bool> _ownsBackup() async {
+    final claim = _claimForegroundBackup;
+    if (claim == null || !CurrentPlatform.isIOS) {
+      return true;
+    }
+    try {
+      return await claim();
+    } catch (error) {
+      _logger.warning("Could not check who owns the backup, backing up in the app", error);
+      return true;
+    }
   }
 
   void _unlessPrivate(String localAssetId, void Function() show) {
@@ -165,32 +225,68 @@ class BackupNotifier extends StateNotifier<BackupState> {
     _cancelToken = cancelToken;
     _privateUploads.clear();
 
-    if (CurrentPlatform.isIOS) {
-      await _backgroundUploadService.cancel();
+    if (!await _ownsBackup()) {
+      _logger.info("A background backup run owns the backup, retrying in ${ownershipRetryDelay.inSeconds}s");
+      if (identical(_cancelToken, cancelToken) && mounted) {
+        _ownershipRetry = Timer(ownershipRetryDelay, () {
+          if (identical(_cancelToken, cancelToken) && mounted) {
+            _cancelToken = null;
+            unawaited(startForegroundBackup(userId));
+          }
+        });
+      }
+      return;
+    }
+    if (!identical(_cancelToken, cancelToken)) {
+      await _releaseOwnership();
+      return;
     }
 
     await getBackupStatus(userId);
 
-    return _foregroundUploadService.uploadCandidates(
-      userId,
-      cancelToken,
-      callbacks: UploadCallbacks(
-        onProgress: _handleForegroundBackupProgress,
-        onSuccess: _handleForegroundBackupSuccess,
-        onError: _handleForegroundBackupError,
-        onICloudProgress: _handleICloudProgress,
-      ),
-    );
+    if (CurrentPlatform.isIOS) {
+      unawaited(_backgroundUploadService.startHandOff(userId));
+    }
+
+    try {
+      await _foregroundUploadService.uploadCandidates(
+        userId,
+        cancelToken,
+        callbacks: UploadCallbacks(
+          onProgress: _handleForegroundBackupProgress,
+          onSuccess: _handleForegroundBackupSuccess,
+          onError: _handleForegroundBackupError,
+          onICloudProgress: _handleICloudProgress,
+        ),
+      );
+    } finally {
+      unawaited(_checkIn?.call(userId));
+    }
   }
 
   void stopForegroundBackup({required String reason}) {
     if (_cancelToken != null) {
       _logger.info("Foreground backup cancelled: $reason");
     }
+    _ownershipRetry?.cancel();
     _cancelToken?.complete();
     _cancelToken = null;
+    _backgroundUploadService.stopHandOff();
+    unawaited(_releaseOwnership());
     _uploadSpeedManager.clear();
     state = state.copyWith(uploadItems: {}, iCloudDownloadProgress: {});
+  }
+
+  Future<void> _releaseOwnership() async {
+    final release = _releaseForegroundBackup;
+    if (release == null || !CurrentPlatform.isIOS) {
+      return;
+    }
+    try {
+      await release();
+    } catch (error) {
+      _logger.warning("Could not hand the backup back to background runs", error);
+    }
   }
 
   void _handleICloudProgress(String localAssetId, double progress) {
@@ -298,7 +394,13 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
   }
 
-  Future<void> startBackupWithURLSession(String userId, Future<bool> remoteSync) async {
+  Future<void> startBackupWithURLSession(
+    String userId,
+    Future<bool> remoteSync, {
+    int byteCeiling = UploadByteBudget.processingCeiling,
+    void Function(int completed, int total)? onVisibleProgress,
+    Future<void>? until,
+  }) async {
     if (!mounted) {
       _logger.warning("Skip handleBackupResume (pre-call): notifier disposed");
       return;
@@ -312,17 +414,19 @@ class BackupNotifier extends StateNotifier<BackupState> {
     }
     _logger.info("Found ${tasks.length} pending tasks");
 
-    if (tasks.isEmpty) {
-      if (!await remoteSync) {
-        _logger.warning("Remote sync did not complete successfully, skipping new upload");
-        return;
-      }
-      _logger.info("No pending tasks, starting new upload");
-      return _backgroundUploadService.uploadBackupCandidates(userId);
+    if (tasks.isNotEmpty) {
+      _logger.info("Resuming upload ${tasks.length} assets");
+      await _backgroundUploadService.resume();
     }
 
-    _logger.info("Resuming upload ${tasks.length} assets");
-    return _backgroundUploadService.resume();
+    if (!await remoteSync) {
+      _logger.warning("Remote sync did not complete successfully, skipping new upload");
+      return;
+    }
+    await _backgroundUploadService.startHandOff(userId, byteCeiling: byteCeiling, onVisibleProgress: onVisibleProgress);
+    if (until != null) {
+      await Future.any([_backgroundUploadService.whenSettled(), until]);
+    }
   }
 }
 
