@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/constants.dart';
@@ -337,5 +339,90 @@ void main() {
     verifyNever(() => localAuth.authenticate(any()));
     expect(storedSecrets, isNot(contains(kSecuredLockedFolderSecret)));
     verify(() => router.replace<Object?>(const LockedFolderRoute(), onFailure: any(named: 'onFailure'))).called(1);
+  });
+  Widget pageThatCloses(ValueNotifier<bool> lockedFolderOpen) => ValueListenableBuilder<bool>(
+    valueListenable: lockedFolderOpen,
+    builder: (_, isOpen, _) => isOpen ? const Scaffold(body: Text('locked folder open')) : routed(const PinAuthPage()),
+  );
+
+  Future<ValueNotifier<bool>> unlockWithPasswordAndClosePage(WidgetTester tester) async {
+    givenAuthStatus(hasPassword: true, hasPinCode: false);
+    final lockedFolderOpen = ValueNotifier(false);
+    addTearDown(lockedFolderOpen.dispose);
+    when(() => router.replace<Object?>(any(), onFailure: any(named: 'onFailure'))).thenAnswer((_) async {
+      lockedFolderOpen.value = true;
+      return null;
+    });
+    await tester.pumpConsumerWidget(pageThatCloses(lockedFolderOpen), overrides: pageOverrides());
+    await tester.pumpAndSettle();
+    await submitPassword(tester, _password);
+    return lockedFolderOpen;
+  }
+
+  void expectLockedFolderOpened() {
+    verify(() => router.replace<Object?>(const LockedFolderRoute(), onFailure: any(named: 'onFailure'))).called(1);
+    expect(find.text('locked folder open'), findsOneWidget);
+    expect(find.byType(PasswordUnlockForm), findsNothing);
+  }
+
+  testWidgets('locked: a correct password opens the locked folder while the Face ID offer is still pending', (
+    tester,
+  ) async {
+    final biometricPrompt = Completer<bool>();
+    when(() => localAuth.authenticate(any())).thenAnswer((_) => biometricPrompt.future);
+
+    await unlockWithPasswordAndClosePage(tester);
+
+    expectLockedFolderOpened();
+    verify(() => localAuth.authenticate(any())).called(1);
+    expect(storedSecrets, isNot(contains(kSecuredLockedFolderSecret)));
+  });
+
+  for (final (outcome, prompt) in <(String, Future<bool> Function())>[
+    ('declined', () async => false),
+    ('failed', () async => throw PlatformException(code: 'LockedOut')),
+    ('thrown', () async => throw StateError('keychain unavailable')),
+  ]) {
+    testWidgets('locked: a $outcome Face ID offer still leaves the user in the locked folder', (tester) async {
+      when(() => localAuth.authenticate(any())).thenAnswer((_) => prompt());
+
+      await unlockWithPasswordAndClosePage(tester);
+      await tester.pumpAndSettle();
+
+      expectLockedFolderOpened();
+      expect(storedSecrets, isNot(contains(kSecuredLockedFolderSecret)));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('locked: a Face ID offer that cannot be claimed still leaves the user in the locked folder', (
+    tester,
+  ) async {
+    when(() => secureStorage.read(kLockedFolderBiometricOffered)).thenThrow(StateError('keychain unavailable'));
+
+    await unlockWithPasswordAndClosePage(tester);
+    await tester.pumpAndSettle();
+
+    expectLockedFolderOpened();
+    verifyNever(() => localAuth.authenticate(any()));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('locked: an accepted Face ID offer stores the password after the locked folder has opened', (
+    tester,
+  ) async {
+    final biometricPrompt = Completer<bool>();
+    when(() => localAuth.authenticate(any())).thenAnswer((_) => biometricPrompt.future);
+
+    await unlockWithPasswordAndClosePage(tester);
+    expectLockedFolderOpened();
+
+    biometricPrompt.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(storedSecrets[kSecuredLockedFolderSecret], _password);
+    expect(find.text('Biometric authentication enabled'), findsOneWidget);
+    expect(find.text('locked folder open'), findsOneWidget);
+    verifyNever(() => router.replace<Object?>(any(), onFailure: any(named: 'onFailure')));
   });
 }

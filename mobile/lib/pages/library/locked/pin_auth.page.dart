@@ -13,6 +13,7 @@ import 'package:immich_mobile/providers/locked_folder.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/forms/pin_registration_form.dart';
 import 'package:immich_mobile/widgets/forms/pin_verification_form.dart';
+import 'package:logging/logging.dart';
 
 @RoutePage()
 class PinAuthPage extends HookConsumerWidget {
@@ -29,6 +30,16 @@ class PinAuthPage extends HookConsumerWidget {
         : ref.watch(lockedFolderUnlockMethodProvider);
     final unlockMethod = unlockMethodState.valueOrNull;
 
+    void showBiometricEnabled(BuildContext hostContext) {
+      hostContext.showSnackBar(
+        SnackBar(
+          content: Text(hostContext.t.biometric_auth_enabled, style: hostContext.textTheme.labelLarge),
+          duration: const Duration(seconds: 3),
+          backgroundColor: hostContext.colorScheme.primaryContainer,
+        ),
+      );
+    }
+
     Future<bool> registerBiometric(String secret) async {
       final isRegistered = await ref.read(localAuthProvider.notifier).registerBiometric(context, secret);
 
@@ -36,29 +47,34 @@ class PinAuthPage extends HookConsumerWidget {
         return false;
       }
 
-      context.showSnackBar(
-        SnackBar(
-          content: Text(context.t.biometric_auth_enabled, style: context.textTheme.labelLarge),
-          duration: const Duration(seconds: 3),
-          backgroundColor: context.colorScheme.primaryContainer,
-        ),
-      );
-
+      showBiometricEnabled(context);
       unawaited(context.replaceRoute(const LockedFolderRoute()));
       return true;
     }
 
-    Future<void> openWithPassword(String password) async {
-      final offerBiometric =
-          localAuthState.canAuthenticate && await ref.read(localAuthProvider.notifier).claimBiometricOffer();
-      if (!context.mounted) {
-        return;
+    Future<void> offerBiometricInLockedFolder(
+      LocalAuthNotifier localAuth,
+      BuildContext hostContext,
+      String password,
+    ) async {
+      try {
+        if (!await localAuth.claimBiometricOffer() || !hostContext.mounted) {
+          return;
+        }
+        if (await localAuth.registerBiometric(hostContext, password) && hostContext.mounted) {
+          showBiometricEnabled(hostContext);
+        }
+      } catch (error, stackTrace) {
+        Logger('PinAuthPage').warning('Face ID offer after a password unlock failed', error, stackTrace);
       }
-      if (offerBiometric && await registerBiometric(password)) {
-        return;
-      }
-      if (context.mounted) {
-        unawaited(context.replaceRoute(const LockedFolderRoute()));
+    }
+
+    void openWithPassword(String password) {
+      final localAuth = ref.read(localAuthProvider.notifier);
+      final hostContext = Navigator.of(context, rootNavigator: true).context;
+      unawaited(context.replaceRoute(const LockedFolderRoute()));
+      if (localAuthState.canAuthenticate) {
+        unawaited(offerBiometricInLockedFolder(localAuth, hostContext, password));
       }
     }
 
@@ -132,10 +148,7 @@ class PinAuthPage extends HookConsumerWidget {
                     children: [
                       Center(
                         child: unlockMethod == LockedFolderUnlockMethod.password
-                            ? PasswordUnlockForm(
-                                autoFocus: true,
-                                onSuccess: (password) => unawaited(openWithPassword(password)),
-                              )
+                            ? PasswordUnlockForm(autoFocus: true, onSuccess: openWithPassword)
                             : PinVerificationForm(
                                 autoFocus: true,
                                 onSuccess: (_) {
