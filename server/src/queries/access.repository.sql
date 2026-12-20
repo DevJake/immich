@@ -120,7 +120,19 @@ where
   "partner"."sharedWithId" = $1
   and (
     "asset"."visibility" = 'timeline'
-    or "asset"."visibility" = 'hidden'
+    or (
+      "asset"."visibility" = 'hidden'
+      and exists (
+        select
+          "motion_still"."id"
+        from
+          "asset" as "motion_still"
+        where
+          "motion_still"."livePhotoVideoId" = "asset"."id"
+          and "motion_still"."visibility" = 'timeline'
+          and "motion_still"."deletedAt" is null
+      )
+    )
   )
   and "asset"."id" in ($2)
 
