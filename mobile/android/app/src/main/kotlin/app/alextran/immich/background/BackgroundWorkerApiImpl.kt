@@ -63,6 +63,12 @@ class BackgroundWorkerApiImpl(context: Context) : BackgroundWorkerFgHostApi {
     }
   }
 
+  override fun claimForegroundBackup(): Boolean {
+    return true
+  }
+
+  override fun releaseForegroundBackup() {}
+
   companion object {
     private const val BACKGROUND_WORKER_NAME = "immich/BackgroundWorkerV1"
     private const val RETRY_WORKER_NAME = "immich/BackgroundWorkerRetryV1"

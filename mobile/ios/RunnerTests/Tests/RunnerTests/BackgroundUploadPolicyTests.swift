@@ -35,4 +35,28 @@ final class BackgroundUploadPolicyTests: XCTestCase {
     XCTAssertEqual(units.total, 1)
     XCTAssertEqual(units.completed, 0)
   }
+
+  func testBackgroundRunDoesNothingWhileTheForegroundOwnsTheBackup() {
+    let ownership = BackupOwnership()
+    XCTAssertTrue(ownership.claimForeground())
+
+    XCTAssertFalse(ownership.claimBackground())
+  }
+
+  func testBackgroundRunStartsOnceTheForegroundLetsGo() {
+    let ownership = BackupOwnership()
+    XCTAssertTrue(ownership.claimForeground())
+    ownership.releaseForeground()
+
+    XCTAssertTrue(ownership.claimBackground())
+  }
+
+  func testForegroundWaitsWhileABackgroundRunOwnsTheBackup() {
+    let ownership = BackupOwnership()
+    XCTAssertTrue(ownership.claimBackground())
+
+    XCTAssertFalse(ownership.claimForeground())
+    ownership.releaseBackground()
+    XCTAssertTrue(ownership.claimForeground())
+  }
 }

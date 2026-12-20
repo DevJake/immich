@@ -13,6 +13,7 @@ import 'package:immich_mobile/domain/services/local_sync.service.dart';
 import 'package:immich_mobile/domain/services/log.service.dart';
 import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
 import 'package:immich_mobile/domain/services/sync_stream.service.dart';
+import 'package:immich_mobile/domain/utils/file_downloader_config.dart';
 // ignore: library_prefixes
 import 'package:immich_mobile/entities/store.entity.dart' as dbStore;
 import 'package:immich_mobile/extensions/platform_extensions.dart';
@@ -30,7 +31,6 @@ import 'package:immich_mobile/services/foreground_upload.service.dart';
 import 'package:immich_mobile/services/localization.service.dart';
 import 'package:immich_mobile/utils/bootstrap.dart';
 import 'package:immich_mobile/utils/debug_print.dart';
-import 'package:immich_mobile/utils/file_downloader_config.dart';
 import 'package:immich_mobile/wm_executor.dart';
 import 'package:logging/logging.dart';
 
@@ -64,6 +64,10 @@ class BackgroundWorkerFgService {
   Future<void> backUpNow() => _foregroundHostApi.backUpNow();
 
   Future<int?> freeTempBytes() => _foregroundHostApi.freeTempBytes();
+
+  Future<bool> claimForegroundBackup() => _foregroundHostApi.claimForegroundBackup();
+
+  Future<void> releaseForegroundBackup() => _foregroundHostApi.releaseForegroundBackup();
 }
 
 class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
@@ -304,6 +308,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
               remoteSync,
               byteCeiling: byteCeiling,
               onVisibleProgress: _reportProgress,
+              until: _cancellationToken.future,
             );
         await remoteSync;
         await _syncLinkedAlbums(currentUser.id);

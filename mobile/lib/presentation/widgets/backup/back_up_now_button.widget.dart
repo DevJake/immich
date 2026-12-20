@@ -17,12 +17,15 @@ class BackUpNowButton extends ConsumerWidget {
   const BackUpNowButton({super.key});
 
   Future<void> _backUpNow(WidgetRef ref) async {
-    ref.read(backupProvider.notifier).stopForegroundBackup(reason: "the backup moving to an iOS continued task");
     try {
       await ref.read(backgroundWorkerFgServiceProvider).backUpNow();
     } catch (error, stackTrace) {
-      Logger('BackUpNowButton').warning("iOS refused the continued backup task", error, stackTrace);
+      Logger(
+        'BackUpNowButton',
+      ).warning("iOS refused the continued backup task, backing up in the app", error, stackTrace);
+      return;
     }
+    ref.read(backupProvider.notifier).stopForegroundBackup(reason: "the backup moving to an iOS continued task");
   }
 
   @override

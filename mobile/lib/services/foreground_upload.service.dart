@@ -107,16 +107,11 @@ class ForegroundUploadService {
       return;
     }
 
-    final networkCapabilities = await _connectivityApi.getCapabilities();
-    final hasWifi = networkCapabilities.isUnmetered;
-    _logger.info('Network capabilities: $networkCapabilities, hasWifi/isUnmetered: $hasWifi');
-
     final privateFailures = PrivateUploadFailures();
     if (useSequentialUpload) {
       await _uploadSequentially(
         items: candidates,
         cancelToken: cancelToken,
-        hasWifi: hasWifi,
         callbacks: callbacks,
         privateFailures: privateFailures,
       );
@@ -124,13 +119,17 @@ class ForegroundUploadService {
       await _executeWithWorkerPool<BackupCandidate>(
         items: candidates,
         cancelToken: cancelToken,
-        shouldSkip: (candidate) => !_mayUploadInProcess(candidate.asset, hasWifi: hasWifi),
-        processItem: (candidate) => uploadSingleAsset(
-          candidate.asset,
-          cancelToken,
-          callbacks: _recordingPrivateFailures(callbacks, candidate.uploadVisibility, cancelToken, privateFailures),
-          uploadVisibility: candidate.uploadVisibility,
-        ),
+        processItem: (candidate) async {
+          if (!await _mayUploadInProcess(candidate.asset)) {
+            return;
+          }
+          await uploadSingleAsset(
+            candidate.asset,
+            cancelToken,
+            callbacks: _recordingPrivateFailures(callbacks, candidate.uploadVisibility, cancelToken, privateFailures),
+            uploadVisibility: candidate.uploadVisibility,
+          );
+        },
       );
     }
     await _failureReports?.report(privateFailures);
@@ -174,7 +173,6 @@ class ForegroundUploadService {
   Future<void> _uploadSequentially({
     required List<BackupCandidate> items,
     required Completer<void> cancelToken,
-    required bool hasWifi,
     required UploadCallbacks callbacks,
     required PrivateUploadFailures privateFailures,
   }) async {
@@ -186,7 +184,7 @@ class ForegroundUploadService {
         break;
       }
 
-      if (!_mayUploadInProcess(asset, hasWifi: hasWifi)) {
+      if (!await _mayUploadInProcess(asset)) {
         continue;
       }
 
@@ -256,7 +254,6 @@ class ForegroundUploadService {
     required List<T> items,
     required Completer<void>? cancelToken,
     required Future<void> Function(T item) processItem,
-    bool Function(T item)? shouldSkip,
     int concurrentWorkers = 3,
   }) async {
     await _clearCacheUnlessQueuedInBackground();
@@ -277,10 +274,6 @@ class ForegroundUploadService {
         currentIndex++;
 
         final item = items[index];
-
-        if (shouldSkip?.call(item) ?? false) {
-          continue;
-        }
 
         await processItem(item);
       }
@@ -523,11 +516,17 @@ class ForegroundUploadService {
     }
   }
 
-  bool _mayUploadInProcess(LocalAsset asset, {required bool hasWifi}) {
-    if (UploadNetworkPolicy.requiresWiFi(asset) && !hasWifi) {
+  Future<bool> _mayUploadInProcess(LocalAsset asset) async {
+    if (UploadNetworkPolicy.requiresWiFi(asset) && !await _hasWifi()) {
+      _logger.info("Skipping ${asset.id} until Wi-Fi is back");
       return false;
     }
     return _claims?.claimInProcess(asset.id) ?? true;
+  }
+
+  Future<bool> _hasWifi() async {
+    final networkCapabilities = await _connectivityApi.getCapabilities();
+    return networkCapabilities.isUnmetered;
   }
 
   Future<void> _clearCacheUnlessQueuedInBackground() async {

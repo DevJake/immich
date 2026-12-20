@@ -67,7 +67,18 @@ void main() {
     await tester.tap(find.text('Back up now'));
     await tester.pump();
 
-    verify(() => backgroundUploadService.stopHandOff()).called(1);
+    verifyInOrder([() => workerService.backUpNow(), () => backgroundUploadService.stopHandOff()]);
+  });
+
+  testWidgets('back up now: the in-app backup keeps running when iOS refuses the continued task', (tester) async {
+    when(() => workerService.canBackUpNow()).thenAnswer((_) async => true);
+    when(() => workerService.backUpNow()).thenAnswer((_) => Future.error(Exception('refused')));
+
+    await tester.pumpTestWidget(context, const BackUpNowButton(), overrides: overrides());
+    await tester.tap(find.text('Back up now'));
+    await tester.pump();
+
     verify(() => workerService.backUpNow()).called(1);
+    verifyNever(() => backgroundUploadService.stopHandOff());
   });
 }

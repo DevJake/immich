@@ -35,6 +35,10 @@ abstract class BackgroundWorkerFgHostApi {
   void backUpNow();
 
   int? freeTempBytes();
+
+  bool claimForegroundBackup();
+
+  void releaseForegroundBackup();
 }
 
 @HostApi()

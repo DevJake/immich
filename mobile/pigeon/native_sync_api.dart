@@ -163,4 +163,6 @@ abstract class NativeSyncApi {
 
   @async
   PlatformAssetFiles? getAssetFiles(String assetId, {bool allowNetworkAccess = true});
+
+  int? getAssetUploadSize(String assetId);
 }

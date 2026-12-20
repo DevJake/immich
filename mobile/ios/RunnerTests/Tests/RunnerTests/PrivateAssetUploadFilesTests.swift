@@ -42,4 +42,13 @@ final class PrivateAssetUploadFilesTests: XCTestCase {
     XCTAssertEqual(AssetFileSelection.uploadFileName(originalFilename: "", fallbackId: "A/L0/001"), "A_L0_001")
     XCTAssertEqual(AssetFileSelection.uploadFileName(originalFilename: "..", fallbackId: "A/L0/001"), "A_L0_001")
   }
+
+  func testUploadBytesAddEveryResourceSize() {
+    XCTAssertEqual(AssetFileSelection.uploadBytes([2_000, 5_000]), 7_000)
+  }
+
+  func testUploadBytesAreUnknownWhenAnyResourceSizeIsMissing() {
+    XCTAssertNil(AssetFileSelection.uploadBytes([2_000, nil]))
+    XCTAssertNil(AssetFileSelection.uploadBytes([]))
+  }
 }

@@ -26,6 +26,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/upload_temp_file.repository.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -54,6 +55,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
     freeSpace: ref.watch(backgroundWorkerFgServiceProvider).freeTempBytes,
+    tempFiles: ref.watch(uploadTempFileRepositoryProvider),
   );
 
   ref.onDispose(service.dispose);
@@ -113,7 +115,9 @@ class BackgroundUploadService {
     UploadClaims? claims,
     Future<int> Function(String path)? fileSize,
     this._freeSpace,
-  }) : _claims = claims ?? UploadClaims(),
+    UploadTempFileRepository? tempFiles,
+  }) : _tempFiles = tempFiles ?? UploadTempFileRepository(),
+       _claims = claims ?? UploadClaims(),
        _fileSize = fileSize ?? _fileLength {
     _uploadRepository.onUploadStatus = _onUploadCallback;
     _uploadRepository.onTaskProgress = _onTaskProgressCallback;
@@ -130,6 +134,7 @@ class BackgroundUploadService {
   final UploadFailureReportService? _failureReports;
   final Duration _failureReportDelay;
   final UploadClaims _claims;
+  final UploadTempFileRepository _tempFiles;
   final Future<int> Function(String path) _fileSize;
   final Future<int?> Function()? _freeSpace;
   static const _enqueueChunkSize = 10;
@@ -138,17 +143,26 @@ class BackgroundUploadService {
   final StreamController<TaskStatusUpdate> _taskStatusController = StreamController<TaskStatusUpdate>.broadcast();
   final StreamController<TaskProgressUpdate> _taskProgressController = StreamController<TaskProgressUpdate>.broadcast();
 
-  // ignore: unused-code
   Stream<TaskStatusUpdate> get taskStatusStream => _taskStatusController.stream;
   // ignore: unused-code
   Stream<TaskProgressUpdate> get taskProgressStream => _taskProgressController.stream;
 
   bool shouldAbortQueuingTasks = false;
 
+  static const maxAttemptsPerRun = 2;
+  static const settleAfterQuiet = Duration(minutes: 2);
+
   final PrivateUploadFailures _privateFailures = PrivateUploadFailures();
   final Set<String> _pendingPrivateTasks = {};
+  final Map<String, int> _failedAttempts = {};
+  final Set<String> _skippedForRun = {};
+  final Set<String> _outstanding = {};
+  final List<Completer<void>> _settleWaiters = [];
   Timer? _failureReportTimer;
+  Timer? _quietTimer;
   String? _handOffUserId;
+  int _handOffCeiling = UploadByteBudget.handOffCeiling;
+  _VisibleProgress? _visibleProgress;
   Future<void>? _topUp;
   bool _topUpAgain = false;
 
@@ -161,12 +175,14 @@ class BackgroundUploadService {
   }
 
   void _onTaskProgressCallback(TaskProgressUpdate update) {
+    _restartQuietTimer();
     if (!_taskProgressController.isClosed) {
       _taskProgressController.add(update);
     }
   }
 
   void _onUploadCallback(TaskStatusUpdate update) {
+    _restartQuietTimer();
     if (!_taskStatusController.isClosed) {
       _taskStatusController.add(update);
     }
@@ -174,7 +190,9 @@ class BackgroundUploadService {
   }
 
   void dispose() {
+    _handOffUserId = null;
     _failureReportTimer?.cancel();
+    _completeSettleWaiters();
     unawaited(_taskStatusController.close());
     unawaited(_taskProgressController.close());
   }
@@ -187,8 +205,16 @@ class BackgroundUploadService {
     return _uploadRepository.getActiveTasks(group);
   }
 
-  Future<void> startHandOff(String userId) {
+  Future<void> startHandOff(
+    String userId, {
+    int byteCeiling = UploadByteBudget.handOffCeiling,
+    void Function(int completed, int total)? onVisibleProgress,
+  }) {
     _handOffUserId = userId;
+    _handOffCeiling = byteCeiling;
+    _visibleProgress = onVisibleProgress == null ? null : _VisibleProgress(onVisibleProgress);
+    _failedAttempts.clear();
+    _skippedForRun.clear();
     return _requestTopUp();
   }
 
@@ -196,8 +222,49 @@ class BackgroundUploadService {
     _handOffUserId = null;
   }
 
+  Future<void> whenSettled() {
+    if (_isSettled) {
+      return Future.value();
+    }
+    final waiter = Completer<void>();
+    _settleWaiters.add(waiter);
+    _restartQuietTimer();
+    return waiter.future;
+  }
+
+  bool get _isSettled => _topUp == null && _outstanding.isEmpty;
+
+  void _checkSettled() {
+    if (_isSettled) {
+      _completeSettleWaiters();
+    }
+  }
+
+  void _completeSettleWaiters() {
+    _quietTimer?.cancel();
+    final waiters = List.of(_settleWaiters);
+    _settleWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) {
+        waiter.complete();
+      }
+    }
+  }
+
+  void _restartQuietTimer() {
+    if (_settleWaiters.isEmpty) {
+      return;
+    }
+    _quietTimer?.cancel();
+    _quietTimer = Timer(settleAfterQuiet, () {
+      _logger.info("No upload progress for ${settleAfterQuiet.inSeconds}s, treating the run as settled");
+      _completeSettleWaiters();
+    });
+  }
+
   Future<void> _requestTopUp() {
     if (_handOffUserId == null) {
+      _checkSettled();
       return Future.value();
     }
     final running = _topUp;
@@ -205,7 +272,10 @@ class BackgroundUploadService {
       _topUpAgain = true;
       return running;
     }
-    final topUp = _runTopUps().whenComplete(() => _topUp = null);
+    final topUp = _runTopUps().whenComplete(() {
+      _topUp = null;
+      _checkSettled();
+    });
     _topUp = topUp;
     return topUp;
   }
@@ -220,7 +290,7 @@ class BackgroundUploadService {
       try {
         await uploadBackupCandidates(
           userId,
-          byteCeiling: UploadByteBudget.handOffCeiling,
+          byteCeiling: _handOffCeiling,
           keepExporting: () => _handOffUserId == userId,
         );
       } catch (error, stackTrace) {
@@ -236,11 +306,18 @@ class BackgroundUploadService {
     bool Function()? keepExporting,
   }) async {
     shouldAbortQueuingTasks = false;
-    final queued = await _queuedTasks();
-    if (queued.isEmpty && _handOffUserId == null) {
-      await _storageRepository.clearCache();
+    if (onVisibleProgress != null) {
+      _visibleProgress = _VisibleProgress(onVisibleProgress);
     }
+    final queued = await _queuedTasks();
+    await _cleanUpTemporaryFiles(queued);
     _claims.syncHandedOff(queued.map((task) => task.taskId));
+    final queuedMetadata = [for (final task in queued) _metadataOf(task)];
+    _outstanding.addAll(queued.map(_taskKey));
+    _visibleProgress?.expect([
+      for (final metadata in queuedMetadata)
+        if (metadata != null && metadata.uploadVisibility.isVisible) metadata.localAssetId,
+    ]);
 
     var queuedCost = 0;
     for (final task in queued) {
@@ -249,6 +326,7 @@ class BackgroundUploadService {
     final budget = UploadByteBudget.within(byteCeiling, freeBytes: await _freeBytes());
     if (!budget.wantsMore(queuedCost)) {
       _logger.info("Background upload queue holds $queuedCost of ${budget.limit} bytes, not topping up");
+      _visibleProgress?.report();
       return;
     }
 
@@ -258,6 +336,11 @@ class BackgroundUploadService {
       for (final candidate in await _backupRepository.getCandidates(userId))
         if (!_claims.isHandedOff(candidate.asset.id)) candidate,
     ];
+    _visibleProgress?.expect([
+      for (final candidate in candidates)
+        if (candidate.uploadVisibility.isVisible) candidate.asset.id,
+    ]);
+    _visibleProgress?.report();
     if (candidates.isEmpty) {
       _logger.info("No new backup candidates found, finishing background upload");
       return;
@@ -265,48 +348,115 @@ class BackgroundUploadService {
 
     _logger.info("Found ${candidates.length} backup candidates for background tasks");
 
-    final visibleTotal = candidates.where((candidate) => candidate.uploadVisibility.isVisible).length;
-    var visibleQueued = 0;
-    onVisibleProgress?.call(0, visibleTotal);
-
+    final order = _UploadOrderGate(
+      queuedMetadata.map((metadata) => metadata?.uploadVisibility ?? UploadVisibility.timeline),
+    );
+    var exportUnknownSizes = true;
     final pending = <UploadTask>[];
     for (final BackupCandidate(:asset, :uploadVisibility) in candidates) {
       if (shouldAbortQueuingTasks || !(keepExporting?.call() ?? true)) {
         break;
       }
+      if (order.holdsBack(uploadVisibility)) {
+        _logger.info("Holding ${uploadVisibility.name} uploads back until earlier ones finish");
+        break;
+      }
+      if (_skippedForRun.contains(asset.id)) {
+        continue;
+      }
+      final knownBytes = await _knownUploadBytes(asset);
+      if (knownBytes == null && !exportUnknownSizes) {
+        continue;
+      }
       if (!_claims.claimHandOff(asset.id)) {
         continue;
+      }
+      if (knownBytes != null) {
+        final fit = _fit(budget, queuedCost, UploadByteBudget.tmpCost(knownBytes));
+        if (fit != _Fit.now) {
+          _claims.releaseHandOff(asset.id);
+          _refuse(asset.id, uploadVisibility, fit, order);
+          continue;
+        }
       }
       final task = await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
       if (task == null) {
         _claims.releaseHandOff(asset.id);
+        _skippedForRun.add(asset.id);
         _privateFailures.add(asset.id, uploadVisibility, UploadFailureReason.assetNotFound);
         continue;
       }
       final cost = await _tmpCost(task);
-      if (!budget.admits(queuedCost, cost)) {
+      final fit = _fit(budget, queuedCost, cost);
+      if (fit != _Fit.now) {
         _claims.releaseHandOff(asset.id);
         await _discardExport(task);
-        break;
+        _refuse(asset.id, uploadVisibility, fit, order);
+        if (knownBytes == null && fit == _Fit.later) {
+          exportUnknownSizes = false;
+        }
+        continue;
       }
       queuedCost += cost;
       pending.add(task);
-      if (uploadVisibility.isVisible) {
-        onVisibleProgress?.call(++visibleQueued, visibleTotal);
-      }
+      order.queued(uploadVisibility);
       if (pending.length >= _enqueueChunkSize) {
         await _enqueuePending(pending);
       }
     }
     await _enqueuePending(pending);
-    onVisibleProgress?.call(visibleTotal, visibleTotal);
     _reportPrivateFailuresWhenDrained();
+  }
+
+  void _refuse(String assetId, UploadVisibility visibility, _Fit fit, _UploadOrderGate order) {
+    if (fit == _Fit.never) {
+      _logger.info("Skipping $assetId for this run, it can never fit the temporary space");
+      _skippedForRun.add(assetId);
+      return;
+    }
+    order.queued(visibility);
+  }
+
+  _Fit _fit(UploadByteBudget budget, int queuedCost, int cost) {
+    if (budget.admits(queuedCost, cost)) {
+      return _Fit.now;
+    }
+    return budget.admits(0, cost) ? _Fit.later : _Fit.never;
+  }
+
+  Future<int?> _knownUploadBytes(LocalAsset asset) async {
+    if (!CurrentPlatform.isIOS) {
+      return null;
+    }
+    try {
+      return await _deviceAssetFiles?.getUploadSize(asset.id);
+    } catch (error) {
+      _logger.warning("Could not read the size of ${asset.id}", error);
+      return null;
+    }
+  }
+
+  Future<void> _cleanUpTemporaryFiles(List<Task> queued) async {
+    if (!CurrentPlatform.isIOS) {
+      if (queued.isEmpty && _handOffUserId == null) {
+        await _storageRepository.clearCache();
+      }
+      return;
+    }
+    try {
+      final keepPaths = {for (final task in queued) await task.filePath()};
+      await _tempFiles.sweepStaleExports(keepPaths: keepPaths);
+    } catch (error) {
+      _logger.warning("Could not sweep stale upload exports", error);
+    }
   }
 
   Future<List<Task>> _queuedTasks() async => [
     ...await _uploadRepository.getActiveTasks(kBackupGroup),
     ...await _uploadRepository.getActiveTasks(kBackupLivePhotoGroup),
   ];
+
+  static String _taskKey(Task task) => '${task.group}/${task.taskId}';
 
   Future<int> _tmpCost(Task task) async => UploadByteBudget.tmpCost(await _fileSize(await task.filePath()));
 
@@ -335,19 +485,37 @@ class BackgroundUploadService {
     _logger.info("Enqueuing ${tasks.length} background upload tasks");
     final enqueued = await enqueueTasks(tasks);
     for (final (index, task) in tasks.indexed) {
-      if (index >= enqueued.length || !enqueued[index]) {
-        _claims.releaseHandOff(task.taskId);
+      if (index < enqueued.length && enqueued[index]) {
+        _outstanding.add(_taskKey(task));
+        continue;
       }
+      _claims.releaseHandOff(task.taskId);
+      _recordFailedAttempt(task.taskId, permanent: false);
+      await _discardExport(task);
     }
     _trackPrivateTasks(tasks, enqueued);
   }
+
+  void _recordFailedAttempt(String assetId, {required bool permanent}) {
+    final attempts = _failedAttempts.update(assetId, (count) => count + 1, ifAbsent: () => 1);
+    if (permanent || attempts >= maxAttemptsPerRun) {
+      _skippedForRun.add(assetId);
+    }
+  }
+
+  static bool _isPermanentFailure(TaskStatusUpdate update) => switch (update.exception) {
+    TaskHttpException(:final httpResponseCode) =>
+      httpResponseCode >= 400 && httpResponseCode < 500 && httpResponseCode != 408 && httpResponseCode != 429,
+    TaskFileSystemException() => true,
+    _ => update.status == TaskStatus.notFound,
+  };
 
   Future<void> _discardExport(Task task) async {
     if (!CurrentPlatform.isIOS) {
       return;
     }
     try {
-      await File(await task.filePath()).delete();
+      await _tempFiles.discard(await task.filePath());
     } catch (error) {
       _logger.warning("Could not discard the export for ${task.taskId}", error);
     }
@@ -367,16 +535,20 @@ class BackgroundUploadService {
     }
   }
 
-  UploadVisibility? _privateVisibility(Task task) {
+  static UploadTaskMetadata? _metadataOf(Task task) {
     if (task.metaData.isEmpty) {
       return null;
     }
     try {
-      final visibility = UploadTaskMetadata.fromJson(task.metaData).uploadVisibility;
-      return visibility == UploadVisibility.timeline ? null : visibility;
+      return UploadTaskMetadata.fromJson(task.metaData);
     } catch (_) {
       return null;
     }
+  }
+
+  UploadVisibility? _privateVisibility(Task task) {
+    final visibility = _metadataOf(task)?.uploadVisibility;
+    return visibility == null || visibility == UploadVisibility.timeline ? null : visibility;
   }
 
   void _recordPrivateOutcome(TaskStatusUpdate update) {
@@ -423,13 +595,21 @@ class BackgroundUploadService {
     _handOffUserId = null;
     _claims.clear();
     _pendingPrivateTasks.clear();
+    _outstanding.clear();
     _reportPrivateFailuresWhenDrained();
 
-    await _storageRepository.clearCache();
+    final queued = CurrentPlatform.isIOS ? await _queuedTasks() : const <Task>[];
+    if (!CurrentPlatform.isIOS) {
+      await _storageRepository.clearCache();
+    }
     await _uploadRepository.reset(kBackupGroup);
     await _uploadRepository.deleteDatabaseRecords(kBackupGroup);
     await _uploadRepository.reset(kBackupLivePhotoGroup);
     await _uploadRepository.deleteDatabaseRecords(kBackupLivePhotoGroup);
+    for (final task in queued) {
+      await _discardExport(task);
+    }
+    _checkSettled();
 
     final activeTasks = await _uploadRepository.getActiveTasks(kBackupGroup);
     return activeTasks.length;
@@ -441,29 +621,27 @@ class BackgroundUploadService {
 
   Future<void> _handleTaskStatusUpdate(TaskStatusUpdate update) async {
     _recordPrivateOutcome(update);
-    if (update.status.isFinalState) {
-      if (update.status != TaskStatus.complete) {
-        _claims.releaseHandOff(update.task.taskId);
+    if (!update.status.isFinalState) {
+      return;
+    }
+    final task = update.task;
+    final isComplete = update.status == TaskStatus.complete;
+    if (isComplete) {
+      final metadata = _metadataOf(task);
+      if (metadata != null && metadata.uploadVisibility.isVisible && !metadata.isLivePhotos) {
+        _visibleProgress?.complete(metadata.localAssetId);
       }
-      unawaited(_requestTopUp());
+      unawaited(_stackEditedAsset(update));
     }
-    switch (update.status) {
-      case TaskStatus.complete:
-        unawaited(_handleLivePhoto(update));
-        unawaited(_stackEditedAsset(update));
-
-        if (CurrentPlatform.isIOS) {
-          try {
-            final path = await update.task.filePath();
-            await File(path).delete();
-          } catch (e) {
-            _logger.severe('Error deleting file path for iOS: $e');
-          }
-        }
-
-      default:
-        break;
+    await _discardExport(task);
+    if (isComplete) {
+      await _handleLivePhoto(update);
+    } else {
+      _claims.releaseHandOff(task.taskId);
+      _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
     }
+    _outstanding.remove(_taskKey(task));
+    unawaited(_requestTopUp());
   }
 
   Future<void> _handleLivePhoto(TaskStatusUpdate update) async {
@@ -498,7 +676,11 @@ class BackgroundUploadService {
         return;
       }
 
-      _trackPrivateTasks([uploadTask], await enqueueTasks([uploadTask]));
+      final enqueued = await enqueueTasks([uploadTask]);
+      if (enqueued.firstOrNull ?? false) {
+        _outstanding.add(_taskKey(uploadTask));
+      }
+      _trackPrivateTasks([uploadTask], enqueued);
     } catch (error, stackTrace) {
       dPrint(() => "Error handling live photo upload task: $error $stackTrace");
       if (update.task.metaData.isNotEmpty) {
@@ -733,5 +915,45 @@ class BackgroundUploadService {
       updates: Updates.statusAndProgress,
       retries: 3,
     );
+  }
+}
+
+enum _Fit { now, later, never }
+
+class _UploadOrderGate {
+  _UploadOrderGate(Iterable<UploadVisibility> alreadyQueued) {
+    alreadyQueued.forEach(queued);
+  }
+
+  final Set<UploadVisibility> _outstanding = {};
+
+  void queued(UploadVisibility visibility) => _outstanding.add(visibility);
+
+  bool holdsBack(UploadVisibility visibility) => _outstanding.any((earlier) => earlier.rank < visibility.rank);
+}
+
+class _VisibleProgress {
+  _VisibleProgress(this._onProgress);
+
+  final void Function(int completed, int total) _onProgress;
+  final Set<String> _expected = {};
+  final Set<String> _completed = {};
+  (int, int)? _lastReported;
+
+  void expect(Iterable<String> assetIds) => _expected.addAll(assetIds);
+
+  void complete(String assetId) {
+    if (_expected.contains(assetId) && _completed.add(assetId)) {
+      report();
+    }
+  }
+
+  void report() {
+    final current = (_completed.length, _expected.length);
+    if (current == _lastReported) {
+      return;
+    }
+    _lastReported = current;
+    _onProgress(current.$1, current.$2);
   }
 }

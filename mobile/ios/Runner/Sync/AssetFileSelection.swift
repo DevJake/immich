@@ -25,4 +25,18 @@ enum AssetFileSelection {
     }
     return lastComponent
   }
+
+  static func uploadBytes(_ sizes: [Int64?]) -> Int64? {
+    if sizes.isEmpty {
+      return nil
+    }
+    var total: Int64 = 0
+    for size in sizes {
+      guard let size else {
+        return nil
+      }
+      total += size
+    }
+    return total
+  }
 }

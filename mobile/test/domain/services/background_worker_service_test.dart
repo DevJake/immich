@@ -83,13 +83,15 @@ void main() {
     when(() => mockUserService.watchMyUser()).thenAnswer((_) => const Stream.empty());
     when(() => mockBackgroundUploadService.getActiveTasks(kBackupGroup)).thenAnswer((_) async => []);
     when(
-      () => mockBackgroundUploadService.uploadBackupCandidates(
+      () => mockBackgroundUploadService.startHandOff(
         any(),
         byteCeiling: any(named: 'byteCeiling'),
         onVisibleProgress: any(named: 'onVisibleProgress'),
       ),
     ).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.resume()).thenAnswer((_) async {});
+    when(() => mockBackgroundUploadService.whenSettled()).thenAnswer((_) async {});
+    when(() => mockBackgroundUploadService.taskStatusStream).thenAnswer((_) => const Stream.empty());
     albumSteps = 0;
     when(
       () => mockSyncLinkedAlbumService.syncLinkedAlbums(any(), cancellation: any(named: 'cancellation')),
@@ -213,7 +215,7 @@ void main() {
       final upload = sut.onIosUpload(true, 20);
       await pumpEventQueue();
       verifyNever(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           any(),
           byteCeiling: any(named: 'byteCeiling'),
           onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -223,7 +225,7 @@ void main() {
       remoteSync.complete(true);
       await upload;
       verify(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           UserStub.admin.id,
           byteCeiling: any(named: 'byteCeiling'),
           onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -237,7 +239,7 @@ void main() {
       await sut.onIosUpload(true, 20);
 
       verifyNever(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           any(),
           byteCeiling: any(named: 'byteCeiling'),
           onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -256,7 +258,7 @@ void main() {
         async.flushMicrotasks();
 
         verifyNever(
-          () => mockBackgroundUploadService.uploadBackupCandidates(
+          () => mockBackgroundUploadService.startHandOff(
             any(),
             byteCeiling: any(named: 'byteCeiling'),
             onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -303,7 +305,7 @@ void main() {
       await sut.onIosUpload(true, 20);
 
       verify(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           UserStub.admin.id,
           byteCeiling: UploadByteBudget.refreshCeiling,
           onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -317,7 +319,7 @@ void main() {
       await sut.onIosUpload(false, null);
 
       verify(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           UserStub.admin.id,
           byteCeiling: UploadByteBudget.processingCeiling,
           onVisibleProgress: any(named: 'onVisibleProgress'),
@@ -328,7 +330,7 @@ void main() {
     test('progress of visible uploads reaches the native task', () async {
       when(() => mockRemoteSyncService.sync()).thenAnswer((_) async => true);
       when(
-        () => mockBackgroundUploadService.uploadBackupCandidates(
+        () => mockBackgroundUploadService.startHandOff(
           any(),
           byteCeiling: any(named: 'byteCeiling'),
           onVisibleProgress: any(named: 'onVisibleProgress'),

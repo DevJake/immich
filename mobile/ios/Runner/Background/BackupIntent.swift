@@ -3,7 +3,11 @@ import AppIntents
 @available(iOS 16.0, *)
 struct BackupNowIntent: AppIntent {
   static let title: LocalizedStringResource = "Back up now"
-  static let openAppWhenRun: Bool = false
+  @available(iOS, introduced: 16.0, deprecated: 26.0)
+  static var openAppWhenRun: Bool { false }
+
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
 
   func perform() async throws -> some IntentResult {
     _ = await BackgroundWorkerApiImpl.runForIntent()

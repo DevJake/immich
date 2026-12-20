@@ -32,8 +32,6 @@ enum SettingsKey<T> {
   albumIsGrid<bool>(),
 
   backupEnabled<bool>(),
-  backupUseCellularForVideos<bool>(),
-  backupUseCellularForPhotos<bool>(),
   backupRequireCharging<bool>(),
   backupTriggerDelay<int>(),
   backupSyncAlbums<bool>(),

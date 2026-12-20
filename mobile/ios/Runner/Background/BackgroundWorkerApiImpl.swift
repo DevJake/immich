@@ -43,6 +43,14 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
     return values?.volumeAvailableCapacityForImportantUsage
   }
 
+  func claimForegroundBackup() throws -> Bool {
+    return BackupOwnership.shared.claimForeground()
+  }
+
+  func releaseForegroundBackup() throws {
+    BackupOwnership.shared.releaseForeground()
+  }
+
   private static var launchedInBackground = false
   private static let taskIDs = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as! [String]
   private static let refreshTaskID = taskIDs.first { $0.hasSuffix(".refreshUpload") }!
@@ -50,6 +58,7 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
   private static let taskSemaphore = DispatchSemaphore(value: 1)
   private static let continuedTaskTitle = "Immich backup"
   private static let continuedTaskSubtitle = "Preparing photos and videos"
+  private static let foregroundHandOverSeconds = 10.0
 
   public static func registerBackgroundWorkers() {
       BGTaskScheduler.shared.register(
@@ -74,6 +83,12 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
       DispatchQueue.global(qos: .userInitiated).async {
         guard taskSemaphore.wait(timeout: .now()) == .success else {
           continuation.resume(returning: false)
+          return
+        }
+        guard BackupOwnership.shared.claimBackground() else {
+          taskSemaphore.signal()
+          print("Back up now intent skipped: the app is already backing up")
+          continuation.resume(returning: true)
           return
         }
         let isSuccess = runWorker(
@@ -140,6 +155,11 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
       task.setTaskCompleted(success: false)
       return
     }
+    guard claimBackgroundWhenForegroundLetsGo() else {
+      taskSemaphore.signal()
+      task.setTaskCompleted(success: false)
+      return
+    }
     runBackgroundWorker(task: task, taskType: .processing, maxSeconds: nil) { completed, total in
       let units = BackgroundUploadPolicy.progressUnits(completed: completed, total: total)
       task.progress.totalUnitCount = units.total
@@ -147,18 +167,39 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
     }
   }
 
+  private static func claimBackgroundWhenForegroundLetsGo() -> Bool {
+    let deadline = Date(timeIntervalSinceNow: foregroundHandOverSeconds)
+    while !BackupOwnership.shared.claimBackground() {
+      if Date() >= deadline {
+        return false
+      }
+      Thread.sleep(forTimeInterval: 0.25)
+    }
+    return true
+  }
+
   private static func handleBackgroundRefresh(task: BGAppRefreshTask) {
     scheduleRefreshWorker()
-    if taskSemaphore.wait(timeout: .now()) == .success {
-      runBackgroundWorker(task: task, taskType: .refresh, maxSeconds: 20)
-    } else {
+    guard taskSemaphore.wait(timeout: .now()) == .success else {
       task.setTaskCompleted(success: false)
+      return
     }
+    guard BackupOwnership.shared.claimBackground() else {
+      taskSemaphore.signal()
+      task.setTaskCompleted(success: true)
+      return
+    }
+    runBackgroundWorker(task: task, taskType: .refresh, maxSeconds: 20)
   }
 
   private static func handleBackgroundProcessing(task: BGProcessingTask) {
     scheduleProcessingWorker()
     taskSemaphore.wait()
+    guard BackupOwnership.shared.claimBackground() else {
+      taskSemaphore.signal()
+      task.setTaskCompleted(success: true)
+      return
+    }
     runBackgroundWorker(task: task, taskType: .processing, maxSeconds: nil)
   }
 
@@ -181,7 +222,10 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
     progressHandler: ((_ completed: Int64, _ total: Int64) -> Void)?,
     onExpiration: (@escaping () -> Void) -> Void
   ) -> Bool {
-    defer { taskSemaphore.signal() }
+    defer {
+      BackupOwnership.shared.releaseBackground()
+      taskSemaphore.signal()
+    }
     let semaphore = DispatchSemaphore(value: 0)
     var isSuccess = true
 

@@ -430,6 +430,46 @@ void main() {
       expect(uploaded, unorderedEquals(['image1', 'video']));
     });
 
+    test('network: a video waits for Wi-Fi when Wi-Fi drops part-way through the run', () async {
+      final video = LocalAssetStub.image2.copyWith(id: 'video', name: 'video.mov', type: AssetType.video);
+      final mockEntity = MockAssetEntity();
+      when(() => mockEntity.isLivePhoto).thenReturn(false);
+      when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+      when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => mockEntity);
+      when(() => mockStorageRepository.isAssetAvailableLocally(any())).thenAnswer((_) async => true);
+      when(
+        () => mockStorageRepository.getFileForAsset(any()),
+      ).thenAnswer((invocation) async => File('/path/${invocation.positionalArguments.first as String}.jpg'));
+      when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [BackupCandidate(asset: LocalAssetStub.image1), BackupCandidate(asset: video)]);
+      var onWifi = true;
+      when(
+        () => mockConnectivityApi.getCapabilities(),
+      ).thenAnswer((_) async => onWifi ? [NetworkCapability.unmetered] : [NetworkCapability.cellular]);
+      final uploaded = <String>[];
+      when(
+        () => mockUploadRepository.uploadFile(
+          file: any(named: 'file'),
+          originalFileName: any(named: 'originalFileName'),
+          fields: any(named: 'fields'),
+          cancelToken: any(named: 'cancelToken'),
+          onProgress: any(named: 'onProgress'),
+          logContext: any(named: 'logContext'),
+        ),
+      ).thenAnswer((invocation) async {
+        uploaded.add(p.basenameWithoutExtension(invocation.namedArguments[#originalFileName] as String));
+        onWifi = false;
+        return UploadResult.success(remoteAssetId: 'remote-${uploaded.length}');
+      });
+
+      await sut.uploadCandidates('user', Completer(), useSequentialUpload: true);
+
+      expect(uploaded, ['image1']);
+      expect(claims.claimHandOff('video'), isTrue);
+    });
+
     test('hand-off: an asset queued in the background is not also uploaded in-process', () async {
       claims.claimHandOff(LocalAssetStub.image1.id);
 

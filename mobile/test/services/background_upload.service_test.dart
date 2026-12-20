@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,6 +22,7 @@ import 'package:immich_mobile/domain/services/upload_failure_report.service.dart
 import 'package:immich_mobile/entities/store.entity.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
+import 'package:immich_mobile/infrastructure/repositories/upload_temp_file.repository.dart';
 import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:immich_mobile/services/background_upload.service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -33,6 +35,8 @@ import '../repository.mocks.dart';
 import '../service.mocks.dart';
 
 class MockUploadFailureReportApiRepository extends Mock implements UploadFailureReportApiRepository {}
+
+class MockUploadTempFileRepository extends Mock implements UploadTempFileRepository {}
 
 void main() {
   late BackgroundUploadService sut;
@@ -553,7 +557,9 @@ void main() {
     ).thenAnswer((_) async => [locked, ...timeline.reversed, safetyNet]);
     final enqueued = stubUploads();
 
-    await sut.uploadBackupCandidates('user');
+    for (var pass = 0; pass < 3; pass++) {
+      await sut.uploadBackupCandidates('user');
+    }
 
     expect(enqueued, hasLength(102));
     expect(enqueued.first.taskId, 'locked');
@@ -750,22 +756,6 @@ void main() {
       expect(claims.claimInProcess('t0'), isTrue);
     });
 
-    test('progress: counts only timeline candidates, never locked or safety-net ones', () async {
-      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
-        (_) async => [
-          BackupCandidate(asset: photo('locked', DateTime(2020)), uploadVisibility: UploadVisibility.locked),
-          ...timeline(2),
-          BackupCandidate(asset: photo('safety-net', DateTime(2019)), uploadVisibility: UploadVisibility.safetyNet),
-        ],
-      );
-      stubBudgetUploads();
-      final reports = <(int, int)>[];
-
-      await budgetSut.uploadBackupCandidates('user', onVisibleProgress: (done, total) => reports.add((done, total)));
-
-      expect(reports, [(0, 2), (1, 2), (2, 2), (2, 2)]);
-    });
-
     test('network: background photos and live photos may use mobile data, videos wait for Wi-Fi', () async {
       final video = photo('video', DateTime(2024)).copyWith(type: AssetType.video);
       when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
@@ -792,6 +782,7 @@ void main() {
     when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [timeline, safetyNet]);
     final enqueued = stubUploads();
 
+    await sut.uploadBackupCandidates('user');
     await sut.uploadBackupCandidates('user');
 
     expect(enqueued.map((task) => task.taskId), ['timeline', 'safety-net']);
@@ -841,6 +832,8 @@ void main() {
     await sut.uploadBackupCandidates('user');
     onStatus(TaskStatusUpdate(enqueued.first, TaskStatus.complete, null, '{"id": "video"}'));
     await pumpEventQueue();
+    await sut.uploadBackupCandidates('user');
+    await sut.uploadBackupCandidates('user');
 
     final byId = {for (final task in enqueued) '${task.taskId}:${task.fields['livePhotoVideoId'] ?? ''}': task};
     expect(metadataKeys(byId['live:']!), ['fork-device-import']);
@@ -976,7 +969,9 @@ void main() {
       final enqueued = stubUploads();
       when(() => mockStorageRepository.getAssetEntityForAsset(missing.asset)).thenAnswer((_) async => null);
 
-      await sut.uploadBackupCandidates('user');
+      for (var pass = 0; pass < 3; pass++) {
+        await sut.uploadBackupCandidates('user');
+      }
       await settle();
       verifyNever(() => reportApi.report(any(), any()));
 
@@ -1067,6 +1062,287 @@ void main() {
       await settle();
 
       verify(() => reportApi.report(any(), any())).called(1);
+    });
+  });
+
+  group('run limits, temporary files and upload order', () {
+    const mib = 1 << 20;
+    const gib = 1 << 30;
+    late UploadClaims claims;
+    late Map<String, int> sizes;
+    late Map<String, int> uploadSizes;
+    late int freeBytes;
+    late MockUploadFailureReportApiRepository reportApi;
+    late MockDeviceAssetFileRepository deviceAssetFiles;
+    late MockUploadTempFileRepository tempFiles;
+    late List<UploadTask> enqueued;
+    late void Function(TaskStatusUpdate) onStatus;
+    late BackgroundUploadService runSut;
+
+    setUp(() {
+      claims = UploadClaims();
+      sizes = {};
+      uploadSizes = {};
+      freeBytes = 100 * gib;
+      reportApi = MockUploadFailureReportApiRepository();
+      when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
+      deviceAssetFiles = MockDeviceAssetFileRepository();
+      when(
+        () => deviceAssetFiles.getUploadSize(any()),
+      ).thenAnswer((invocation) async => uploadSizes[invocation.positionalArguments.first as String]);
+      tempFiles = MockUploadTempFileRepository();
+      when(() => tempFiles.discard(any())).thenAnswer((_) async {});
+      when(() => tempFiles.sweepStaleExports(keepPaths: any(named: 'keepPaths'))).thenAnswer((_) async => 0);
+      runSut = BackgroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockLocalAssetRepository,
+        mockBackupRepository,
+        mockAssetMediaRepository,
+        mockAssetService,
+        claims: claims,
+        deviceAssetFiles: deviceAssetFiles,
+        failureReports: UploadFailureReportService(reportApi, appVersion: () async => '4.0.0'),
+        failureReportDelay: Duration.zero,
+        fileSize: (path) async => sizes[p.basenameWithoutExtension(path)] ?? mib,
+        freeSpace: () async => freeBytes,
+        tempFiles: tempFiles,
+      );
+      onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
+      enqueued = stubUploads();
+      when(
+        () => mockStorageRepository.getFileForAsset(any()),
+      ).thenAnswer((invocation) async => File('/path/to/${invocation.positionalArguments.first as String}.jpg'));
+    });
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      runSut.dispose();
+    });
+
+    Future<void> settle() async {
+      await pumpEventQueue();
+      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
+    }
+
+    List<PrivateUploadFailureCounts> sentReports() =>
+        verify(() => reportApi.report(captureAny(), '4.0.0')).captured.cast<PrivateUploadFailureCounts>();
+
+    BackupCandidate candidate(String id, {UploadVisibility visibility = UploadVisibility.timeline, int day = 0}) =>
+        BackupCandidate(
+          asset: photo(id, DateTime(2025).subtract(Duration(days: day))),
+          uploadVisibility: visibility,
+        );
+
+    Future<UploadTask> queuedTask(String id, UploadVisibility visibility) => runSut.buildUploadTask(
+      File('/path/to/$id.jpg'),
+      group: kBackupGroup,
+      createdAt: DateTime(2025),
+      modifiedAt: DateTime(2025),
+      taskId: id,
+      metadata: UploadTaskMetadata(
+        localAssetId: id,
+        isLivePhotos: false,
+        livePhotoVideoId: '',
+        uploadVisibility: visibility,
+      ).toJson(),
+    );
+
+    test('back-off: a private upload the server keeps refusing is queued once per run, then reported', () async {
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('locked', visibility: UploadVisibility.locked)]);
+
+      await runSut.startHandOff('user');
+      for (var refused = 0; refused < enqueued.length && refused < 5; refused++) {
+        onStatus(TaskStatusUpdate(enqueued[refused], TaskStatus.failed, TaskHttpException('Payload too large', 413)));
+        await settle();
+      }
+
+      expect(enqueued, hasLength(1));
+      final report = sentReports().single;
+      expect(report.locked, 1);
+      expect(report.reasons, {'too large': 1});
+    });
+
+    test('back-off: an upload that keeps losing the connection is tried at most twice in a run', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.startHandOff('user');
+      for (var lost = 0; lost < enqueued.length && lost < 5; lost++) {
+        onStatus(TaskStatusUpdate(enqueued[lost], TaskStatus.failed, TaskConnectionException('Connection lost')));
+        await settle();
+      }
+
+      expect(enqueued, hasLength(2));
+    });
+
+    test('temp files: on iOS every final state discards the files the upload used', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          candidate('failed'),
+          candidate('cancelled', day: 1),
+          candidate('missing', day: 2),
+          candidate('done', day: 3),
+        ],
+      );
+      await runSut.uploadBackupCandidates('user');
+      final byId = {for (final task in enqueued) task.taskId: task};
+
+      onStatus(TaskStatusUpdate(byId['failed']!, TaskStatus.failed));
+      onStatus(TaskStatusUpdate(byId['cancelled']!, TaskStatus.canceled));
+      onStatus(TaskStatusUpdate(byId['missing']!, TaskStatus.notFound));
+      onStatus(TaskStatusUpdate(byId['done']!, TaskStatus.complete));
+      await settle();
+
+      for (final id in ['failed', 'cancelled', 'missing', 'done']) {
+        verify(() => tempFiles.discard('/path/to/$id.jpg')).called(1);
+      }
+    });
+
+    test(
+      'temp files: on iOS a locked live photo refused by the budget is discarded whole, not exported again',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        freeBytes = 3 * gib;
+        sizes['IMG_0001'] = gib;
+        when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => null);
+        when(() => deviceAssetFiles.getFiles('live')).thenAnswer(
+          (_) async => DeviceAssetFiles(
+            file: File('/export/immich-asset-files/x/IMG_0001.HEIC'),
+            motionFile: File('/export/immich-asset-files/x/motion/IMG_0001.MOV'),
+          ),
+        );
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [candidate('live', visibility: UploadVisibility.locked)]);
+
+        await runSut.uploadBackupCandidates('user');
+        await runSut.uploadBackupCandidates('user');
+
+        expect(enqueued, isEmpty);
+        verify(() => tempFiles.discard('/export/immich-asset-files/x/motion/IMG_0001.MOV')).called(1);
+        verify(() => deviceAssetFiles.getFiles('live')).called(1);
+      },
+    );
+
+    test('temp files: on iOS a run sweeps stale exports instead of clearing the whole temporary folder', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => []);
+
+      await runSut.uploadBackupCandidates('user');
+
+      verifyNever(() => mockStorageRepository.clearCache());
+      verify(() => tempFiles.sweepStaleExports(keepPaths: const {})).called(1);
+    });
+
+    test('budget: on iOS an item too big for free space is never exported and later items still queue', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      freeBytes = 4 * gib;
+      uploadSizes['huge'] = 5 * gib;
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          candidate('huge', visibility: UploadVisibility.locked),
+          candidate('t0'),
+          candidate('t1', day: 1),
+          candidate('t2', day: 2),
+        ],
+      );
+
+      await runSut.uploadBackupCandidates('user');
+      await runSut.uploadBackupCandidates('user');
+
+      verifyNever(() => deviceAssetFiles.getFiles('huge'));
+      expect(enqueued.map((task) => task.taskId), ['t0', 't1', 't2']);
+    });
+
+    test('budget: on iOS an item waiting for the queue to drain does not hold back smaller items', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final busy = await queuedTask('busy', UploadVisibility.timeline);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [busy]);
+      uploadSizes['big'] = 600 * mib;
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('big'), candidate('small', day: 1)]);
+
+      await runSut.uploadBackupCandidates('user', byteCeiling: gib);
+
+      verifyNever(() => mockStorageRepository.getFileForAsset('big'));
+      expect(enqueued.map((task) => task.taskId), ['small']);
+      expect(claims.isHandedOff('big'), isFalse);
+    });
+
+    test('order: timeline uploads are not queued while a locked upload is still queued', () async {
+      final locked = await queuedTask('locked', UploadVisibility.locked);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [locked]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued, isEmpty);
+    });
+
+    test('order: timeline waits for locked uploads queued in the same pass, safety net waits for timeline', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          candidate('locked', visibility: UploadVisibility.locked),
+          candidate('t0'),
+          candidate('net', visibility: UploadVisibility.safetyNet),
+        ],
+      );
+
+      await runSut.startHandOff('user');
+      expect(enqueued.map((task) => task.taskId), ['locked']);
+
+      onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete));
+      await settle();
+      expect(enqueued.map((task) => task.taskId), ['locked', 't0']);
+
+      onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete));
+      await settle();
+      expect(enqueued.map((task) => task.taskId), ['locked', 't0', 'net']);
+    });
+
+    test('progress: reports finished timeline uploads, never queued, locked or safety-net ones', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
+        (_) async => [
+          candidate('locked', visibility: UploadVisibility.locked),
+          candidate('t0'),
+          candidate('t1', day: 1),
+          candidate('net', visibility: UploadVisibility.safetyNet),
+        ],
+      );
+      final reports = <(int, int)>[];
+
+      await runSut.startHandOff('user', onVisibleProgress: (done, total) => reports.add((done, total)));
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+      await settle();
+      expect(reports, [(0, 2)]);
+
+      for (final id in ['t0', 't1']) {
+        onStatus(TaskStatusUpdate(enqueued.firstWhere((task) => task.taskId == id), TaskStatus.complete));
+        await settle();
+      }
+
+      expect(reports, [(0, 2), (1, 2), (2, 2)]);
+    });
+
+    test('settle: a background run settles once everything it queued has finished', () async {
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+      var settled = false;
+
+      await runSut.startHandOff('user');
+      unawaited(runSut.whenSettled().then((_) => settled = true));
+      await settle();
+      expect(settled, isFalse);
+
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => []);
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+      await settle();
+
+      expect(settled, isTrue);
     });
   });
 }

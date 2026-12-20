@@ -19,16 +19,12 @@ class BackupSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSubPageScaffold(
       settings: [
-        SettingGroupTitle(title: context.t.network_requirements, icon: Icons.cell_tower),
-        const _UseCellularForVideosButton(),
-        const _UseCellularForPhotosButton(),
         if (CurrentPlatform.isAndroid) ...[
-          const Divider(),
           SettingGroupTitle(title: context.t.background_options, icon: Icons.charging_station_rounded),
           const _BackupOnlyWhenChargingButton(),
           const _BackupDelaySlider(),
+          const Divider(),
         ],
-        const Divider(),
         SettingGroupTitle(title: context.t.backup_albums_sync, icon: Icons.sync),
         const _AlbumSyncActionButton(),
       ],
@@ -121,34 +117,6 @@ class _BackupSwitchTile extends ConsumerWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-class _UseCellularForVideosButton extends StatelessWidget {
-  const _UseCellularForVideosButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return _BackupSwitchTile(
-      metadataKey: SettingsKey.backupUseCellularForVideos,
-      selector: (c) => c.backup.useCellularForVideos,
-      title: context.t.videos,
-      subtitle: context.t.network_requirement_videos_upload,
-    );
-  }
-}
-
-class _UseCellularForPhotosButton extends StatelessWidget {
-  const _UseCellularForPhotosButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return _BackupSwitchTile(
-      metadataKey: SettingsKey.backupUseCellularForPhotos,
-      selector: (c) => c.backup.useCellularForPhotos,
-      title: context.t.photos,
-      subtitle: context.t.network_requirement_photos_upload,
     );
   }
 }
