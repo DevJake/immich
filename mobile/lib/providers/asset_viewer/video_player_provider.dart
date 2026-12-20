@@ -38,6 +38,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   VideoPlayerNotifier() : super(_defaultState);
 
   NativeVideoPlayerController? _controller;
+  double _volume = 1;
   Timer? _bufferingTimer;
   Timer? _seekTimer;
   VideoPlaybackStatus? _holdStatus;
@@ -87,6 +88,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
 
     try {
       await _flushSeek();
+      await setVolume(_volume);
       await _controller!.play();
     } catch (e) {
       _log.severe('Error playing video: $e');
@@ -160,6 +162,7 @@ class VideoPlayerNotifier extends StateNotifier<VideoPlayerState> {
   }
 
   Future<void> setVolume(double volume) async {
+    _volume = volume;
     try {
       await _controller?.setVolume(volume);
     } catch (e) {
