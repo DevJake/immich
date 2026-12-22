@@ -664,9 +664,7 @@ class BackgroundUploadService {
       unawaited(_stackEditedAsset(update));
     }
     await _discardExport(task);
-    if (isComplete) {
-      await _handleLivePhoto(update);
-    } else {
+    if (!isComplete || !await _continueLivePhoto(update)) {
       _claims.releaseHandOff(task.taskId);
       _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
     }
@@ -674,48 +672,41 @@ class BackgroundUploadService {
     unawaited(_requestTopUp());
   }
 
-  Future<void> _handleLivePhoto(TaskStatusUpdate update) async {
+  Future<bool> _continueLivePhoto(TaskStatusUpdate update) async {
+    final metadata = _metadataOf(update.task);
+    if (metadata == null || !metadata.isLivePhotos) {
+      return true;
+    }
     try {
-      if (update.task.metaData.isEmpty || update.task.metaData == '') {
-        return;
-      }
-
-      final metadata = UploadTaskMetadata.fromJson(update.task.metaData);
-      if (!metadata.isLivePhotos) {
-        return;
-      }
-
-      if (update.responseBody == null || update.responseBody!.isEmpty) {
-        return;
-      }
-      final response = jsonDecode(update.responseBody!);
-
+      final motionId = (jsonDecode(update.responseBody!) as Map<String, dynamic>)['id'] as String;
       final localAsset = await _localAssetRepository.getById(metadata.localAssetId);
       if (localAsset == null) {
-        return;
+        return false;
       }
 
       final uploadTask = await getLivePhotoUploadTask(
         localAsset,
-        response['id'] as String,
+        motionId,
         uploadVisibility: metadata.uploadVisibility,
       );
 
       if (uploadTask == null) {
         _failLivePhotoStill(metadata, UploadFailureReason.assetNotFound);
-        return;
+        return false;
       }
 
-      final enqueued = await enqueueTasks([uploadTask]);
-      if (enqueued.firstOrNull ?? false) {
+      final enqueued = (await enqueueTasks([uploadTask])).firstOrNull ?? false;
+      _trackPrivateTasks([uploadTask], [enqueued]);
+      if (enqueued) {
         _outstanding.add(_taskKey(uploadTask));
+      } else {
+        await _discardExport(uploadTask);
       }
-      _trackPrivateTasks([uploadTask], enqueued);
+      return enqueued;
     } catch (error, stackTrace) {
-      dPrint(() => "Error handling live photo upload task: $error $stackTrace");
-      if (update.task.metaData.isNotEmpty) {
-        _failLivePhotoStill(UploadTaskMetadata.fromJson(update.task.metaData), UploadFailureReason.failed);
-      }
+      _logger.warning("Could not queue the still of live photo ${metadata.localAssetId}", error, stackTrace);
+      _failLivePhotoStill(metadata, UploadFailureReason.failed);
+      return false;
     }
   }
 
@@ -761,17 +752,20 @@ class BackgroundUploadService {
       _logger.warning("Asset entity not found for ${asset.id} - ${asset.name}");
       return null;
     }
-    final (:isLivePhoto, :exportedFiles) = source;
+    var (:isLivePhoto, :exportedFiles) = source;
 
     File? file;
 
-    if (exportedFiles != null) {
-      file = isLivePhoto ? exportedFiles.motionFile : exportedFiles.file;
-    } else if (isLivePhoto) {
-      file = await _storageRepository.getMotionFileForAsset(asset);
-    } else {
-      file = await _storageRepository.getFileForAsset(asset.id);
+    if (exportedFiles == null) {
+      file = isLivePhoto
+          ? await _storageRepository.getMotionFileForAsset(asset)
+          : await _storageRepository.getFileForAsset(asset.id);
+      if (file == null && isLivePhoto && CurrentPlatform.isIOS) {
+        exportedFiles = await _deviceAssetFiles?.getFiles(asset.id);
+        isLivePhoto = exportedFiles?.isLivePhoto ?? isLivePhoto;
+      }
     }
+    file ??= isLivePhoto ? exportedFiles?.motionFile : exportedFiles?.file;
 
     if (file == null) {
       _logger.warning("Failed to get file for asset ${asset.id} - ${asset.name}");

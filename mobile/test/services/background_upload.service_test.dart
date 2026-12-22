@@ -899,6 +899,42 @@ void main() {
       expect(still.fields['visibility'], 'locked');
     });
 
+    group('a live photo whose video photo_manager cannot read', () {
+      late LocalAsset asset;
+
+      setUp(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        asset = photo('live', DateTime(2024));
+        final entity = MockAssetEntity();
+        when(() => entity.isLivePhoto).thenReturn(true);
+        when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+        when(() => mockStorageRepository.getMotionFileForAsset(asset)).thenAnswer((_) async => null);
+      });
+
+      test('uploads the video from the native export', () async {
+        when(() => deviceAssetFiles.getFiles(asset.id)).thenAnswer(
+          (_) async => DeviceAssetFiles(file: File('/export/IMG_0003.HEIC'), motionFile: File('/export/IMG_0003.MOV')),
+        );
+
+        final task = await iosSut.getUploadTask(asset);
+
+        expect(await task?.filePath(), '/export/IMG_0003.MOV');
+        expect(UploadTaskMetadata.fromJson(task!.metaData).isLivePhotos, isTrue);
+      });
+
+      test('uploads as a plain still when the library holds no video for it', () async {
+        when(
+          () => deviceAssetFiles.getFiles(asset.id),
+        ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0003.HEIC')));
+
+        final task = await iosSut.getUploadTask(asset);
+
+        expect(await task?.filePath(), '/export/IMG_0003.HEIC');
+        expect(UploadTaskMetadata.fromJson(task!.metaData).isLivePhotos, isFalse);
+        expect(task.fields.containsKey('visibility'), isFalse);
+      });
+    });
+
     test('upload: on iOS a background safety-net frame always uploads the native export', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final asset = photo('burst-frame', DateTime(2024));
