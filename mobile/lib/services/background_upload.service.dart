@@ -327,13 +327,14 @@ class BackgroundUploadService {
         if (metadata != null && metadata.uploadVisibility.isVisible) metadata.localAssetId,
     ]);
 
-    var queuedCost = 0;
+    final onWiFi = await _onWiFi();
+    final load = _QueueLoad(onWiFi: onWiFi);
     for (final task in queued) {
-      queuedCost += await _tmpCost(task);
+      load.add(await _tmpCost(task), requiresWiFi: task.requiresWiFi);
     }
     final budget = UploadByteBudget.within(byteCeiling, freeBytes: await _freeBytes());
-    if (!budget.wantsMore(queuedCost)) {
-      _logger.info("Background upload queue holds $queuedCost of ${budget.limit} bytes, not topping up");
+    if (!budget.wantsMore(load.ahead(requiresWiFi: false))) {
+      _logger.info("Background upload queue holds $load of ${budget.limit} bytes, not topping up");
       _visibleProgress?.report();
       return;
     }
@@ -356,7 +357,7 @@ class BackgroundUploadService {
 
     _logger.info("Found ${candidates.length} backup candidates for background tasks");
 
-    final order = _UploadOrderGate(onWiFi: await _onWiFi());
+    final order = _UploadOrderGate(onWiFi: onWiFi);
     for (final (index, task) in queued.indexed) {
       order.queued(
         queuedMetadata[index]?.uploadVisibility ?? UploadVisibility.timeline,
@@ -385,7 +386,7 @@ class BackgroundUploadService {
         continue;
       }
       if (knownBytes != null) {
-        final fit = _fit(budget, queuedCost, UploadByteBudget.tmpCost(knownBytes));
+        final fit = _fit(budget, load.ahead(requiresWiFi: requiresWiFi), UploadByteBudget.tmpCost(knownBytes));
         if (fit != _Fit.now) {
           _claims.releaseHandOff(asset.id);
           _refuse(asset.id, uploadVisibility, fit, order, requiresWiFi: requiresWiFi);
@@ -400,7 +401,7 @@ class BackgroundUploadService {
         continue;
       }
       final cost = await _tmpCost(task);
-      final fit = _fit(budget, queuedCost, cost);
+      final fit = _fit(budget, load.ahead(requiresWiFi: requiresWiFi), cost);
       if (fit != _Fit.now) {
         _claims.releaseHandOff(asset.id);
         await _discardExport(task);
@@ -410,7 +411,7 @@ class BackgroundUploadService {
         }
         continue;
       }
-      queuedCost += cost;
+      load.add(cost, requiresWiFi: requiresWiFi);
       pending.add(task);
       order.queued(uploadVisibility, requiresWiFi: requiresWiFi);
       if (pending.length >= _enqueueChunkSize) {
@@ -943,6 +944,27 @@ class BackgroundUploadService {
 }
 
 enum _Fit { now, later, never }
+
+class _QueueLoad {
+  _QueueLoad({required this.onWiFi});
+
+  final bool onWiFi;
+  int _moving = 0;
+  int _waitingForWiFi = 0;
+
+  void add(int cost, {required bool requiresWiFi}) {
+    if (requiresWiFi && !onWiFi) {
+      _waitingForWiFi += cost;
+    } else {
+      _moving += cost;
+    }
+  }
+
+  int ahead({required bool requiresWiFi}) => requiresWiFi ? _moving + _waitingForWiFi : _moving;
+
+  @override
+  String toString() => '$_moving moving and $_waitingForWiFi waiting for Wi-Fi';
+}
 
 class _UploadOrderGate {
   _UploadOrderGate({required this.onWiFi});

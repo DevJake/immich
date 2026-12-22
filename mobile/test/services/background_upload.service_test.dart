@@ -1385,6 +1385,47 @@ void main() {
       expect(enqueued.map((task) => task.taskId), ['video', 't0']);
     });
 
+    test('budget: videos waiting for Wi-Fi do not use up the room for photos on mobile data', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.timeline, requiresWiFi: true);
+      sizes['waiting'] = 900 * mib;
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.uploadBackupCandidates('user', byteCeiling: 2 * gib);
+
+      expect(enqueued.map((task) => task.taskId), ['t0']);
+    });
+
+    test('budget: videos waiting for Wi-Fi still limit how many more videos are exported', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.timeline, requiresWiFi: true);
+      sizes['waiting'] = 900 * mib;
+      sizes['video'] = 900 * mib;
+      final video = photo('video', DateTime(2025)).copyWith(type: AssetType.video);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [BackupCandidate(asset: video)]);
+
+      await runSut.uploadBackupCandidates('user', byteCeiling: 2 * gib);
+
+      expect(enqueued, isEmpty);
+    });
+
+    test('live photo: a still that cannot be queued is free to be tried again', () async {
+      final live = candidate('live');
+      enqueued = stubUploads(livePhoto: true);
+      when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [live]);
+      when(() => mockStorageRepository.getFileForAsset(any())).thenAnswer((_) async => null);
+      await runSut.uploadBackupCandidates('user');
+      expect(claims.claimInProcess('live'), isFalse);
+
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id":"motion"}'));
+      await settle();
+
+      expect(claims.claimInProcess('live'), isTrue);
+    });
+
     test('order: locked uploads that may go now still hold back timeline uploads on mobile data', () async {
       onWiFi = false;
       final lockedPhoto = await queuedTask('lockedPhoto', UploadVisibility.locked);
