@@ -1117,7 +1117,7 @@ void main() {
       expect(report.reasons, {'server': 1});
     });
 
-    test('private failures: a report that cannot be sent is dropped quietly', () async {
+    test('private failures: a report that cannot be sent does not fail the run', () async {
       when(() => reportApi.report(any(), any())).thenThrow(Exception('offline'));
       when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
         (_) async => [

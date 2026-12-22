@@ -56,9 +56,15 @@ class PrivateUploadFailures {
 
   void succeed(String assetId) => _byAsset.remove(assetId);
 
-  PrivateUploadFailureCounts take() {
-    final failures = _byAsset.values.toList();
-    _byAsset.clear();
+  Set<String> get assetIds => _byAsset.keys.toSet();
+
+  void discard(Set<String> assetIds) => assetIds.forEach(_byAsset.remove);
+
+  PrivateUploadFailureCounts countsOf(Set<String> assetIds) {
+    final failures = [
+      for (final MapEntry(key: assetId, value: failure) in _byAsset.entries)
+        if (assetIds.contains(assetId)) failure,
+    ];
     final reasons = <String, int>{};
     for (final failure in failures) {
       reasons.update(failure.reason.label, (count) => count + 1, ifAbsent: () => 1);

@@ -1,7 +1,12 @@
+import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/backup/private_upload_failures.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
+import 'package:immich_mobile/domain/services/store.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
+import 'package:immich_mobile/infrastructure/repositories/store.repository.dart';
 import 'package:immich_mobile/repositories/upload_failure_report_api.repository.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -49,12 +54,67 @@ void main() {
     verifyNever(() => repository.report(any(), any()));
   });
 
-  test('private failures: a report that cannot be sent is dropped quietly', () async {
+  test('private failures: a report that cannot be sent is kept for the next run', () async {
     when(() => repository.report(any(), any())).thenThrow(Exception('offline'));
     final failures = PrivateUploadFailures()..add('a', UploadVisibility.locked, UploadFailureReason.server);
-
     await expectLater(sut.report(failures), completes);
-    expect(failures.isEmpty, isTrue);
+
+    when(() => repository.report(any(), any())).thenAnswer((_) async {});
+    clearInteractions(repository);
+    await sut.report(failures);
+
+    verify(() => repository.report(any(), any())).called(1);
+  });
+
+  group('private failures: an item that fails on every run', () {
+    late Drift db;
+    late StoreService store;
+    late DateTime now;
+
+    setUp(() async {
+      db = Drift(DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+      store = await StoreService.create(storeRepository: StoreRepository(db), listenUpdates: false);
+      now = DateTime.utc(2026, 12, 20, 10);
+    });
+
+    tearDown(() async {
+      await store.dispose();
+      await db.close();
+    });
+
+    Future<void> runFailing(List<String> assetIds) {
+      final failures = PrivateUploadFailures();
+      for (final id in assetIds) {
+        failures.add(id, UploadVisibility.locked, UploadFailureReason.server);
+      }
+      return UploadFailureReportService(
+        repository,
+        appVersion: () async => '4.0.0',
+        store: store,
+        now: () => now,
+      ).report(failures);
+    }
+
+    List<int> reportedCounts() => verify(
+      () => repository.report(captureAny(), any()),
+    ).captured.map((counts) => (counts as PrivateUploadFailureCounts).total).toList();
+
+    test('is reported once a day, even across app launches', () async {
+      for (var run = 0; run < 48 * 4; run++) {
+        await runFailing(['a']);
+        now = now.add(const Duration(minutes: 15));
+      }
+
+      expect(reportedCounts(), [1, 1]);
+    });
+
+    test('does not hold back the report of another item', () async {
+      await runFailing(['a']);
+      now = now.add(const Duration(minutes: 5));
+      await runFailing(['a', 'b', 'c']);
+
+      expect(reportedCounts(), [1, 2]);
+    });
   });
 
   test('private failures: an app version lookup failure is swallowed too', () async {
