@@ -37,7 +37,10 @@ const setup = async () => {
 
   const upload = (
     originalPath: string,
-    { checksum = randomBytes(20), ...dto }: { checksum?: Buffer; visibility?: AssetVisibility; livePhotoVideoId?: string },
+    {
+      checksum = randomBytes(20),
+      ...dto
+    }: { checksum?: Buffer; visibility?: AssetVisibility; livePhotoVideoId?: string },
   ) =>
     sut.uploadAsset(
       auth,
