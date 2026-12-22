@@ -118,6 +118,14 @@ class ApiService {
     return wellKnownEndpoint.isNotEmpty ? url : verifiedEndpoint;
   }
 
+  Future<bool> isServerReachable() async {
+    try {
+      return await serverInfoApi.pingServer().timeout(const Duration(seconds: 5)) != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<String?> _findAvailableEndpoint(String serverUrl) async {
     final endpoint = serverUrl.endsWith('/api') ? serverUrl : '$serverUrl/api';
 

@@ -14,6 +14,13 @@ import 'package:logging/logging.dart';
 final uploadRepositoryProvider = Provider((ref) => UploadRepository());
 
 class UploadRepository {
+  static const fileRefusedStatuses = {
+    HttpStatus.badRequest,
+    HttpStatus.requestEntityTooLarge,
+    HttpStatus.unsupportedMediaType,
+    HttpStatus.unprocessableEntity,
+  };
+
   final Logger logger = Logger('UploadRepository');
   void Function(TaskStatusUpdate)? onUploadStatus;
   void Function(TaskProgressUpdate)? onTaskProgress;

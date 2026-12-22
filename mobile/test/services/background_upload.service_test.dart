@@ -708,6 +708,39 @@ void main() {
       expect(enqueued.map((task) => task.taskId), ['t0', 't1']);
     });
 
+    group('hand-off: a photo whose queued upload finished', () {
+      late void Function(TaskStatusUpdate) onStatus;
+      late List<UploadTask> enqueued;
+      final original = photo('t0', DateTime(2025)).copyWith(checksum: 'original');
+
+      setUp(() async {
+        onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: original)]);
+        enqueued = stubBudgetUploads();
+        await budgetSut.startHandOff('user');
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+        await pumpEventQueue();
+      });
+
+      test('is not sent again while the server has not listed it yet', () async {
+        await budgetSut.startHandOff('user');
+
+        expect(enqueued, hasLength(1));
+      });
+
+      test('is sent again once it was edited on the phone', () async {
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: original.copyWith(checksum: 'edited'))]);
+
+        await budgetSut.startHandOff('user');
+
+        expect(enqueued, hasLength(2));
+      });
+    });
+
     test('hand-off: once the app leaves the foreground a finished upload queues nothing more', () async {
       final void Function(TaskStatusUpdate) onStatus = verify(
         () => mockUploadRepository.onUploadStatus = captureAny(),

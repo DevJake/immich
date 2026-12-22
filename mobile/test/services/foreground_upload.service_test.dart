@@ -470,6 +470,98 @@ void main() {
       expect(claims.claimHandOff('video'), isTrue);
     });
 
+    group('when uploads fail', () {
+      final photos = [
+        for (var index = 0; index < 30; index++)
+          LocalAssetStub.image1.copyWith(id: 'photo-$index', name: 'photo-$index.jpg', checksum: 'sum-$index'),
+      ];
+      late List<String> attempted;
+      late UploadResult Function(String name) answer;
+
+      setUp(() {
+        attempted = [];
+        final mockEntity = MockAssetEntity();
+        when(() => mockEntity.isLivePhoto).thenReturn(false);
+        when(() => mockStorageRepository.clearCache()).thenAnswer((_) async {});
+        when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => mockEntity);
+        when(() => mockStorageRepository.isAssetAvailableLocally(any())).thenAnswer((_) async => true);
+        when(
+          () => mockStorageRepository.getFileForAsset(any()),
+        ).thenAnswer((invocation) async => File('/path/${invocation.positionalArguments.first as String}.jpg'));
+        when(() => mockAssetMediaRepository.getOriginalFilename(any())).thenAnswer((_) async => null);
+        when(() => mockConnectivityApi.getCapabilities()).thenAnswer((_) async => [NetworkCapability.unmetered]);
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [for (final asset in photos) BackupCandidate(asset: asset)]);
+        when(
+          () => mockUploadRepository.uploadFile(
+            file: any(named: 'file'),
+            originalFileName: any(named: 'originalFileName'),
+            fields: any(named: 'fields'),
+            cancelToken: any(named: 'cancelToken'),
+            onProgress: any(named: 'onProgress'),
+            logContext: any(named: 'logContext'),
+          ),
+        ).thenAnswer((invocation) async {
+          final name = p.basenameWithoutExtension(invocation.namedArguments[#originalFileName] as String);
+          attempted.add(name);
+          return answer(name);
+        });
+      });
+
+      ForegroundUploadService withServer({required bool isReachable}) => ForegroundUploadService(
+        mockUploadRepository,
+        mockStorageRepository,
+        mockBackupRepository,
+        mockConnectivityApi,
+        mockAssetMediaRepository,
+        mockAssetService,
+        claims: claims,
+        isServerReachable: () async => isReachable,
+      );
+
+      test('an unreachable server ends the pass instead of failing the whole library', () async {
+        answer = (_) => UploadResult.error(errorMessage: 'SocketException: no route to host');
+
+        await withServer(isReachable: false).uploadCandidates('user', Completer());
+
+        expect(attempted.length, lessThan(10));
+      });
+
+      test('photos the server cannot take do not hold back the ones behind them', () async {
+        answer = (name) => int.parse(name.split('-').last) < 10
+            ? UploadResult.error(statusCode: 500, errorMessage: 'Internal server error')
+            : UploadResult.success(remoteAssetId: 'remote-$name');
+
+        await withServer(isReachable: true).uploadCandidates('user', Completer());
+
+        expect(attempted, hasLength(30));
+      });
+
+      test('a rejected login ends the pass', () async {
+        answer = (_) => UploadResult.error(statusCode: 401, errorMessage: 'Invalid user token');
+
+        await withServer(isReachable: true).uploadCandidates('user', Completer());
+
+        expect(attempted.length, lessThan(10));
+      });
+
+      test('a file the server refuses is not sent again until it changes', () async {
+        answer = (_) => UploadResult.error(statusCode: 400, errorMessage: 'Unsupported file');
+        final service = withServer(isReachable: true);
+
+        await service.uploadCandidates('user', Completer());
+        await service.uploadCandidates('user', Completer());
+        expect(attempted, hasLength(30));
+
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: photos.first.copyWith(checksum: 'edited'))]);
+        await service.uploadCandidates('user', Completer());
+        expect(attempted, hasLength(31));
+      });
+    });
+
     test('hand-off: an asset queued in the background is not also uploaded in-process', () async {
       claims.claimHandOff(LocalAssetStub.image1.id);
 

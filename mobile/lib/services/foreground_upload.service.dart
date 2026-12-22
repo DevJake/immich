@@ -20,6 +20,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -55,6 +56,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
     onTimelineUpload: ref.watch(backupCheckInServiceProvider).recordTimelineUpload,
+    isServerReachable: ref.watch(apiServiceProvider).isServerReachable,
   );
 });
 
@@ -71,6 +73,7 @@ class ForegroundUploadService {
     this._failureReports,
     this._claims,
     this._onTimelineUpload,
+    this._isServerReachable,
   });
 
   final UploadRepository _uploadRepository;
@@ -84,9 +87,13 @@ class ForegroundUploadService {
   final UploadFailureReportService? _failureReports;
   final UploadClaims? _claims;
   final Future<void> Function()? _onTimelineUpload;
+  final Future<bool> Function()? _isServerReachable;
   final Logger _logger = Logger('ForegroundUploadService');
 
   static const _quotaExceeded = "Quota has been exceeded!";
+  static const _failuresBeforeServerCheck = 3;
+
+  int _failuresInARow = 0;
 
   bool shouldAbortUpload = false;
 
@@ -442,7 +449,7 @@ class ForegroundUploadService {
         if (livePhotoResult.isSuccess && livePhotoResult.remoteAssetId != null) {
           livePhotoVideoId = livePhotoResult.remoteAssetId;
         } else if (!_refusesFile(livePhotoResult)) {
-          _reportFailedUpload(asset, livePhotoTitle, livePhotoResult, callbacks);
+          await _reportFailedUpload(asset, livePhotoTitle, livePhotoResult, callbacks);
           return;
         }
       }
@@ -481,9 +488,14 @@ class ForegroundUploadService {
       );
 
       if (result.isSuccess && result.remoteAssetId != null) {
+        _failuresInARow = 0;
+        _claims?.markAnswered(asset.id, asset.checksum);
         await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
       } else {
-        _reportFailedUpload(asset, originalFileName, result, callbacks);
+        if (_refusesFile(result)) {
+          _claims?.markAnswered(asset.id, asset.checksum);
+        }
+        await _reportFailedUpload(asset, originalFileName, result, callbacks);
       }
     } catch (error, stackTrace) {
       _logger.severe(() => "Error backup asset: $error", stackTrace);
@@ -500,17 +512,37 @@ class ForegroundUploadService {
     }
   }
 
-  static const _fileRefusedStatuses = {
-    HttpStatus.badRequest,
-    HttpStatus.requestEntityTooLarge,
-    HttpStatus.unsupportedMediaType,
-    HttpStatus.unprocessableEntity,
-  };
-
   static bool _refusesFile(UploadResult result) =>
-      _fileRefusedStatuses.contains(result.statusCode) && result.errorMessage != _quotaExceeded;
+      UploadRepository.fileRefusedStatuses.contains(result.statusCode) && result.errorMessage != _quotaExceeded;
 
-  void _reportFailedUpload(LocalAsset asset, String fileName, UploadResult result, UploadCallbacks callbacks) {
+  Future<void> _stopWhenServerIsGone(UploadResult result) async {
+    final statusCode = result.statusCode;
+    if (statusCode == HttpStatus.unauthorized) {
+      _logger.warning("The server rejected the login, ending this pass");
+      shouldAbortUpload = true;
+      return;
+    }
+    if (statusCode != null && statusCode < HttpStatus.internalServerError) {
+      _failuresInARow = 0;
+      return;
+    }
+    _failuresInARow++;
+    if (_failuresInARow < _failuresBeforeServerCheck) {
+      return;
+    }
+    _failuresInARow = 0;
+    if (!(await _isServerReachable?.call() ?? true)) {
+      _logger.warning("The server cannot be reached, ending this pass");
+      shouldAbortUpload = true;
+    }
+  }
+
+  Future<void> _reportFailedUpload(
+    LocalAsset asset,
+    String fileName,
+    UploadResult result,
+    UploadCallbacks callbacks,
+  ) async {
     if (result.isCancelled) {
       shouldAbortUpload = true;
       return;
@@ -527,6 +559,7 @@ class ForegroundUploadService {
     if (errorMessage == _quotaExceeded) {
       shouldAbortUpload = true;
     }
+    await _stopWhenServerIsGone(result);
   }
 
   Future<void> _deleteQuietly(File file) async {
@@ -580,6 +613,9 @@ class ForegroundUploadService {
   }
 
   Future<bool> _mayUploadInProcess(LocalAsset asset) async {
+    if (_claims?.isAnswered(asset.id, asset.checksum) ?? false) {
+      return false;
+    }
     if (UploadNetworkPolicy.requiresWiFi(asset) && !await _hasWifi()) {
       _logger.info("Skipping ${asset.id} until Wi-Fi is back");
       return false;

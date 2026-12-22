@@ -345,7 +345,9 @@ class BackgroundUploadService {
 
     final candidates = [
       for (final candidate in await _backupRepository.getCandidates(userId))
-        if (!_claims.isHandedOff(candidate.asset.id)) candidate,
+        if (!_claims.isHandedOff(candidate.asset.id) &&
+            !_claims.isAnswered(candidate.asset.id, candidate.asset.checksum))
+          candidate,
     ];
     _visibleProgress?.expect([
       for (final candidate in candidates)
@@ -551,6 +553,11 @@ class BackgroundUploadService {
     _ => update.status == TaskStatus.notFound,
   };
 
+  static bool _isRefused(TaskStatusUpdate update) => switch (update.exception) {
+    TaskHttpException(:final httpResponseCode) => UploadRepository.fileRefusedStatuses.contains(httpResponseCode),
+    _ => false,
+  };
+
   Future<void> _discardExport(Task task) async {
     if (!CurrentPlatform.isIOS) {
       return;
@@ -667,8 +674,9 @@ class BackgroundUploadService {
     }
     final task = update.task;
     final isComplete = update.status == TaskStatus.complete;
+    final metadata = _metadataOf(task);
+    final isLivePhotoMotion = metadata?.isLivePhotos ?? false;
     if (isComplete) {
-      final metadata = _metadataOf(task);
       if (metadata != null && metadata.uploadVisibility.isVisible && !metadata.isLivePhotos) {
         _visibleProgress?.complete(metadata.localAssetId);
         unawaited(_onTimelineUpload?.call());
@@ -676,9 +684,14 @@ class BackgroundUploadService {
       unawaited(_stackEditedAsset(update));
     }
     await _discardExport(task);
-    if (!isComplete || !await _continueLivePhoto(update)) {
+    final continues = isComplete && await _continueLivePhoto(update);
+    if (!continues) {
       _claims.releaseHandOff(task.taskId);
-      _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
+      if (!isLivePhotoMotion && (isComplete || _isRefused(update))) {
+        _claims.markAnswered(task.taskId, metadata?.checksum);
+      } else {
+        _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
+      }
     }
     _outstanding.remove(_taskKey(task));
     unawaited(_requestTopUp());
@@ -687,7 +700,7 @@ class BackgroundUploadService {
   Future<bool> _continueLivePhoto(TaskStatusUpdate update) async {
     final metadata = _metadataOf(update.task);
     if (metadata == null || !metadata.isLivePhotos) {
-      return true;
+      return false;
     }
     try {
       final motionId = (jsonDecode(update.responseBody!) as Map<String, dynamic>)['id'] as String;
