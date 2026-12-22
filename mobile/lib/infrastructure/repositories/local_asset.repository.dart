@@ -184,7 +184,12 @@ class LocalAssetRepository extends DatabaseAccessor<Drift> with $LocalAssetRepos
         _db.remoteAssetEntity.ownerId.equals(userId) &
         _db.remoteAssetEntity.deletedAt.isNull();
 
-    whereClause = whereClause & _db.localAssetEntity.id.isNotInQuery(iosSharedAlbumAssets);
+    final isBackedUpWhole =
+        _db.localAssetEntity.playbackStyle.equalsValue(AssetPlaybackStyle.livePhoto).not() |
+        _db.remoteAssetEntity.livePhotoVideoId.isNotNull();
+    final isPrivate = _db.localAssetEntity.isHidden.equals(true) | _db.localAssetEntity.isSafetyNet.equals(true);
+    whereClause =
+        whereClause & isBackedUpWhole & isPrivate.not() & _db.localAssetEntity.id.isNotInQuery(iosSharedAlbumAssets);
 
     if (keepAlbumIds.isNotEmpty) {
       final keepAlbumAssets = _db.localAlbumAssetEntity.selectOnly()
