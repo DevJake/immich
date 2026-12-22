@@ -250,11 +250,6 @@ class BackgroundWorkerApiImpl: BackgroundWorkerFgHostApi {
       DispatchQueue.main.async {
         backgroundWorker.close()
       }
-      isSuccess = false
-
-      Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in
-        semaphore.signal()
-      }
     }
 
     DispatchQueue.main.async {

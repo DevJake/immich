@@ -17,6 +17,45 @@ enum BackgroundUploadPolicy {
   }
 }
 
+final class BackgroundRun {
+  static let expiryGraceSeconds = 2.0
+  static let timeLimitGraceSeconds = 4.0
+
+  private let lock = NSLock()
+  private var onEnd: ((_ success: Bool) -> Void)?
+
+  init(onEnd: @escaping (_ success: Bool) -> Void) {
+    self.onEnd = onEnd
+  }
+
+  var hasEnded: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return onEnd == nil
+  }
+
+  func end(success: Bool) {
+    lock.lock()
+    let onEnd = self.onEnd
+    self.onEnd = nil
+    lock.unlock()
+    onEnd?(success)
+  }
+
+  func close(
+    graceSeconds: Double = BackgroundRun.expiryGraceSeconds,
+    cancel: (_ onCancelled: @escaping () -> Void) -> Void
+  ) {
+    if hasEnded {
+      return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + graceSeconds) {
+      self.end(success: false)
+    }
+    cancel { self.end(success: false) }
+  }
+}
+
 final class BackupOwnership {
   static let shared = BackupOwnership()
 
