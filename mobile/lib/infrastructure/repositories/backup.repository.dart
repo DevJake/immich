@@ -131,6 +131,9 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
   Future<int> countWaiting(String userId) =>
       _db.localAssetEntity.count(where: (lae) => _isWaiting(lae, userId)).getSingle();
 
+  Future<int> countPrivateWaiting(String userId) =>
+      _db.localAssetEntity.count(where: (lae) => _isPrivate(lae) & _isWaiting(lae, userId)).getSingle();
+
   Future<List<BackupCandidate>> getCandidates(String userId, {bool onlyHashed = true}) async {
     final query = _db.localAssetEntity.select()..where((lae) => _isWaiting(lae, userId));
 

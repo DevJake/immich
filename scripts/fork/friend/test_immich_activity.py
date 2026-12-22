@@ -240,6 +240,57 @@ class CheckInAlertTest(unittest.TestCase):
         self.assertEqual([m["title"] for _, m in self.check_in_daily(30, 30, refusedCount=2)],
                          ["Immich backup at risk: loui"])
 
+    def test_private_items_that_never_start_uploading_alert_after_two_days(self):
+        sent = self.check_in_daily(20, 24, waitingCount=0, privateWaitingCount=5)
+
+        self.assertEqual([(day, m["priority"], m["title"]) for day, m in sent],
+                         [(22, "high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has uploaded no private items (Hidden or Safety Net) for 48 hours, with 5 waiting."
+            " Videos wait for Wi-Fi, so this can be normal while away from it.",
+        )
+
+    def test_private_items_that_keep_uploading_are_not_called_stuck(self):
+        left = iter([50, 40, 30, 20, 10, 0])
+
+        self.assertEqual(self.check_in_daily(20, 25, waitingCount=0, privateWaitingCount=lambda at: next(left)), [])
+
+    def test_a_private_item_that_never_uploads_alerts_after_a_week_even_when_others_do(self):
+        waiting = iter([1, 3, 1, 3, 1, 3, 1, 3])
+        sent = self.check_in_daily(20, 27, waitingCount=0, privateWaitingCount=lambda at: next(waiting))
+
+        self.assertEqual([day for day, _ in sent], [27])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has not caught up on private items (Hidden or Safety Net) for 7 days: 3 waiting.",
+        )
+
+    def test_originals_the_server_lost_or_damaged_alert_when_more_appear_and_every_week(self):
+        self.snapshot["damagedOriginals"] = {}
+        self.run_at("2026-12-20T10:05:00Z")
+        self.snapshot["damagedOriginals"] = {"missing_file": 1, "checksum_mismatch": 2}
+
+        sent = self.run_at("2026-12-20T10:10:00Z")
+        self.assertEqual([(m["priority"], m["title"]) for m in sent], [("high", "Immich server: photos at risk")])
+        self.assertEqual(
+            sent[0]["body"],
+            "Immich recorded these photos as backed up, but its own check found 1 original file missing and"
+            " 2 original files changed or damaged. Restore the files from backup. Administration, then Maintenance, lists them;"
+            " deleting a report there bins the photo too.",
+        )
+        self.loui(receivedAt="2026-12-27T10:00:00.000Z")
+        self.snapshot["backupCheckIns"].pop("u-jake")
+        self.assertEqual(self.run_at("2026-12-20T10:15:00Z"), [])
+
+        self.snapshot["damagedOriginals"]["missing_file"] = 2
+        self.assertEqual(len(self.run_at("2026-12-20T10:20:00Z")), 1)
+        self.assertEqual(self.run_at("2026-12-27T10:15:00Z"), [])
+        self.assertEqual(len(self.run_at("2026-12-27T10:20:00Z")), 1)
+
+        self.snapshot["damagedOriginals"] = {}
+        self.assertEqual(self.run_at("2026-12-28T10:20:00Z"), [])
+
     def test_a_problem_that_lasts_is_repeated_every_week(self):
         self.run_at("2026-12-20T10:05:00Z")
         titles = [(day, m["title"]) for day in range(21, 32) for m in self.run_at(f"2026-12-{day}T10:05:00Z") if "loui" in m["title"]]

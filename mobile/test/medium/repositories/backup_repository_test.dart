@@ -279,6 +279,24 @@ void main() {
       expect(await sut.countRefusedByServer(userId), 0);
     });
 
+    test('counts private items that wait, hashed or not, apart from the visible ones', () async {
+      final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
+      final photo = await ctx.newLocalAsset();
+      await ctx.newLocalAlbumAsset(albumId: album.id, assetId: photo.id);
+      await ctx.newLocalAsset(isHidden: true);
+      await ctx.newLocalAsset(isSafetyNet: true);
+      final unhashed = await ctx.newLocalAsset(isHidden: true);
+      await (ctx.db.update(ctx.db.localAssetEntity)..where((row) => row.id.equals(unhashed.id))).write(
+        const LocalAssetEntityCompanion(checksum: Value(null)),
+      );
+      final remote = await ctx.newRemoteAsset(ownerId: userId);
+      await ctx.newLocalAsset(checksum: remote.checksum, isHidden: true);
+
+      expect(await sut.countPrivateWaiting(userId), 3);
+      expect(await sut.countWaiting(userId), 4);
+      expect((await sut.getAllCounts(userId)).remainder, 1);
+    });
+
     test('leaves marked assets out until the marks are cleared, unless they are on the server', () async {
       final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final photo = await ctx.newLocalAsset();

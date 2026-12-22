@@ -1924,6 +1924,8 @@ export type BackupCheckInResponseDto = {
     /** Since when Low Power Mode has been reported on without a break */
     lowPowerModeSince: string | null;
     photoAccess: BackupPhotoAccess;
+    /** Hidden and Safety Net items still waiting to upload */
+    privateWaitingCount?: number;
     /** When the server received the check-in */
     receivedAt: string;
     /** Timeline items whose file type the server does not accept */
@@ -1943,6 +1945,8 @@ export type BackupCheckInDto = {
     /** Whether Low Power Mode is on */
     lowPowerMode: boolean;
     photoAccess: BackupPhotoAccess;
+    /** Hidden and Safety Net items still waiting to upload, shown to admins only */
+    privateWaitingCount?: number;
     /** Timeline items the phone will not upload because the server does not accept their file type */
     refusedCount?: number;
     /** Timeline items still waiting to upload */

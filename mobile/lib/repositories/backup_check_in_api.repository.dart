@@ -19,6 +19,7 @@ class BackupCheckInApiRepository extends ApiRepository {
         appVersion: checkIn.appVersion,
         lastUploadAt: checkIn.lastUploadAt?.toUtc(),
         waitingCount: checkIn.waitingCount,
+        privateWaitingCount: Optional.present(checkIn.privateWaitingCount),
         refusedCount: Optional.present(checkIn.refusedCount),
         backgroundRefreshAvailable: checkIn.backgroundRefreshAvailable,
         lowPowerMode: checkIn.lowPowerMode,

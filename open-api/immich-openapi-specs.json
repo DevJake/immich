@@ -23887,6 +23887,12 @@
           "photoAccess": {
             "$ref": "#/components/schemas/BackupPhotoAccess"
           },
+          "privateWaitingCount": {
+            "description": "Hidden and Safety Net items still waiting to upload, shown to admins only",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "refusedCount": {
             "description": "Timeline items the phone will not upload because the server does not accept their file type",
             "maximum": 10000000,
@@ -23944,6 +23950,12 @@
           },
           "photoAccess": {
             "$ref": "#/components/schemas/BackupPhotoAccess"
+          },
+          "privateWaitingCount": {
+            "description": "Hidden and Safety Net items still waiting to upload",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           },
           "receivedAt": {
             "description": "When the server received the check-in",

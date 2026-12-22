@@ -22,6 +22,7 @@ NO_UPLOAD_AFTER = timedelta(hours=48)
 NOT_CAUGHT_UP_AFTER = timedelta(days=7)
 REPEAT_AFTER = timedelta(days=7)
 REFUSED_FILES = "refused-files"
+PRIVATE_ITEMS = "private items (Hidden or Safety Net)"
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -32,6 +33,9 @@ select json_build_object(
       a.id, a."ownerId", a."originalFileName", a.visibility, a."deletedAt" is not null)), '[]')
     from asset a where a.visibility <> 'hidden'),
   'uploadFailures', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb)),
+  'damagedOriginals', (select coalesce(json_object_agg(found.type, found.count), '{}') from (
+      select type, count(*) from integrity_report
+      where type in ('missing_file', 'checksum_mismatch') and "assetId" is not null group by type) found),
   'backupCheckIns', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb))
 )
 """ % (UPLOAD_FAILURES_KEY, BACKUP_CHECK_INS_KEY)
@@ -131,12 +135,65 @@ def current_time():
     return parse_time(NOW) if NOW else datetime.now(timezone.utc)
 
 
+def was_silent(check_in, before):
+    received_at = check_in["receivedAt"]
+    return parse_time(received_at) - parse_time(before.get("receivedAt", received_at)) >= STALL_AFTER
+
+
 def waiting_since(check_in, before):
     received_at = check_in["receivedAt"]
     if not check_in["waitingCount"]:
         return None
-    was_silent = parse_time(received_at) - parse_time(before.get("receivedAt", received_at)) >= STALL_AFTER
-    return received_at if was_silent else before.get("waitingSince") or received_at
+    return received_at if was_silent(check_in, before) else before.get("waitingSince") or received_at
+
+
+def private_waiting(check_in, before):
+    received_at = check_in["receivedAt"]
+    count = check_in.get("privateWaitingCount", 0)
+    if not count:
+        return None
+    earlier = before.get("privateWaiting")
+    if not earlier or was_silent(check_in, before):
+        return {"count": count, "since": received_at, "progressAt": received_at}
+    progress_at = received_at if count < earlier["count"] else earlier["progressAt"]
+    return {"count": count, "since": earlier["since"], "progressAt": progress_at}
+
+
+def private_problem(account, check_in, private):
+    if not private:
+        return None
+    received_at = parse_time(check_in["receivedAt"])
+    without_progress = received_at - parse_time(private["progressAt"])
+    if without_progress >= NO_UPLOAD_AFTER:
+        hours = int(without_progress.total_seconds() // 3600)
+        return "private-not-uploading", (
+            f"Immich: {account}'s phone has uploaded no {PRIVATE_ITEMS} for {hours} hours,"
+            f" with {private['count']} waiting. Videos wait for Wi-Fi, so this can be normal while away from it.")
+    waited = received_at - parse_time(private["since"])
+    if waited >= NOT_CAUGHT_UP_AFTER:
+        return "private-not-caught-up", (
+            f"Immich: {account}'s phone has not caught up on {PRIVATE_ITEMS} for {waited.days} days:"
+            f" {private['count']} waiting.")
+    return None
+
+
+def damaged_originals_alert(previous_state, new, now):
+    found = new.get("damagedOriginals", {})
+    total = sum(found.values())
+    if not total:
+        return [], {}
+    grew = total > previous_state.get("total", 0)
+    if not grew and now - parse_time(previous_state["alertedAt"]) < REPEAT_AFTER:
+        return [], {**previous_state, "total": total}
+    parts = []
+    if found.get("missing_file"):
+        parts.append(f"{plural(found['missing_file'], 'original file')} missing")
+    if found.get("checksum_mismatch"):
+        parts.append(f"{plural(found['checksum_mismatch'], 'original file')} changed or damaged")
+    body = (f"Immich recorded these photos as backed up, but its own check found {' and '.join(parts)}."
+            " Restore the files from backup. Administration, then Maintenance, lists them;"
+            " deleting a report there bins the photo too.")
+    return [("Immich server: photos at risk", body)], {"total": total, "alertedAt": now.isoformat()}
 
 
 def time_without_upload(check_in, waiting):
@@ -204,6 +261,7 @@ def check_in_alerts(previous_state, new, now):
         account = emails.get(owner, "unknown user").split("@")[0]
         before = previous_state.get(owner, {})
         waiting = waiting_since(check_in, before)
+        private = private_waiting(check_in, before)
         silent_for = now - parse_time(check_in["receivedAt"])
         problems = {}
         if silent_for >= STALL_AFTER:
@@ -213,6 +271,9 @@ def check_in_alerts(previous_state, new, now):
         for condition in check_in_conditions(check_in, waiting, now):
             problems[condition] = (
                 f"Immich backup at risk: {account}", condition_sentence(account, condition, check_in, waiting))
+        stuck_private = private_problem(account, check_in, private)
+        if stuck_private:
+            problems[stuck_private[0]] = (f"Immich backup at risk: {account}", stuck_private[1])
         alerted = alerted_before(before, now)
         alerted_at = {}
         for order, (problem, (subject, sentence)) in enumerate(problems.items()):
@@ -221,7 +282,8 @@ def check_in_alerts(previous_state, new, now):
             alerted_at[problem] = now.isoformat() if due else alerted[problem]
             if due:
                 alerts.append((account, order, subject, f"{sentence}\n{check_in_context(check_in)}"))
-        state[owner] = {"receivedAt": check_in["receivedAt"], "waitingSince": waiting, "alertedAt": alerted_at}
+        state[owner] = {"receivedAt": check_in["receivedAt"], "waitingSince": waiting, "privateWaiting": private,
+                        "alertedAt": alerted_at}
     return [(subject, body) for _, _, subject, body in sorted(alerts)], state
 
 
@@ -260,13 +322,15 @@ def main():
         previous = None
     alerts, current["checkInAlerts"] = check_in_alerts(
         (previous or {}).get("checkInAlerts", {}), current, current_time())
+    server_alerts, current["damagedOriginalsAlert"] = damaged_originals_alert(
+        (previous or {}).get("damagedOriginalsAlert", {}), current, current_time())
     if previous is not None:
         grouped = uploads_by_account(previous, current)
         if grouped:
             publish(title(grouped), render(grouped))
         for subject, body in upload_failure_alerts(previous, current):
             publish(subject, body, priority="high", tags="immich-friend,warning")
-        for subject, body in alerts:
+        for subject, body in [*alerts, *server_alerts]:
             publish(subject, body, priority="high", tags="immich-friend,warning")
     temporary = state_path + ".tmp"
     with open(temporary, "w") as f:

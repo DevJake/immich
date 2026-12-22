@@ -10,6 +10,7 @@ class BackupCheckInService {
     this._repository,
     this._store, {
     required this._visibleWaiting,
+    required this._privateWaiting,
     required this._visibleRefused,
     required this._deviceState,
     required this._photoPermission,
@@ -22,6 +23,7 @@ class BackupCheckInService {
   final BackupCheckInApiRepository _repository;
   final StoreService _store;
   final Future<int> Function(String userId) _visibleWaiting;
+  final Future<int> Function(String userId) _privateWaiting;
   final Future<int> Function(String userId) _visibleRefused;
   final Future<BackupDeviceState> Function() _deviceState;
   final Future<DevicePermissionStatus> Function() _photoPermission;
@@ -44,9 +46,8 @@ class BackupCheckInService {
       if (last != null && now.difference(last) < minInterval) {
         return;
       }
-      final checkIn = await _collect(userId);
+      await _repository.checkIn(await _collect(userId));
       await _store.put(StoreKey.lastBackupCheckInAt, now);
-      await _repository.checkIn(checkIn);
     } catch (error) {
       _log.warning('Could not check in after the backup run', error);
     }
@@ -58,6 +59,7 @@ class BackupCheckInService {
       appVersion: await _appVersion(),
       lastUploadAt: _store.tryGet(StoreKey.lastTimelineUploadAt),
       waitingCount: await _visibleWaiting(userId),
+      privateWaitingCount: await _privateWaiting(userId),
       refusedCount: await _visibleRefused(userId),
       backgroundRefreshAvailable: device.backgroundRefreshAvailable,
       lowPowerMode: device.lowPowerMode,

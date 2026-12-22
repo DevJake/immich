@@ -22,6 +22,7 @@ export class BackupCheckInService extends BaseService {
       appVersion: dto.appVersion,
       lastUploadAt: dto.lastUploadAt,
       waitingCount: dto.waitingCount,
+      privateWaitingCount: dto.privateWaitingCount ?? 0,
       refusedCount: dto.refusedCount ?? 0,
       backgroundRefreshAvailable: dto.backgroundRefreshAvailable,
       lowPowerMode: dto.lowPowerMode,
