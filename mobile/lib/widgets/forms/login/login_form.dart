@@ -18,6 +18,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/models/auth/login_response.model.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_keeper.provider.dart';
 import 'package:immich_mobile/providers/backup/zero_config_backup.provider.dart';
 import 'package:immich_mobile/providers/feature_message.provider.dart';
 import 'package:immich_mobile/providers/gallery_permission.provider.dart';
@@ -215,15 +216,25 @@ class LoginForm extends HookConsumerWidget {
       final zeroConfigBackup = ref.read(zeroConfigBackupProvider);
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
 
-      await backgroundManager.syncLocal(full: true);
-      await backgroundManager.syncRemote();
-      await viewIntentHandler.flushDeferredViewIntent();
-      await backgroundManager.hashAssets();
+      final backupKeeper = ref.read(backupKeeperProvider);
 
-      final currentUser = Store.tryGet(StoreKey.currentUser);
-      if (currentUser != null) {
-        unawaited(zeroConfigBackup.startAfterLogin(currentUser.id));
+      await zeroConfigBackup.enable();
+      backupKeeper.start();
+      await backgroundManager.syncLocal(full: true);
+      final isSynced = await backgroundManager.syncRemote();
+      await viewIntentHandler.flushDeferredViewIntent();
+
+      void startBackup() {
+        final currentUser = Store.tryGet(StoreKey.currentUser);
+        if (currentUser != null && isSynced) {
+          unawaited(zeroConfigBackup.startAfterLogin(currentUser.id));
+        }
       }
+
+      final hashing = backgroundManager.hashAssets();
+      startBackup();
+      await hashing;
+      startBackup();
 
       await backgroundManager.syncLinkedAlbum();
     }

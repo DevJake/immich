@@ -104,6 +104,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
   StreamSubscription<TaskStatusUpdate>? _handedOffUploads;
   Timer? _ownershipRetry;
   Completer<void>? _cancelToken;
+  Completer<void>? _runningPass;
+  bool _passRequested = false;
 
   final _logger = Logger("BackupNotifier");
   final Map<String, Future<bool>> _privateUploads = {};
@@ -243,6 +245,39 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
 
+    await _runPass(userId, cancelToken);
+  }
+
+  Future<void> continueForegroundBackup(String userId) async {
+    final cancelToken = _cancelToken;
+    if (cancelToken == null) {
+      return startForegroundBackup(userId);
+    }
+    if (identical(_runningPass, cancelToken)) {
+      _passRequested = true;
+      return;
+    }
+    if (_ownershipRetry?.isActive ?? false) {
+      return;
+    }
+    await _runPass(userId, cancelToken);
+  }
+
+  Future<void> _runPass(String userId, Completer<void> cancelToken) async {
+    _runningPass = cancelToken;
+    try {
+      do {
+        _passRequested = false;
+        await _uploadOnce(userId, cancelToken);
+      } while (_passRequested && identical(_cancelToken, cancelToken) && mounted);
+    } finally {
+      if (identical(_runningPass, cancelToken)) {
+        _runningPass = null;
+      }
+    }
+  }
+
+  Future<void> _uploadOnce(String userId, Completer<void> cancelToken) async {
     await getBackupStatus(userId);
 
     if (CurrentPlatform.isIOS) {

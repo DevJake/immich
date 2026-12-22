@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -298,6 +299,44 @@ void main() {
     await lifeCycle.handleAppResume();
 
     verify(() => backgroundSync.syncLocal(full: true)).called(1);
+  });
+
+  group('while the app stays open', () {
+    setUp(() {
+      websocket.throwOnConnect = false;
+      serverVersion.complete();
+      when(() => backgroundSync.syncRemote()).thenAnswer((_) async => false);
+    });
+
+    void resume(FakeAsync async) {
+      unawaited(lifeCycle.handleAppPause());
+      async.flushMicrotasks();
+      unawaited(lifeCycle.handleAppResume());
+      async.elapse(const Duration(seconds: 5));
+      clearInteractions(backgroundSync);
+    }
+
+    test('a sync that failed on resume is tried again', () {
+      fakeAsync((async) {
+        resume(async);
+
+        async.elapse(const Duration(minutes: 5));
+
+        verify(() => backgroundSync.syncRemote()).called(greaterThan(1));
+        unawaited(lifeCycle.handleAppPause());
+      });
+    });
+
+    test('leaving the app ends the retries', () {
+      fakeAsync((async) {
+        resume(async);
+        unawaited(lifeCycle.handleAppPause());
+
+        async.elapse(const Duration(hours: 1));
+
+        verifyNever(() => backgroundSync.syncRemote());
+      });
+    });
   });
 
   test('first resume is skipped on a normal launch', () async {

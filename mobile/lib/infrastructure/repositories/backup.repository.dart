@@ -119,20 +119,20 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
         lae.id.isNotInQuery(_getExcludedSubquery());
   }
 
+  Expression<bool> _isWaiting($LocalAssetEntityTable lae, String userId) {
+    final uploaded = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.checksum.equalsExp(lae.checksum) & _db.remoteAssetEntity.ownerId.equals(userId));
+    return (_isPrivate(lae) | _inSelectedAlbum(lae)) & notExistsQuery(uploaded) & lae.unsupported.equals(false);
+  }
+
+  Expression<bool> _isPrivate($LocalAssetEntityTable lae) => lae.isHidden.equals(true) | lae.isSafetyNet.equals(true);
+
+  Future<int> countWaiting(String userId) =>
+      _db.localAssetEntity.count(where: (lae) => _isWaiting(lae, userId)).getSingle();
+
   Future<List<BackupCandidate>> getCandidates(String userId, {bool onlyHashed = true}) async {
-    final query = _db.localAssetEntity.select()
-      ..where(
-        (lae) =>
-            (lae.isHidden.equals(true) | lae.isSafetyNet.equals(true) | _inSelectedAlbum(lae)) &
-            notExistsQuery(
-              _db.remoteAssetEntity.selectOnly()
-                ..addColumns([_db.remoteAssetEntity.checksum])
-                ..where(
-                  _db.remoteAssetEntity.checksum.equalsExp(lae.checksum) & _db.remoteAssetEntity.ownerId.equals(userId),
-                ),
-            ),
-      )
-      ..where((lae) => lae.unsupported.equals(false));
+    final query = _db.localAssetEntity.select()..where((lae) => _isWaiting(lae, userId));
 
     if (onlyHashed) {
       query.where((lae) => lae.checksum.isNotNull());
