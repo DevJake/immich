@@ -238,6 +238,20 @@ void main() {
       final assets = await query.assetSource(0, 10);
       expect(assets.map((asset) => (asset as RemoteAsset).id), unorderedEquals([first.id, second.id]));
     });
+
+    test('locked folder: the video of a locked live photo is not a separate item', () async {
+      final user = await ctx.newUser();
+      final video = await ctx.newRemoteAsset(ownerId: user.id, type: .video, visibility: AssetVisibility.locked);
+      final still = await ctx.newRemoteAsset(
+        ownerId: user.id,
+        visibility: AssetVisibility.locked,
+        livePhotoVideoId: video.id,
+      );
+
+      final assets = await sut.locked(user.id, .day).assetSource(0, 10);
+
+      expect(assets.map((asset) => (asset as RemoteAsset).id), [still.id]);
+    });
   });
 
   group('localAlbum assets', () {
