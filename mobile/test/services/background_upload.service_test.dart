@@ -1142,6 +1142,7 @@ void main() {
     late Map<String, int> uploadSizes;
     late int freeBytes;
     late bool onWiFi;
+    late bool isServerReachable;
     late MockUploadFailureReportApiRepository reportApi;
     late MockDeviceAssetFileRepository deviceAssetFiles;
     late MockUploadTempFileRepository tempFiles;
@@ -1155,6 +1156,7 @@ void main() {
       uploadSizes = {};
       freeBytes = 100 * gib;
       onWiFi = true;
+      isServerReachable = true;
       reportApi = MockUploadFailureReportApiRepository();
       when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
       deviceAssetFiles = MockDeviceAssetFileRepository();
@@ -1179,6 +1181,7 @@ void main() {
         freeSpace: () async => freeBytes,
         hasWiFi: () async => onWiFi,
         tempFiles: tempFiles,
+        isServerReachable: () async => isServerReachable,
       );
       onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
       enqueued = stubUploads();
@@ -1250,6 +1253,55 @@ void main() {
       }
 
       expect(enqueued, hasLength(2));
+    });
+
+    group('server trouble', () {
+      setUp(() {
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [for (var i = 0; i < 40; i++) candidate('t$i', day: i)]);
+        for (var i = 0; i < 40; i++) {
+          sizes['t$i'] = 200 * mib;
+        }
+      });
+
+      Future<void> failAll(TaskException exception) async {
+        for (var next = 0; next < enqueued.length; next++) {
+          onStatus(TaskStatusUpdate(enqueued[next], TaskStatus.failed, exception));
+          await settle();
+        }
+      }
+
+      test('a rejected login ends the run instead of exporting the whole library', () async {
+        await runSut.startHandOff('user');
+        final firstLoad = enqueued.length;
+        expect(firstLoad, lessThan(40));
+
+        await failAll(TaskHttpException('Unauthorised', HttpStatus.unauthorized));
+
+        expect(enqueued, hasLength(firstLoad));
+      });
+
+      test('a server that cannot be reached ends the run, and the next run starts afresh', () async {
+        isServerReachable = false;
+        await runSut.startHandOff('user');
+
+        await failAll(TaskHttpException('Bad gateway', HttpStatus.badGateway));
+        expect(enqueued.length, lessThan(40));
+
+        isServerReachable = true;
+        final beforeNextRun = enqueued.length;
+        await runSut.startHandOff('user');
+        expect(enqueued.length, greaterThan(beforeNextRun));
+      });
+
+      test('a few files that always fail do not end the run while the server answers', () async {
+        await runSut.startHandOff('user');
+
+        await failAll(TaskHttpException('Internal error', HttpStatus.internalServerError));
+
+        expect({for (final task in enqueued) task.taskId}, hasLength(40));
+      });
     });
 
     test('temp files: on iOS every final state discards the files the upload used', () async {

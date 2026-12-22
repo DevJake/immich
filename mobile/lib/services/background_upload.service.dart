@@ -28,6 +28,7 @@ import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repo
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/upload_temp_file.repository.dart';
+import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -60,6 +61,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     hasWiFi: () async => (await ref.read(connectivityApiProvider).getCapabilities()).isUnmetered,
     tempFiles: ref.watch(uploadTempFileRepositoryProvider),
     onTimelineUpload: ref.watch(backupCheckInServiceProvider).recordTimelineUpload,
+    isServerReachable: ref.watch(apiServiceProvider).isServerReachable,
   );
 
   ref.onDispose(service.dispose);
@@ -122,6 +124,7 @@ class BackgroundUploadService {
     this._hasWiFi,
     UploadTempFileRepository? tempFiles,
     this._onTimelineUpload,
+    this._isServerReachable,
   }) : _tempFiles = tempFiles ?? UploadTempFileRepository(),
        _claims = claims ?? UploadClaims(),
        _fileSize = fileSize ?? _fileLength {
@@ -145,6 +148,7 @@ class BackgroundUploadService {
   final Future<int?> Function()? _freeSpace;
   final Future<bool> Function()? _hasWiFi;
   final Future<void> Function()? _onTimelineUpload;
+  final Future<bool> Function()? _isServerReachable;
   static const _enqueueChunkSize = 10;
   final Logger _logger = Logger('BackgroundUploadService');
 
@@ -159,11 +163,14 @@ class BackgroundUploadService {
 
   static const maxAttemptsPerRun = 2;
   static const settleAfterQuiet = Duration(minutes: 2);
+  static const _failuresBeforeServerCheck = 3;
 
   final PrivateUploadFailures _privateFailures = PrivateUploadFailures();
   final Set<String> _pendingPrivateTasks = {};
   final Map<String, int> _failedAttempts = {};
   final Set<String> _skippedForRun = {};
+  int _failuresInARow = 0;
+  bool _serverGone = false;
   final Set<String> _outstanding = {};
   final List<Completer<void>> _settleWaiters = [];
   Timer? _failureReportTimer;
@@ -223,6 +230,8 @@ class BackgroundUploadService {
     _visibleProgress = onVisibleProgress == null ? null : _VisibleProgress(onVisibleProgress);
     _failedAttempts.clear();
     _skippedForRun.clear();
+    _failuresInARow = 0;
+    _serverGone = false;
     return _requestTopUp();
   }
 
@@ -273,7 +282,7 @@ class BackgroundUploadService {
   }
 
   Future<void> _requestTopUp() {
-    if (_handOffUserId == null) {
+    if (_handOffUserId == null || _serverGone) {
       _checkSettled();
       return Future.value();
     }
@@ -301,12 +310,12 @@ class BackgroundUploadService {
         await uploadBackupCandidates(
           userId,
           byteCeiling: _handOffCeiling,
-          keepExporting: () => _handOffUserId == userId,
+          keepExporting: () => _handOffUserId == userId && !_serverGone,
         );
       } catch (error, stackTrace) {
         _logger.warning("Could not top up the background upload queue", error, stackTrace);
       }
-    } while (_topUpAgain);
+    } while (_topUpAgain && !_serverGone);
   }
 
   Future<void> uploadBackupCandidates(
@@ -693,8 +702,35 @@ class BackgroundUploadService {
         _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
       }
     }
+    await _stopWhenServerIsGone(update);
     _outstanding.remove(_taskKey(task));
     unawaited(_requestTopUp());
+  }
+
+  Future<void> _stopWhenServerIsGone(TaskStatusUpdate update) async {
+    final exception = update.exception;
+    final statusCode = exception is TaskHttpException ? exception.httpResponseCode : null;
+    if (statusCode == HttpStatus.unauthorized) {
+      _logger.warning("The server rejected the login, ending this run");
+      _serverGone = true;
+      return;
+    }
+    if (update.status == TaskStatus.complete || (statusCode != null && statusCode < HttpStatus.internalServerError)) {
+      _failuresInARow = 0;
+      return;
+    }
+    if (statusCode == null && exception is! TaskConnectionException) {
+      return;
+    }
+    _failuresInARow++;
+    if (_failuresInARow < _failuresBeforeServerCheck) {
+      return;
+    }
+    _failuresInARow = 0;
+    if (!(await _isServerReachable?.call() ?? true)) {
+      _logger.warning("The server cannot be reached, ending this run");
+      _serverGone = true;
+    }
   }
 
   Future<bool> _continueLivePhoto(TaskStatusUpdate update) async {
