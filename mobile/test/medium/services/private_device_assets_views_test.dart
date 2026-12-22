@@ -71,6 +71,7 @@ void main() {
     final permissions = MockPermissionRepository();
     when(() => permissions.hasManageMediaPermission()).thenAnswer((_) async => false);
     when(() => nativeSyncApi.checkpointSync()).thenAnswer((_) async {});
+    when(() => nativeSyncApi.clearSyncCheckpoint()).thenAnswer((_) async {});
     when(() => nativeSyncApi.getAlbums()).thenAnswer(
       (_) async => [
         PlatformAlbum(id: 'hidden', name: 'Hidden', isCloud: false, assetCount: 1, kind: PlatformAlbumKind.hidden),

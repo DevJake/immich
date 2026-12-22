@@ -93,9 +93,7 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     final assetsToDelete = CurrentPlatform.isIOS ? await _getUniqueAssetsInAlbum(albumId) : await getAssetIds(albumId);
     await _deleteAssets(assetsToDelete);
 
-    await _db.managers.localAlbumEntity
-        .filter((a) => a.id.equals(albumId) & a.backupSelection.equals(BackupSelection.none))
-        .delete();
+    await _db.managers.localAlbumEntity.filter((a) => a.id.equals(albumId)).delete();
   });
 
   Future<void> syncDeletes(String albumId, Iterable<String> assetIdsToKeep) async {
@@ -213,23 +211,10 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
         }
       });
 
-      if (CurrentPlatform.isAndroid) {
-        final deleteSmt = _db.localAssetEntity.delete();
-        deleteSmt.where((localAsset) {
-          final subQuery = _db.localAlbumAssetEntity.selectOnly()
-            ..addColumns([_db.localAlbumAssetEntity.assetId])
-            ..join([
-              innerJoin(_db.localAlbumEntity, _db.localAlbumAssetEntity.albumId.equalsExp(_db.localAlbumEntity.id)),
-            ]);
-          subQuery.where(_db.localAlbumEntity.marker_.isNotNull());
-          return localAsset.id.isInQuery(subQuery);
-        });
-        await deleteSmt.go();
+      final goneFromDevice = await _db.managers.localAlbumEntity.filter((album) => album.marker_.isNotNull()).get();
+      for (final album in goneFromDevice) {
+        await deleteAlbum(album.id);
       }
-
-      await _db.localAlbumEntity.deleteWhere(
-        (f) => f.marker_.isNotNull() & f.backupSelection.equalsValue(BackupSelection.none),
-      );
     });
   }
 

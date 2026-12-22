@@ -95,18 +95,20 @@ class LocalSyncService {
       }
 
       if (CurrentPlatform.isIOS) {
-        final cloudAlbums = deviceAlbums.where((a) => a.isCloud).toLocalAlbums();
-        for (final album in cloudAlbums) {
+        final dbAlbumsById = {for (final album in dbAlbums) album.id: album};
+        for (final album in deviceAlbums.toLocalAlbums()) {
           if (_isCancelled) {
-            _log.warning("Local sync cancelled. Stopped processing cloud albums.");
+            _log.warning("Local sync cancelled. Stopped processing albums.");
             return;
           }
-          final dbAlbum = dbAlbums.firstWhereOrNull((a) => a.id == album.id);
+          final dbAlbum = dbAlbumsById[album.id];
           if (dbAlbum == null) {
-            _log.warning("Cloud album ${album.name} not found in local database. Skipping sync.");
+            _log.warning("Album ${album.name} not found in local database. Skipping sync.");
             continue;
           }
-          await updateAlbum(dbAlbum, album);
+          if (album.isIosSharedAlbum || album.assetCount != dbAlbum.assetCount) {
+            await updateAlbum(dbAlbum, album);
+          }
         }
 
         await _resolveCloudIds(newAssets);

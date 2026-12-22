@@ -44,6 +44,24 @@ class FakePhoneLibrary extends Mock implements NativeSyncApi {
     _history.add((updated: {}, deleted: {}));
   }
 
+  void revealHidden(String albumId, Set<String> ids) {
+    for (final id in ids) {
+      assets[id] = PlatformAsset(
+        id: id,
+        name: '$id.jpg',
+        type: 1,
+        createdAt: 500,
+        updatedAt: 500,
+        durationMs: 0,
+        orientation: 0,
+        isFavorite: false,
+        playbackStyle: PlatformAssetPlaybackStyle.image,
+        isHidden: true,
+      );
+    }
+    addAlbum(albumId, kind: PlatformAlbumKind.hidden, assetIds: ids);
+  }
+
   @override
   Future<bool> shouldFullSync() async => _checkpoint == null;
 
