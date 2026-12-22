@@ -289,8 +289,8 @@ void main() {
       await (ctx.db.update(ctx.db.localAssetEntity)..where((row) => row.id.equals(unhashed.id))).write(
         const LocalAssetEntityCompanion(checksum: Value(null)),
       );
-      final remote = await ctx.newRemoteAsset(ownerId: userId);
-      await ctx.newLocalAsset(checksum: remote.checksum, isHidden: true);
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.locked);
+      await ctx.newLocalAsset(checksum: locked.checksum, isHidden: true);
 
       expect(await sut.countPrivateWaiting(userId), 3);
       expect(await sut.countWaiting(userId), 4);

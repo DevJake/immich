@@ -167,8 +167,9 @@ def private_problem(account, check_in, private):
     if without_progress >= NO_UPLOAD_AFTER:
         hours = int(without_progress.total_seconds() // 3600)
         return "private-not-uploading", (
-            f"Immich: {account}'s phone has uploaded no {PRIVATE_ITEMS} for {hours} hours,"
-            f" with {private['count']} waiting. Videos wait for Wi-Fi, so this can be normal while away from it.")
+            f"Immich: {account}'s phone has secured no {PRIVATE_ITEMS} for {hours} hours,"
+            f" with {private['count']} waiting. Hidden photos already on the server may still show in the timeline."
+            " Videos wait for Wi-Fi, so this can be normal while away from it.")
     waited = received_at - parse_time(private["since"])
     if waited >= NOT_CAUGHT_UP_AFTER:
         return "private-not-caught-up", (
@@ -267,7 +268,8 @@ def check_in_alerts(previous_state, new, now):
         if silent_for >= STALL_AFTER:
             problems[f"stalled {check_in['receivedAt']}"] = (
                 f"Immich backup stalled: {account}",
-                f"Immich: {account}'s phone has not checked in for {int(silent_for.total_seconds() // 3600)} hours.")
+                f"Immich: {account}'s phone has not checked in for {int(silent_for.total_seconds() // 3600)} hours."
+                " If Immich no longer opens, refresh it in AltStore; otherwise open it once.")
         for condition in check_in_conditions(check_in, waiting, now):
             problems[condition] = (
                 f"Immich backup at risk: {account}", condition_sentence(account, condition, check_in, waiting))

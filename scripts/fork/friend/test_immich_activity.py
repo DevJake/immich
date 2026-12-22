@@ -122,7 +122,8 @@ class CheckInAlertTest(unittest.TestCase):
                          [("high", "Immich backup stalled: jake"), ("high", "Immich backup stalled: loui")])
         self.assertEqual(
             stalled[1]["body"],
-            "Immich: loui's phone has not checked in for 48 hours.\n"
+            "Immich: loui's phone has not checked in for 48 hours."
+            " If Immich no longer opens, refresh it in AltStore; otherwise open it once.\n"
             "last check-in 2026-12-20T10:00:00.000Z, last upload 2026-12-20T09:55:00.000Z,"
             " 12 timeline items waiting, app 4.0.0",
         )
@@ -247,7 +248,8 @@ class CheckInAlertTest(unittest.TestCase):
                          [(22, "high", "Immich backup at risk: loui")])
         self.assertEqual(
             sent[0][1]["body"].split("\n")[0],
-            "Immich: loui's phone has uploaded no private items (Hidden or Safety Net) for 48 hours, with 5 waiting."
+            "Immich: loui's phone has secured no private items (Hidden or Safety Net) for 48 hours, with 5 waiting."
+            " Hidden photos already on the server may still show in the timeline."
             " Videos wait for Wi-Fi, so this can be normal while away from it.",
         )
 
