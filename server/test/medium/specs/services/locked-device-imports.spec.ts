@@ -77,6 +77,9 @@ const timeBucket = '2024-03-01';
 const ownerAuth = (user: { id: string; isAdmin?: boolean }) =>
   factory.auth({ user: { id: user.id, isAdmin: user.isAdmin ?? false }, session: { hasElevatedPermission: true } });
 
+const phoneAuth = (user: { id: string }) =>
+  factory.auth({ user: { id: user.id, isAdmin: false }, session: { hasElevatedPermission: false } });
+
 const viewAsAuth = (target: { id: string }, adminId: string): AuthDto => {
   const auth = ownerAuth(target);
   auth.session = { ...auth.session!, viewAsBy: adminId };
@@ -254,6 +257,33 @@ describe('locked device imports', () => {
     await ctx.newExif({ assetId: lockedInImmich.id, make: 'Canon' });
 
     await expect(lockedBucketIds(auth)).resolves.toEqual([lockedInImmich.id]);
+  });
+
+  it('a phone whose locked folder is shut uploads both halves of a Hidden Live Photo', async () => {
+    const { sut, ctx } = assetMediaService();
+    const { user } = await ctx.newUser();
+    const auth = phoneAuth(user);
+    const upload = (path: string, livePhotoVideoId?: string) =>
+      sut.uploadAsset(
+        auth,
+        {
+          fileCreatedAt: new Date('2024-03-05'),
+          fileModifiedAt: new Date('2024-03-05'),
+          visibility: AssetVisibility.Locked,
+          metadata: [deviceImportMarker],
+          livePhotoVideoId,
+          assetData: Buffer.from('data'),
+        },
+        mediumFactory.uploadFile({ originalPath: path }),
+      );
+
+    const video = await upload('/data/IMG_0001.mov');
+    const still = await upload('/data/IMG_0001.heic', video.id);
+
+    await expect(ctx.get(AssetRepository).getById(still.id)).resolves.toMatchObject({
+      visibility: AssetVisibility.Locked,
+      livePhotoVideoId: video.id,
+    });
   });
 
   it('the metadata update API marks an asset as a device import', async () => {

@@ -2,7 +2,7 @@ import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { AuthSharedLink } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
-import { AlbumUserRole, Permission } from 'src/enum.js';
+import { AlbumUserRole, AssetVisibility, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 
@@ -101,12 +101,22 @@ export const checkPersonAccess = async (
   }
 };
 
-export const requireLivePhotoAccess = async (access: AccessRepository, auth: AuthDto, livePhotoVideoId: string) => {
+export const requireLivePhotoAccess = async (
+  access: AccessRepository,
+  auth: AuthDto,
+  { livePhotoVideoId, visibility }: { livePhotoVideoId: string; visibility?: AssetVisibility },
+) => {
+  const ids = new Set([livePhotoVideoId]);
   if (!auth.sharedLink) {
-    return requireAccess(access, { auth, permission: Permission.AssetUpdate, ids: [livePhotoVideoId] });
+    if (visibility === AssetVisibility.Locked) {
+      const ownedIncludingLocked = await access.asset.checkOwnerAccess(auth.user.id, ids, true);
+      if (ownedIncludingLocked.has(livePhotoVideoId)) {
+        return;
+      }
+    }
+    return requireAccess(access, { auth, permission: Permission.AssetUpdate, ids });
   }
 
-  const ids = new Set([livePhotoVideoId]);
   const [linked, owned] = await Promise.all([
     access.asset.checkSharedLinkAccess(auth.sharedLink.id, ids),
     access.asset.checkOwnerAccess(auth.user.id, ids, false),

@@ -147,7 +147,10 @@ export class AssetMediaService extends BaseService {
       requireQuota(auth, file.size);
 
       if (dto.livePhotoVideoId) {
-        await requireLivePhotoAccess(this.accessRepository, auth, dto.livePhotoVideoId);
+        await requireLivePhotoAccess(this.accessRepository, auth, {
+          livePhotoVideoId: dto.livePhotoVideoId,
+          visibility: dto.visibility,
+        });
         await onBeforeLink(
           { asset: this.assetRepository, event: this.eventRepository },
           { userId: auth.user.id, livePhotoVideoId: dto.livePhotoVideoId },
