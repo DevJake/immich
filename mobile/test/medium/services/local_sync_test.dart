@@ -46,6 +46,37 @@ void main() {
   Future<Set<String>> photosIn(String albumId) async =>
       (await LocalAlbumRepository(ctx.db).getAssetIds(albumId)).toSet();
 
+  group('photos changed while a scan is running', () {
+    test('a photo taken during a full scan is found by the next sync', () async {
+      phone.onReadAlbum = (albumId) {
+        if (albumId == 'recents') {
+          phone.onReadAlbum = null;
+          scheduleMicrotask(() => phone.takePhoto('sunset'));
+        }
+      };
+
+      await sync().sync(full: true);
+      await sync().sync();
+
+      expect(await knownPhotos(), {'beach', 'dinner', 'sunset'});
+    });
+
+    test('an edit made while changes are being read is found by the next sync', () async {
+      await sync().sync(full: true);
+      phone.takePhoto('sunset');
+      phone.onChangesRead = () {
+        phone.onChangesRead = null;
+        phone.editPhoto('sunset', editedAt: 5000);
+      };
+
+      await sync().sync();
+      await sync().sync();
+
+      final sunset = await ctx.db.managers.localAssetEntity.filter((asset) => asset.id.equals('sunset')).getSingle();
+      expect(sunset.updatedAt.millisecondsSinceEpoch, 5000 * 1000);
+    });
+  });
+
   group('interrupted first scan', () {
     test('photos skipped by a cancelled scan are found by the next sync', () async {
       final cancellation = Completer<void>();

@@ -9,13 +9,20 @@ class FakePhoneLibrary extends Mock implements NativeSyncApi {
   final Set<String> unreadableAlbums = {};
   final List<({Set<String> updated, Set<String> deleted})> _history = [];
   int? _checkpoint;
+  int? _scanStart;
   void Function(String albumId)? onReadAlbum;
+  void Function()? onChangesRead;
 
   bool get hasCheckpoint => _checkpoint != null;
 
   void addAlbum(String id, {PlatformAlbumKind kind = PlatformAlbumKind.user, Set<String> assetIds = const {}}) {
     albums[id] = (id: id, kind: kind, assetIds: {...assetIds});
     _history.add((updated: {}, deleted: {}));
+  }
+
+  void editPhoto(String id, {required int editedAt}) {
+    assets[id] = PlatformAsset.decode(assets[id]!.encode())..updatedAt = editedAt;
+    _history.add((updated: {id}, deleted: {}));
   }
 
   void removeAlbum(String id) {
@@ -66,10 +73,16 @@ class FakePhoneLibrary extends Mock implements NativeSyncApi {
   Future<bool> shouldFullSync() async => _checkpoint == null;
 
   @override
-  Future<void> checkpointSync() async => _checkpoint = _history.length;
+  Future<void> checkpointSync() async {
+    _checkpoint = _scanStart ?? _history.length;
+    _scanStart = null;
+  }
 
   @override
-  Future<void> clearSyncCheckpoint() async => _checkpoint = null;
+  Future<void> clearSyncCheckpoint() async {
+    _checkpoint = null;
+    _scanStart = _history.length;
+  }
 
   @override
   Future<void> cancelSync() async {}
@@ -77,8 +90,9 @@ class FakePhoneLibrary extends Mock implements NativeSyncApi {
   @override
   Future<SyncDelta> getMediaChanges() async {
     final changes = _history.skip(_checkpoint!).toList();
-    final updated = {for (final change in changes) ...change.updated}.where(assets.containsKey);
-    return SyncDelta(
+    _scanStart = _history.length;
+    final updated = {for (final change in changes) ...change.updated}.where(assets.containsKey).toList();
+    final delta = SyncDelta(
       hasChanges: changes.isNotEmpty,
       updates: [for (final id in updated) assets[id]!],
       deletes: [for (final change in changes) ...change.deleted],
@@ -90,6 +104,8 @@ class FakePhoneLibrary extends Mock implements NativeSyncApi {
           ],
       },
     );
+    onChangesRead?.call();
+    return delta;
   }
 
   @override
