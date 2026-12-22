@@ -70,7 +70,11 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
     progressHandler?(completed, total)
   }
 
-  func close(graceSeconds: Double = BackgroundRun.expiryGraceSeconds) {
+  func close() {
+    close(graceSeconds: BackgroundRun.expiryGraceSeconds)
+  }
+
+  private func close(graceSeconds: Double) {
     lifecycle.close(graceSeconds: graceSeconds) { onCancelled in
       flutterApi?.cancel { _ in onCancelled() }
     }
