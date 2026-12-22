@@ -55,7 +55,7 @@ import {
   withTags,
 } from 'src/utils/database.js';
 import { isNotLockedDeviceImport } from 'src/utils/device-import.js';
-import { isSafetyNet } from 'src/utils/safety-net.js';
+import { isNotLockedMotionPart, isSafetyNet } from 'src/utils/safety-net.js';
 
 export type AssetStats = Record<AssetType, number>;
 
@@ -740,6 +740,7 @@ export class AssetRepository {
       .$if(visibility === undefined, withDefaultVisibility)
       .$if(!!visibility, (qb) => qb.where('asset.visibility', '=', visibility!))
       .$if(!!hideLockedDeviceImports, (qb) => qb.where(isNotLockedDeviceImport))
+      .$if(visibility === AssetVisibility.Locked, (qb) => qb.where(isNotLockedMotionPart))
       .$if(isFavorite !== undefined, (qb) => qb.where('isFavorite', '=', isFavorite!))
       .$if(!!isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
       .where('deletedAt', isTrashed ? 'is not' : 'is', null)
@@ -799,6 +800,7 @@ export class AssetRepository {
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
           .$if(!!options.safetyNet, withSafetyNet)
           .$if(!!options.hideLockedDeviceImports, (qb) => qb.where(isNotLockedDeviceImport))
+          .$if(options.visibility === AssetVisibility.Locked, (qb) => qb.where(isNotLockedMotionPart))
           .$if(!!options.albumId, (qb) =>
             qb
               .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
@@ -882,6 +884,7 @@ export class AssetRepository {
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
           .$if(!!options.safetyNet, withSafetyNet)
           .$if(!!options.hideLockedDeviceImports, (qb) => qb.where(isNotLockedDeviceImport))
+          .$if(options.visibility === AssetVisibility.Locked, (qb) => qb.where(isNotLockedMotionPart))
           .$if(!!options.bbox, (qb) => {
             const bbox = options.bbox!;
             const circle = getBoundingCircle(bbox);

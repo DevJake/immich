@@ -1,7 +1,7 @@
 import { Kysely } from 'kysely';
 import { AssetMediaStatus, AssetRejectReason, AssetUploadAction } from 'src/dtos/asset-media-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetMetadataKey, AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
+import { AssetMetadataKey, AssetType, AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -284,6 +284,42 @@ describe('locked device imports', () => {
       visibility: AssetVisibility.Locked,
       livePhotoVideoId: video.id,
     });
+  });
+
+  it('the video of a locked Live Photo is not listed beside its photo', async () => {
+    const { ctx } = timelineService();
+    const { user: admin } = await ctx.newUser({ isAdmin: true });
+    const { user } = await ctx.newUser();
+    const { asset: video } = await ctx.newAsset({
+      ownerId: user.id,
+      type: AssetType.Video,
+      visibility: AssetVisibility.Locked,
+      localDateTime: new Date('2024-03-05'),
+    });
+    const { asset: still } = await ctx.newAsset({
+      ownerId: user.id,
+      visibility: AssetVisibility.Locked,
+      localDateTime: new Date('2024-03-05'),
+      livePhotoVideoId: video.id,
+    });
+    for (const { id } of [video, still]) {
+      await ctx.newExif({ assetId: id, make: 'Apple', fileSizeInByte: 5000 });
+    }
+
+    for (const auth of [ownerAuth(user), viewAsAuth(user, admin.id)]) {
+      await expect(lockedBucketIds(auth)).resolves.toEqual([still.id]);
+      await expect(lockedBucketCount(auth)).resolves.toBe(1);
+      await expect(lockedStatistics(auth)).resolves.toBe(1);
+      await expect(lockedSearchIds(auth)).resolves.toEqual({
+        legacy: [still.id],
+        unfiltered: [still.id],
+        random: [still.id],
+        large: [still.id],
+        statistics: 1,
+        newShape: [still.id],
+        newShapeStatistics: 1,
+      });
+    }
   });
 
   it('the metadata update API marks an asset as a device import', async () => {

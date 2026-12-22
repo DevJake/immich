@@ -510,6 +510,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
 order by
   "asset"."fileCreatedAt" desc,
   "asset"."id" desc
@@ -557,6 +568,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -635,6 +657,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and "asset_exif"."city" = $4
 order by
   "asset"."fileCreatedAt" desc,
@@ -684,6 +717,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -749,6 +793,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and f_unaccent ("asset_exif"."description") ilike ('%' || f_unaccent ($4) || '%')
 order by
   "asset"."fileCreatedAt" desc,
@@ -798,6 +853,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -862,6 +928,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and f_unaccent ("asset"."originalFileName") ilike (f_unaccent ($4) || '%')
 order by
   "asset"."fileCreatedAt" desc,
@@ -910,6 +987,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -980,6 +1068,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and exists (
     select
     from
@@ -1035,6 +1134,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1112,6 +1222,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and exists (
     select
     from
@@ -1167,6 +1288,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1231,6 +1363,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1308,6 +1451,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and not exists (
     select
     from
@@ -1362,6 +1516,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1435,6 +1600,17 @@ where
     )
   )
   and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
     "asset_exif"."fileSizeInByte" <= $4
     and "asset_exif"."fileSizeInByte" >= $5
   )
@@ -1485,6 +1661,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1550,6 +1737,17 @@ where
     )
   )
   and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
     "asset"."fileCreatedAt" < $4
     and "asset"."fileCreatedAt" >= $5
   )
@@ -1602,6 +1800,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1709,6 +1918,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
 order by
   "asset_exif"."rating" asc nulls last,
   "asset"."id" asc
@@ -1756,6 +1976,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1823,6 +2054,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -1904,6 +2146,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and "asset"."isFavorite" = $4
   and ("asset"."fileCreatedAt", "asset"."id") < ($5, $6::uuid)
 order by
@@ -1955,6 +2208,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -2025,6 +2289,17 @@ where
     )
   )
   and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
     "asset_exif"."rating" is null
     and "asset"."id" < $4::uuid
   )
@@ -2083,6 +2358,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
 order by
   random()
 limit
@@ -2129,6 +2415,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -2197,6 +2494,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
 order by
   smart_search.embedding <=> $5
 limit
@@ -2249,6 +2557,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -2321,6 +2640,17 @@ where
         "motion_still"."livePhotoVideoId" = "asset"."id"
     )
   )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
   and smart_search.embedding <=> $5 > $6
 order by
   smart_search.embedding <=> $7
@@ -2342,6 +2672,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from
@@ -2375,6 +2716,17 @@ where
     )
   )
   and (
+    "asset"."visibility" != 'locked'
+    or not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
     "asset"."fileCreatedAt" < $4
     and "asset"."fileCreatedAt" >= $5
     and "asset_exif"."fileSizeInByte" >= $6
@@ -2394,6 +2746,17 @@ where
   and not (
     "asset"."visibility" = 'hidden'
     and not exists (
+      select
+        "motion_still"."id"
+      from
+        "asset" as "motion_still"
+      where
+        "motion_still"."livePhotoVideoId" = "asset"."id"
+    )
+  )
+  and (
+    "asset"."visibility" != 'locked'
+    or not exists (
       select
         "motion_still"."id"
       from

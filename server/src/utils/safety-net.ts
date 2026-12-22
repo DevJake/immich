@@ -10,6 +10,9 @@ const stillsOfMotionPart = (eb: ExpressionBuilder<DB, 'asset'>) =>
 
 export const isLivePhotoMotionPart = (eb: ExpressionBuilder<DB, 'asset'>) => eb.exists(stillsOfMotionPart(eb));
 
+export const isNotLockedMotionPart = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  eb.or([eb('asset.visibility', '!=', sql.lit(AssetVisibility.Locked)), eb.not(isLivePhotoMotionPart(eb))]);
+
 export const isSafetyNet = (eb: ExpressionBuilder<DB, 'asset'>) =>
   eb.and([eb('asset.visibility', '=', sql.lit(AssetVisibility.Hidden)), eb.not(isLivePhotoMotionPart(eb))]);
 
