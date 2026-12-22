@@ -1,12 +1,17 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
+import 'package:immich_mobile/domain/services/server_hold.service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/local_asset.repository.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 
 final cleanupServiceProvider = Provider<CleanupService>((ref) {
-  return CleanupService(ref.watch(driftProvider).localAssetRepository, ref.watch(assetMediaRepositoryProvider));
+  return CleanupService(
+    ref.watch(driftProvider).localAssetRepository,
+    ref.watch(assetMediaRepositoryProvider),
+    ref.watch(serverHoldServiceProvider),
+  );
 });
 
 class CleanupService {
@@ -15,7 +20,9 @@ class CleanupService {
   final LocalAssetRepository _localAssetRepository;
   final AssetMediaRepository _assetMediaRepository;
 
-  const CleanupService(this._localAssetRepository, this._assetMediaRepository);
+  final ServerHoldService _serverHold;
+
+  const CleanupService(this._localAssetRepository, this._assetMediaRepository, this._serverHold);
 
   Future<RemovalCandidatesResult> getRemovalCandidates(
     String userId,
@@ -23,7 +30,8 @@ class CleanupService {
     AssetKeepType keepMediaType = AssetKeepType.none,
     bool keepFavorites = true,
     Set<String> keepAlbumIds = const {},
-  }) {
+  }) async {
+    await _serverHold.recheck(userId);
     return _localAssetRepository.getRemovalCandidates(
       userId,
       cutoffDate,

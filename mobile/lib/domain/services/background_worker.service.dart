@@ -157,11 +157,12 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
       }
 
       final remoteSync = _remoteSyncService.sync();
+      final hashing = _localSyncService.sync().then((_) => _hashService.hashAssets());
       final all = Future.wait<dynamic>([
-        _localSyncService.sync(),
+        hashing,
         remoteSync,
-        _hashService.hashAssets(),
         _handleBackup(
+          hashing: hashing,
           remoteSync: remoteSync.then((ok) => ok && !_cancellationToken.isCompleted).catchError((_) => false),
           byteCeiling: isRefresh ? UploadByteBudget.refreshCeiling : UploadByteBudget.processingCeiling,
         ),
@@ -309,6 +310,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
 
   Future<bool> _handleBackup({
     required Future<bool> remoteSync,
+    Future<void>? hashing,
     int byteCeiling = UploadByteBudget.processingCeiling,
   }) async {
     final needsRetry = await runZonedGuarded(() async {
@@ -334,6 +336,7 @@ class BackgroundWorkerBgService extends BackgroundWorkerFlutterApi {
               currentUser.id,
               remoteSync,
               byteCeiling: byteCeiling,
+              hashing: hashing,
               onVisibleProgress: _reportProgress,
               until: _cancellationToken.future,
             );

@@ -147,7 +147,10 @@ export class AssetMediaService extends BaseService {
       requireQuota(auth, file.size);
 
       if (dto.livePhotoVideoId) {
-        await requireLivePhotoAccess(this.accessRepository, auth, dto.livePhotoVideoId);
+        await requireLivePhotoAccess(this.accessRepository, auth, {
+          livePhotoVideoId: dto.livePhotoVideoId,
+          visibility: dto.visibility,
+        });
         await onBeforeLink(
           { asset: this.assetRepository, event: this.eventRepository },
           { userId: auth.user.id, livePhotoVideoId: dto.livePhotoVideoId },
@@ -218,6 +221,8 @@ export class AssetMediaService extends BaseService {
 
         if (auth.sharedLink) {
           await this.addToSharedLink(auth.sharedLink, duplicateId);
+        } else if (dto.livePhotoVideoId) {
+          await this.addMissingLivePhotoVideo(auth, duplicateId, dto.livePhotoVideoId);
         }
 
         this.logger.debug(`Duplicate asset upload rejected: existing asset ${duplicateId}`);
@@ -232,6 +237,19 @@ export class AssetMediaService extends BaseService {
       this.logger.error(`Error uploading file ${error}`, error?.stack);
       throw error;
     }
+  }
+
+  private async addMissingLivePhotoVideo(auth: AuthDto, stillId: string, livePhotoVideoId: string): Promise<void> {
+    const still = await this.assetRepository.linkMissingLivePhotoVideo(stillId, livePhotoVideoId);
+    if (!still) {
+      return;
+    }
+
+    if (still.visibility === AssetVisibility.Locked) {
+      await this.assetRepository.update({ id: livePhotoVideoId, visibility: AssetVisibility.Locked });
+    }
+    await this.eventRepository.emit('AssetHide', { assetId: livePhotoVideoId, userId: auth.user.id });
+    this.logger.log(`Added the missing video ${livePhotoVideoId} to live photo ${stillId}`);
   }
 
   async downloadOriginal(auth: AuthDto, id: string, dto: AssetDownloadOriginalDto): Promise<ImmichFileResponse> {

@@ -15,6 +15,7 @@ import 'package:immich_mobile/providers/haptic_feedback.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/utils/bytes_units.dart';
+import 'package:immich_mobile/utils/error_handler.dart';
 import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -121,7 +122,12 @@ class _FreeUpSpaceSettingsState extends ConsumerState<FreeUpSpaceSettings> {
   Future<void> _scanAssets() async {
     ref.read(hapticFeedbackProvider.notifier).mediumImpact();
 
-    await ref.read(cleanupProvider.notifier).scanAssets();
+    try {
+      await ref.read(cleanupProvider.notifier).scanAssets();
+    } catch (error, stack) {
+      handleError(error, stack: stack, description: "Failed to find photos that are safe to delete");
+      return;
+    }
     if (!mounted) {
       return;
     }

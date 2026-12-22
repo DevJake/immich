@@ -4,6 +4,7 @@ import { UploadFailureReportDto } from 'src/dtos/upload-failure.dto.js';
 import { ImmichHeader, Permission, SystemMetadataKey } from 'src/enum.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -20,7 +21,14 @@ let defaultDatabase: Kysely<DB>;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
-const real = [ApiKeyRepository, CryptoRepository, SessionRepository, SystemMetadataRepository, UserRepository];
+const real = [
+  ApiKeyRepository,
+  CryptoRepository,
+  DatabaseRepository,
+  SessionRepository,
+  SystemMetadataRepository,
+  UserRepository,
+];
 const mock = [LoggingRepository, EventRepository];
 
 const setup = () => newMediumService(UploadFailureService, { database: defaultDatabase, real, mock });
@@ -50,6 +58,16 @@ const reportingRoute = {
 
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
+});
+
+it('upload failures medium: phones that report at the same moment all keep their reports', async () => {
+  const { sut, ctx } = setup();
+  const phones = await Promise.all(Array.from({ length: 5 }, () => ctx.newUser()));
+
+  await Promise.all(phones.map(({ user }) => sut.report(factory.auth({ user: { id: user.id } }), report())));
+
+  const stored = await Promise.all(phones.map(({ user }) => storedFor(user.id)));
+  expect(stored.map((reports) => reports.length)).toEqual([1, 1, 1, 1, 1]);
 });
 
 it('upload failures medium: a report is stored only under the calling user', async () => {

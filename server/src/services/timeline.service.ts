@@ -6,7 +6,7 @@ import { TimeBucketOptions } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
-import { isAdminStartedViewAs, lockedDeviceImportsOption } from 'src/utils/device-import.js';
+import { isAdminOrAdminViewingAs, lockedDeviceImportsOption } from 'src/utils/device-import.js';
 
 @Injectable()
 export class TimelineService extends BaseService {
@@ -61,17 +61,9 @@ export class TimelineService extends BaseService {
   }
 
   private async requireHiddenAccess(auth: AuthDto) {
-    if (auth.sharedLink || !(await this.isAdminOrAdminViewingAs(auth))) {
+    if (auth.sharedLink || !(await isAdminOrAdminViewingAs(auth, this.userRepository))) {
       throw new ForbiddenException('Only an admin, or an admin viewing as a user, can see hidden assets');
     }
-  }
-
-  private async isAdminOrAdminViewingAs(auth: AuthDto) {
-    if (!auth.session?.viewAsBy) {
-      return auth.user.isAdmin;
-    }
-
-    return isAdminStartedViewAs(auth, this.userRepository);
   }
 
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {

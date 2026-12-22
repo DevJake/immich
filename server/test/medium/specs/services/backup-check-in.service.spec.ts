@@ -4,6 +4,7 @@ import { BackupCheckInDto } from 'src/dtos/backup-check-in.dto.js';
 import { ImmichHeader, Permission, SystemMetadataKey } from 'src/enum.js';
 import { ApiKeyRepository } from 'src/repositories/api-key.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
@@ -20,7 +21,14 @@ let defaultDatabase: Kysely<DB>;
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
-const real = [ApiKeyRepository, CryptoRepository, SessionRepository, SystemMetadataRepository, UserRepository];
+const real = [
+  ApiKeyRepository,
+  CryptoRepository,
+  DatabaseRepository,
+  SessionRepository,
+  SystemMetadataRepository,
+  UserRepository,
+];
 const mock = [LoggingRepository, EventRepository];
 
 const setup = () => newMediumService(BackupCheckInService, { database: defaultDatabase, real, mock });
@@ -66,6 +74,52 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('backup check-ins medium: files the server refuses are recorded, and an older app that omits them counts none', async () => {
+  const { sut, ctx } = setup();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user: { id: user.id } });
+
+  await sut.checkIn(auth, checkIn({ refusedCount: 3 }));
+  await expect(latestFor(user.id)).resolves.toMatchObject({ refusedCount: 3 });
+
+  await sut.checkIn(auth, checkIn());
+  await expect(latestFor(user.id)).resolves.toMatchObject({ refusedCount: 0 });
+});
+
+it('backup check-ins medium: Live Photos without their video are recorded, and an older app that omits them counts none', async () => {
+  const { sut, ctx } = setup();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user: { id: user.id } });
+
+  await sut.checkIn(auth, checkIn({ missingVideoCount: 8 }));
+  await expect(latestFor(user.id)).resolves.toMatchObject({ missingVideoCount: 8 });
+
+  await sut.checkIn(auth, checkIn());
+  await expect(latestFor(user.id)).resolves.toMatchObject({ missingVideoCount: 0 });
+});
+
+it('backup check-ins medium: private items still waiting are recorded, and an older app that omits them counts none', async () => {
+  const { sut, ctx } = setup();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user: { id: user.id } });
+
+  await sut.checkIn(auth, checkIn({ privateWaitingCount: 4 }));
+  await expect(latestFor(user.id)).resolves.toMatchObject({ privateWaitingCount: 4 });
+
+  await sut.checkIn(auth, checkIn());
+  await expect(latestFor(user.id)).resolves.toMatchObject({ privateWaitingCount: 0 });
+});
+
+it('backup check-ins medium: phones that check in at the same moment are all recorded', async () => {
+  const { sut, ctx } = setup();
+  const phones = await Promise.all(Array.from({ length: 5 }, () => ctx.newUser()));
+
+  await Promise.all(phones.map(({ user }) => sut.checkIn(factory.auth({ user: { id: user.id } }), checkIn())));
+
+  const stored = await Promise.all(phones.map(({ user }) => latestFor(user.id)));
+  expect(stored.every(Boolean)).toBe(true);
+});
+
 it('backup check-ins medium: the latest check-in replaces the last one, only for the calling user', async () => {
   const { sut, ctx } = setup();
   const { user } = await ctx.newUser();
@@ -82,6 +136,9 @@ it('backup check-ins medium: the latest check-in replaces the last one, only for
     appVersion: '4.0.0',
     lastUploadAt: '2026-12-20T10:00:00.000Z',
     waitingCount: 3,
+    privateWaitingCount: 0,
+    refusedCount: 0,
+    missingVideoCount: 0,
     backgroundRefreshAvailable: true,
     lowPowerMode: false,
     photoAccess: 'limited',

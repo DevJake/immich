@@ -343,24 +343,34 @@ class TimelineRepository extends DatabaseAccessor<Drift> with $TimelineRepositor
     joinLocal: true,
   );
 
-  TimelineQuery locked(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
-    filter: (row) =>
-        row.deletedAt.isNull() &
-        row.visibility.equalsValue(AssetVisibility.locked) &
-        row.ownerId.equals(userId) &
-        notExistsQuery(
-          _db.localAssetEntity.selectOnly()
-            ..addColumns([_db.localAssetEntity.id])
-            ..where(_db.localAssetEntity.checksum.equalsExp(row.checksum) & _db.localAssetEntity.isHidden.equals(true)),
-        ) &
-        notExistsQuery(
-          _db.remoteAssetDeviceImportEntity.selectOnly()
-            ..addColumns([_db.remoteAssetDeviceImportEntity.assetId])
-            ..where(_db.remoteAssetDeviceImportEntity.assetId.equalsExp(row.id)),
-        ),
-    origin: TimelineOrigin.lockedFolder,
-    groupBy: groupBy,
-  );
+  TimelineQuery locked(String userId, GroupAssetsBy groupBy) {
+    final stillOfMotionPart = _db.remoteAssetEntity.createAlias('still_of_motion_part');
+    return _remoteQueryBuilder(
+      filter: (row) =>
+          row.deletedAt.isNull() &
+          row.visibility.equalsValue(AssetVisibility.locked) &
+          row.ownerId.equals(userId) &
+          notExistsQuery(
+            _db.localAssetEntity.selectOnly()
+              ..addColumns([_db.localAssetEntity.id])
+              ..where(
+                _db.localAssetEntity.checksum.equalsExp(row.checksum) & _db.localAssetEntity.isHidden.equals(true),
+              ),
+          ) &
+          notExistsQuery(
+            _db.remoteAssetDeviceImportEntity.selectOnly()
+              ..addColumns([_db.remoteAssetDeviceImportEntity.assetId])
+              ..where(_db.remoteAssetDeviceImportEntity.assetId.equalsExp(row.id)),
+          ) &
+          notExistsQuery(
+            stillOfMotionPart.selectOnly()
+              ..addColumns([stillOfMotionPart.id])
+              ..where(stillOfMotionPart.livePhotoVideoId.equalsExp(row.id)),
+          ),
+      origin: TimelineOrigin.lockedFolder,
+      groupBy: groupBy,
+    );
+  }
 
   TimelineQuery video(String userId, GroupAssetsBy groupBy) => _remoteQueryBuilder(
     filter: (row) =>

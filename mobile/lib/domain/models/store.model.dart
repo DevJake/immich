@@ -18,6 +18,8 @@ enum StoreKey<T> {
   syncMigrationStatus<String>._(1013),
   lastTimelineUploadAt<DateTime>._(1014),
   lastBackupCheckInAt<DateTime>._(1015),
+  reportedPrivateFailures<String>._(1016),
+  lastServerHoldCheckAt<DateTime>._(1017),
 
   legacyBackupRequireCharging<bool>._(7),
   legacyBackupTriggerDelay<int>._(8),

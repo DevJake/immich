@@ -73,6 +73,7 @@ void main() {
     mockAssetService = MockAssetService();
     when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
+    when(() => mockBackupRepository.getMissingMotionCandidates(any())).thenAnswer((_) async => []);
     when(() => mockUploadRepository.getActiveTasks(any())).thenAnswer((_) async => []);
 
     sut = BackgroundUploadService(
@@ -708,6 +709,39 @@ void main() {
       expect(enqueued.map((task) => task.taskId), ['t0', 't1']);
     });
 
+    group('hand-off: a photo whose queued upload finished', () {
+      late void Function(TaskStatusUpdate) onStatus;
+      late List<UploadTask> enqueued;
+      final original = photo('t0', DateTime(2025)).copyWith(checksum: 'original');
+
+      setUp(() async {
+        onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: original)]);
+        enqueued = stubBudgetUploads();
+        await budgetSut.startHandOff('user');
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete));
+        await pumpEventQueue();
+      });
+
+      test('is not sent again while the server has not listed it yet', () async {
+        await budgetSut.startHandOff('user');
+
+        expect(enqueued, hasLength(1));
+      });
+
+      test('is sent again once it was edited on the phone', () async {
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: original.copyWith(checksum: 'edited'))]);
+
+        await budgetSut.startHandOff('user');
+
+        expect(enqueued, hasLength(2));
+      });
+    });
+
     test('hand-off: once the app leaves the foreground a finished upload queues nothing more', () async {
       final void Function(TaskStatusUpdate) onStatus = verify(
         () => mockUploadRepository.onUploadStatus = captureAny(),
@@ -899,6 +933,42 @@ void main() {
       expect(still.fields['visibility'], 'locked');
     });
 
+    group('a live photo whose video photo_manager cannot read', () {
+      late LocalAsset asset;
+
+      setUp(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        asset = photo('live', DateTime(2024));
+        final entity = MockAssetEntity();
+        when(() => entity.isLivePhoto).thenReturn(true);
+        when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+        when(() => mockStorageRepository.getMotionFileForAsset(asset)).thenAnswer((_) async => null);
+      });
+
+      test('uploads the video from the native export', () async {
+        when(() => deviceAssetFiles.getFiles(asset.id)).thenAnswer(
+          (_) async => DeviceAssetFiles(file: File('/export/IMG_0003.HEIC'), motionFile: File('/export/IMG_0003.MOV')),
+        );
+
+        final task = await iosSut.getUploadTask(asset);
+
+        expect(await task?.filePath(), '/export/IMG_0003.MOV');
+        expect(UploadTaskMetadata.fromJson(task!.metaData).isLivePhotos, isTrue);
+      });
+
+      test('uploads as a plain still when the library holds no video for it', () async {
+        when(
+          () => deviceAssetFiles.getFiles(asset.id),
+        ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/IMG_0003.HEIC')));
+
+        final task = await iosSut.getUploadTask(asset);
+
+        expect(await task?.filePath(), '/export/IMG_0003.HEIC');
+        expect(UploadTaskMetadata.fromJson(task!.metaData).isLivePhotos, isFalse);
+        expect(task.fields.containsKey('visibility'), isFalse);
+      });
+    });
+
     test('upload: on iOS a background safety-net frame always uploads the native export', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final asset = photo('burst-frame', DateTime(2024));
@@ -1048,7 +1118,7 @@ void main() {
       expect(report.reasons, {'server': 1});
     });
 
-    test('private failures: a report that cannot be sent is dropped quietly', () async {
+    test('private failures: a report that cannot be sent does not fail the run', () async {
       when(() => reportApi.report(any(), any())).thenThrow(Exception('offline'));
       when(() => mockBackupRepository.getCandidates('user')).thenAnswer(
         (_) async => [
@@ -1073,6 +1143,7 @@ void main() {
     late Map<String, int> uploadSizes;
     late int freeBytes;
     late bool onWiFi;
+    late bool isServerReachable;
     late MockUploadFailureReportApiRepository reportApi;
     late MockDeviceAssetFileRepository deviceAssetFiles;
     late MockUploadTempFileRepository tempFiles;
@@ -1086,6 +1157,7 @@ void main() {
       uploadSizes = {};
       freeBytes = 100 * gib;
       onWiFi = true;
+      isServerReachable = true;
       reportApi = MockUploadFailureReportApiRepository();
       when(() => reportApi.report(any(), any())).thenAnswer((_) async {});
       deviceAssetFiles = MockDeviceAssetFileRepository();
@@ -1110,6 +1182,7 @@ void main() {
         freeSpace: () async => freeBytes,
         hasWiFi: () async => onWiFi,
         tempFiles: tempFiles,
+        isServerReachable: () async => isServerReachable,
       );
       onStatus = verify(() => mockUploadRepository.onUploadStatus = captureAny()).captured.last;
       enqueued = stubUploads();
@@ -1181,6 +1254,55 @@ void main() {
       }
 
       expect(enqueued, hasLength(2));
+    });
+
+    group('server trouble', () {
+      setUp(() {
+        when(
+          () => mockBackupRepository.getCandidates('user'),
+        ).thenAnswer((_) async => [for (var i = 0; i < 40; i++) candidate('t$i', day: i)]);
+        for (var i = 0; i < 40; i++) {
+          sizes['t$i'] = 200 * mib;
+        }
+      });
+
+      Future<void> failAll(TaskException exception) async {
+        for (var next = 0; next < enqueued.length; next++) {
+          onStatus(TaskStatusUpdate(enqueued[next], TaskStatus.failed, exception));
+          await settle();
+        }
+      }
+
+      test('a rejected login ends the run instead of exporting the whole library', () async {
+        await runSut.startHandOff('user');
+        final firstLoad = enqueued.length;
+        expect(firstLoad, lessThan(40));
+
+        await failAll(TaskHttpException('Unauthorised', HttpStatus.unauthorized));
+
+        expect(enqueued, hasLength(firstLoad));
+      });
+
+      test('a server that cannot be reached ends the run, and the next run starts afresh', () async {
+        isServerReachable = false;
+        await runSut.startHandOff('user');
+
+        await failAll(TaskHttpException('Bad gateway', HttpStatus.badGateway));
+        expect(enqueued.length, lessThan(40));
+
+        isServerReachable = true;
+        final beforeNextRun = enqueued.length;
+        await runSut.startHandOff('user');
+        expect(enqueued.length, greaterThan(beforeNextRun));
+      });
+
+      test('a few files that always fail do not end the run while the server answers', () async {
+        await runSut.startHandOff('user');
+
+        await failAll(TaskHttpException('Internal error', HttpStatus.internalServerError));
+
+        expect({for (final task in enqueued) task.taskId}, hasLength(40));
+      });
     });
 
     test('temp files: on iOS every final state discards the files the upload used', () async {
@@ -1347,6 +1469,150 @@ void main() {
       await runSut.uploadBackupCandidates('user');
 
       expect(enqueued.map((task) => task.taskId), ['video', 't0']);
+    });
+
+    test('budget: videos waiting for Wi-Fi do not use up the room for photos on mobile data', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.timeline, requiresWiFi: true);
+      sizes['waiting'] = 900 * mib;
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [candidate('t0')]);
+
+      await runSut.uploadBackupCandidates('user', byteCeiling: 2 * gib);
+
+      expect(enqueued.map((task) => task.taskId), ['t0']);
+    });
+
+    test('budget: videos waiting for Wi-Fi still limit how many more videos are exported', () async {
+      onWiFi = false;
+      final waiting = await queuedTask('waiting', UploadVisibility.timeline, requiresWiFi: true);
+      sizes['waiting'] = 900 * mib;
+      sizes['video'] = 900 * mib;
+      final video = photo('video', DateTime(2025)).copyWith(type: AssetType.video);
+      when(() => mockUploadRepository.getActiveTasks(kBackupGroup)).thenAnswer((_) async => [waiting]);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [BackupCandidate(asset: video)]);
+
+      await runSut.uploadBackupCandidates('user', byteCeiling: 2 * gib);
+
+      expect(enqueued, isEmpty);
+    });
+
+    test('queue: a photo that cannot be prepared does not hold back the ones behind it', () async {
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('broken'), candidate('fine')]);
+      when(
+        () => mockAssetMediaRepository.getOriginalFilename('broken'),
+      ).thenThrow(PlatformException(code: 'PHPhotosError'));
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued.map((task) => task.taskId), ['fine']);
+      expect(claims.claimInProcess('broken'), isTrue);
+    });
+
+    test('live photo: a still that cannot be queued is free to be tried again', () async {
+      final live = candidate('live');
+      enqueued = stubUploads(livePhoto: true);
+      when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+      when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [live]);
+      when(() => mockStorageRepository.getFileForAsset(any())).thenAnswer((_) async => null);
+      await runSut.uploadBackupCandidates('user');
+      expect(claims.claimInProcess('live'), isFalse);
+
+      onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id":"motion"}'));
+      await settle();
+
+      expect(claims.claimInProcess('live'), isTrue);
+    });
+
+    group('live photo: one the server holds without its video', () {
+      late List<(int, int)> progress;
+
+      Future<void> repair({bool phoneHasVideo = true}) async {
+        final live = BackupCandidate(asset: photo('live', DateTime(2025)).copyWith(checksum: 'live'), addsMotion: true);
+        progress = [];
+        enqueued = stubUploads(livePhoto: phoneHasVideo);
+        when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+        when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => []);
+        when(() => mockBackupRepository.getMissingMotionCandidates('user')).thenAnswer((_) async => [live]);
+        await runSut.startHandOff('user', onVisibleProgress: (done, total) => progress.add((done, total)));
+      }
+
+      test('sends the video, then the still that names it, without touching her progress', () async {
+        await repair();
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id":"video"}'));
+        await settle();
+        expect(enqueued, hasLength(2));
+        expect(enqueued.last.fields['livePhotoVideoId'], 'video');
+
+        onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete, null, '{"id":"still","status":"duplicate"}'));
+        await settle();
+
+        expect(enqueued, hasLength(2));
+        expect(claims.isAnswered('live', 'live'), isTrue);
+        expect(progress.toSet(), {(0, 0)});
+        verifyNever(() => mockAssetService.stackEditedUpload(any(), any(), any()));
+      });
+
+      test('does not send the still again when the video is refused', () async {
+        await repair();
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.failed, TaskHttpException('Payload too large', 413)));
+        await settle();
+
+        expect(enqueued, hasLength(1));
+        expect(claims.isAnswered('live', 'live'), isTrue);
+      });
+
+      test('sends nothing when the phone has no video either', () async {
+        await repair(phoneHasVideo: false);
+
+        expect(enqueued, isEmpty);
+      });
+    });
+
+    group('live photo: a video the server refuses', () {
+      late BackupCandidate live;
+
+      Future<void> refuse({
+        UploadVisibility visibility = UploadVisibility.timeline,
+        String message = 'Payload too large',
+        int status = 413,
+      }) async {
+        live = candidate('live', visibility: visibility);
+        enqueued = stubUploads(livePhoto: true);
+        when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+        when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [live]);
+        await runSut.startHandOff('user');
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.failed, TaskHttpException(message, status)));
+        await settle();
+      }
+
+      test('does not cost the still', () async {
+        await refuse();
+
+        expect(enqueued, hasLength(2));
+        expect(enqueued.last.group, kBackupLivePhotoGroup);
+        expect(enqueued.last.fields.containsKey('livePhotoVideoId'), isFalse);
+      });
+
+      test('is reported for a private photo even though its still went up', () async {
+        await refuse(visibility: UploadVisibility.locked);
+        verifyNever(() => reportApi.report(any(), any()));
+
+        onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete, null, '{"id":"still"}'));
+        await settle();
+
+        final report = sentReports().single;
+        expect(report.locked, 1);
+        expect(report.reasons, {'live photo video refused': 1});
+      });
+
+      test('because the account is full keeps the still back', () async {
+        await refuse(message: '{"message":"Quota has been exceeded!"}', status: 400);
+
+        expect(enqueued, hasLength(1));
+      });
     });
 
     test('order: locked uploads that may go now still hold back timeline uploads on mobile data', () async {

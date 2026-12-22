@@ -39,6 +39,7 @@ export interface SearchUserIdOptions {
   libraryId?: string | null;
   userIds?: string[];
   hideLockedDeviceImports?: boolean;
+  safetyNetOwnerId?: string;
 }
 
 export type SearchIdOptions = SearchAssetIdOptions & SearchUserIdOptions;
@@ -149,6 +150,7 @@ export interface AssetSearchScope {
   userIds: string[];
   lockedOwnerId: string;
   hideLockedDeviceImports?: boolean;
+  safetyNetOwnerId?: string;
   /** whose version of the people to select, required when selecting faces or people */
   viewingUserId?: string;
 }

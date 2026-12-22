@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/utils/option.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:openapi/api.dart' show ApiException;
 
 import '../../medium/repository_context.dart';
 import '../../repository.mocks.dart';
@@ -120,6 +123,51 @@ void main() {
       expect(await backupRepository.getCandidates(userId), isEmpty);
     },
   );
+
+  group('reconcile: when the server refuses', () {
+    late List<String> hiddenIds;
+
+    setUp(() async {
+      hiddenIds = [];
+      for (var i = 0; i < 9; i++) {
+        final remote = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.timeline);
+        await deviceAsset(remote.checksum, hidden: true);
+        hiddenIds.add(remote.id);
+      }
+    });
+
+    void refuse(bool Function(List<String> ids) isRefused, ApiException exception) {
+      when(() => assetApi.update(any(), visibility: any(named: 'visibility'))).thenAnswer((invocation) async {
+        if (isRefused(invocation.positionalArguments.first as List<String>)) {
+          throw exception;
+        }
+      });
+    }
+
+    test('one photo, the others are still locked and only that one counts as waiting', () async {
+      final refused = hiddenIds[4];
+      refuse((ids) => ids.contains(refused), ApiException(HttpStatus.badRequest, 'No access'));
+
+      await sut.reconcileSafely(userId);
+
+      for (final id in hiddenIds) {
+        expect(await serverVisibility(id), id == refused ? AssetVisibility.timeline : AssetVisibility.locked);
+      }
+      expect(await backupRepository.countPrivateWaiting(userId), 1);
+    });
+
+    test('because it cannot be reached, nothing is repeated photo by photo', () async {
+      refuse(
+        (_) => true,
+        ApiException.withInner(HttpStatus.badRequest, 'Socket', const SocketException('down'), StackTrace.empty),
+      );
+
+      await sut.reconcileSafely(userId);
+
+      verify(() => assetApi.update(any(), visibility: any(named: 'visibility'))).called(1);
+      expect(await backupRepository.countPrivateWaiting(userId), 9);
+    });
+  });
 
   test('reconcile: a locked server asset un-hidden on the device stays locked', () async {
     final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.locked);

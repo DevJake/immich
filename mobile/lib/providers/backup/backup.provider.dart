@@ -92,6 +92,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
   }
 
   static const ownershipRetryDelay = Duration(seconds: 15);
+  static const hashedTopUpInterval = Duration(seconds: 30);
 
   final ForegroundUploadService _foregroundUploadService;
   final BackgroundUploadService _backgroundUploadService;
@@ -103,6 +104,8 @@ class BackupNotifier extends StateNotifier<BackupState> {
   StreamSubscription<TaskStatusUpdate>? _handedOffUploads;
   Timer? _ownershipRetry;
   Completer<void>? _cancelToken;
+  Completer<void>? _runningPass;
+  bool _passRequested = false;
 
   final _logger = Logger("BackupNotifier");
   final Map<String, Future<bool>> _privateUploads = {};
@@ -242,6 +245,39 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
 
+    await _runPass(userId, cancelToken);
+  }
+
+  Future<void> continueForegroundBackup(String userId) async {
+    final cancelToken = _cancelToken;
+    if (cancelToken == null) {
+      return startForegroundBackup(userId);
+    }
+    if (identical(_runningPass, cancelToken)) {
+      _passRequested = true;
+      return;
+    }
+    if (_ownershipRetry?.isActive ?? false) {
+      return;
+    }
+    await _runPass(userId, cancelToken);
+  }
+
+  Future<void> _runPass(String userId, Completer<void> cancelToken) async {
+    _runningPass = cancelToken;
+    try {
+      do {
+        _passRequested = false;
+        await _uploadOnce(userId, cancelToken);
+      } while (_passRequested && identical(_cancelToken, cancelToken) && mounted);
+    } finally {
+      if (identical(_runningPass, cancelToken)) {
+        _runningPass = null;
+      }
+    }
+  }
+
+  Future<void> _uploadOnce(String userId, Completer<void> cancelToken) async {
     await getBackupStatus(userId);
 
     if (CurrentPlatform.isIOS) {
@@ -398,6 +434,7 @@ class BackupNotifier extends StateNotifier<BackupState> {
     String userId,
     Future<bool> remoteSync, {
     int byteCeiling = UploadByteBudget.processingCeiling,
+    Future<void>? hashing,
     void Function(int completed, int total)? onVisibleProgress,
     Future<void>? until,
   }) async {
@@ -424,8 +461,29 @@ class BackupNotifier extends StateNotifier<BackupState> {
       return;
     }
     await _backgroundUploadService.startHandOff(userId, byteCeiling: byteCeiling, onVisibleProgress: onVisibleProgress);
+    if (hashing != null) {
+      await _handOffWhile(hashing, until: until);
+    }
     if (until != null) {
       await Future.any([_backgroundUploadService.whenSettled(), until]);
+    }
+  }
+
+  Future<void> _handOffWhile(Future<void> hashing, {Future<void>? until}) async {
+    var isHashing = true;
+    var isStopped = false;
+    final ended = Future.any([
+      hashing.catchError((_) {}).whenComplete(() => isHashing = false),
+      if (until != null) until.whenComplete(() => isStopped = true),
+    ]);
+    while (isHashing && !isStopped) {
+      final pause = Completer<void>();
+      final timer = Timer(hashedTopUpInterval, pause.complete);
+      await Future.any([ended, pause.future]);
+      timer.cancel();
+      if (!isStopped) {
+        await _backgroundUploadService.topUpHandOff();
+      }
     }
   }
 }

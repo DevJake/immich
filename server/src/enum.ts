@@ -1069,6 +1069,7 @@ export enum DatabaseLock {
   HlsSessionCleanup = 850,
   FacialRecognition = 900,
   DuplicateDetection = 1000,
+  ForkPhoneReports = 4001,
 }
 
 export enum MaintenanceAction {

@@ -18,6 +18,13 @@ BACKUP_CHECK_INS_KEY = "fork-backup-check-ins"
 NOW = os.environ.get("IMMICH_ACTIVITY_NOW")
 STALL_AFTER = timedelta(hours=48)
 LOW_POWER_AFTER = timedelta(hours=24)
+NO_UPLOAD_AFTER = timedelta(hours=48)
+NOT_CAUGHT_UP_AFTER = timedelta(days=7)
+REPEAT_AFTER = timedelta(days=7)
+REFUSED_FILES = "refused-files"
+MISSING_VIDEOS = "missing-videos"
+TOLD_ONCE = (REFUSED_FILES, MISSING_VIDEOS)
+PRIVATE_ITEMS = "private items (Hidden or Safety Net)"
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -28,6 +35,9 @@ select json_build_object(
       a.id, a."ownerId", a."originalFileName", a.visibility, a."deletedAt" is not null)), '[]')
     from asset a where a.visibility <> 'hidden'),
   'uploadFailures', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb)),
+  'damagedOriginals', (select coalesce(json_object_agg(found.type, found.count), '{}') from (
+      select type, count(*) from integrity_report
+      where type in ('missing_file', 'checksum_mismatch') and "assetId" is not null group by type) found),
   'backupCheckIns', (select coalesce((select value from system_metadata where key = '%s'), '{}'::jsonb))
 )
 """ % (UPLOAD_FAILURES_KEY, BACKUP_CHECK_INS_KEY)
@@ -127,7 +137,86 @@ def current_time():
     return parse_time(NOW) if NOW else datetime.now(timezone.utc)
 
 
-def check_in_conditions(check_in, now):
+def was_silent(check_in, before):
+    received_at = check_in["receivedAt"]
+    return parse_time(received_at) - parse_time(before.get("receivedAt", received_at)) >= STALL_AFTER
+
+
+def waiting_since(check_in, before):
+    received_at = check_in["receivedAt"]
+    if not check_in["waitingCount"]:
+        return None
+    return received_at if was_silent(check_in, before) else before.get("waitingSince") or received_at
+
+
+def outstanding(count, earlier, check_in, before):
+    received_at = check_in["receivedAt"]
+    if not count:
+        return None
+    if not earlier or was_silent(check_in, before):
+        return {"count": count, "since": received_at, "progressAt": received_at}
+    progress_at = received_at if count < earlier["count"] else earlier["progressAt"]
+    return {"count": count, "since": earlier["since"], "progressAt": progress_at}
+
+
+def time_without_progress(check_in, waiting):
+    return parse_time(check_in["receivedAt"]) - parse_time(waiting["progressAt"])
+
+
+def missing_videos_problem(account, check_in, missing):
+    if not missing or time_without_progress(check_in, missing) < NO_UPLOAD_AFTER:
+        return None
+    hours = int(time_without_progress(check_in, missing).total_seconds() // 3600)
+    return f"{MISSING_VIDEOS} {missing['count']}", (
+        f"Immich: {account}'s phone has {plural(missing['count'], 'Live Photo')} whose video is not on the server,"
+        f" with no progress for {hours} hours. The photos themselves are backed up."
+        " The server may be refusing the videos, or the phone may no longer have them.")
+
+
+def private_problem(account, check_in, private):
+    if not private:
+        return None
+    received_at = parse_time(check_in["receivedAt"])
+    without_progress = time_without_progress(check_in, private)
+    if without_progress >= NO_UPLOAD_AFTER:
+        hours = int(without_progress.total_seconds() // 3600)
+        return "private-not-uploading", (
+            f"Immich: {account}'s phone has secured no {PRIVATE_ITEMS} for {hours} hours,"
+            f" with {private['count']} waiting. Hidden photos already on the server may still show in the timeline."
+            " Videos wait for Wi-Fi, so this can be normal while away from it.")
+    waited = received_at - parse_time(private["since"])
+    if waited >= NOT_CAUGHT_UP_AFTER:
+        return "private-not-caught-up", (
+            f"Immich: {account}'s phone has not caught up on {PRIVATE_ITEMS} for {waited.days} days:"
+            f" {private['count']} waiting.")
+    return None
+
+
+def damaged_originals_alert(previous_state, new, now):
+    found = new.get("damagedOriginals", {})
+    total = sum(found.values())
+    if not total:
+        return [], {}
+    grew = total > previous_state.get("total", 0)
+    if not grew and now - parse_time(previous_state["alertedAt"]) < REPEAT_AFTER:
+        return [], {**previous_state, "total": total}
+    parts = []
+    if found.get("missing_file"):
+        parts.append(f"{plural(found['missing_file'], 'original file')} missing")
+    if found.get("checksum_mismatch"):
+        parts.append(f"{plural(found['checksum_mismatch'], 'original file')} changed or damaged")
+    body = (f"Immich recorded these photos as backed up, but its own check found {' and '.join(parts)}."
+            " Restore the files from backup. Administration, then Maintenance, lists them;"
+            " deleting a report there bins the photo too.")
+    return [("Immich server: photos at risk", body)], {"total": total, "alertedAt": now.isoformat()}
+
+
+def time_without_upload(check_in, waiting):
+    last_progress = max(parse_time(at) for at in (check_in["lastUploadAt"], waiting) if at)
+    return parse_time(check_in["receivedAt"]) - last_progress
+
+
+def check_in_conditions(check_in, waiting, now):
     conditions = []
     if not check_in["backgroundRefreshAvailable"]:
         conditions.append("background-refresh-off")
@@ -136,10 +225,27 @@ def check_in_conditions(check_in, now):
         conditions.append("low-power-mode")
     if check_in["photoAccess"] != "full":
         conditions.append(f"photo-access-{check_in['photoAccess']}")
+    if waiting and time_without_upload(check_in, waiting) >= NO_UPLOAD_AFTER:
+        conditions.append("nothing-uploading")
+    elif waiting and parse_time(check_in["receivedAt"]) - parse_time(waiting) >= NOT_CAUGHT_UP_AFTER:
+        conditions.append("not-caught-up")
+    if check_in.get("refusedCount"):
+        conditions.append(f"{REFUSED_FILES} {check_in['refusedCount']}")
     return conditions
 
 
-def condition_sentence(account, condition, check_in):
+def condition_sentence(account, condition, check_in, waiting_from):
+    waiting = plural(check_in["waitingCount"], "timeline item")
+    if condition == "nothing-uploading":
+        hours = int(time_without_upload(check_in, waiting_from).total_seconds() // 3600)
+        return (f"Immich: {account}'s phone checks in but has uploaded nothing for {hours} hours, with {waiting} waiting."
+                " Videos wait for Wi-Fi, so this can be normal while away from it.")
+    if condition == "not-caught-up":
+        days = (parse_time(check_in["receivedAt"]) - parse_time(waiting_from)).days
+        return f"Immich: {account}'s phone has not caught up for {days} days: {waiting} waiting, and some may be failing."
+    if condition.startswith(REFUSED_FILES):
+        refused = plural(check_in["refusedCount"], "timeline item")
+        return f"Immich: {account}'s phone holds {refused} of a file type the server does not accept, so not backed up."
     if condition == "background-refresh-off":
         return f"Immich: {account}'s phone has Background App Refresh off for Immich, so backups only run while the app is open."
     if condition == "low-power-mode":
@@ -155,6 +261,13 @@ def check_in_context(check_in):
             f" {plural(check_in['waitingCount'], 'timeline item')} waiting, app {check_in['appVersion']}")
 
 
+def alerted_before(before, now):
+    if "alertedAt" in before:
+        return before["alertedAt"]
+    already_sent = [*before.get("conditions", []), *([f"stalled {before['stalledAt']}"] if before.get("stalledAt") else [])]
+    return {problem: now.isoformat() for problem in already_sent}
+
+
 def check_in_alerts(previous_state, new, now):
     emails = {u["id"]: u["email"] for u in new["users"]}
     state = {}
@@ -162,18 +275,34 @@ def check_in_alerts(previous_state, new, now):
     for owner, check_in in new.get("backupCheckIns", {}).items():
         account = emails.get(owner, "unknown user").split("@")[0]
         before = previous_state.get(owner, {})
-        stalled = now - parse_time(check_in["receivedAt"]) >= STALL_AFTER
-        conditions = check_in_conditions(check_in, now)
-        state[owner] = {"stalledAt": check_in["receivedAt"] if stalled else None, "conditions": conditions}
-        context = check_in_context(check_in)
-        if stalled and before.get("stalledAt") != check_in["receivedAt"]:
-            hours = int((now - parse_time(check_in["receivedAt"])).total_seconds() // 3600)
-            body = f"Immich: {account}'s phone has not checked in for {hours} hours.\n{context}"
-            alerts.append((account, 0, f"Immich backup stalled: {account}", body))
-        for condition in conditions:
-            if condition not in before.get("conditions", []):
-                body = f"{condition_sentence(account, condition, check_in)}\n{context}"
-                alerts.append((account, 1, f"Immich backup at risk: {account}", body))
+        waiting = waiting_since(check_in, before)
+        private = outstanding(check_in.get("privateWaitingCount", 0), before.get("privateWaiting"), check_in, before)
+        missing_videos = outstanding(
+            check_in.get("missingVideoCount", 0), before.get("missingVideos"), check_in, before)
+        silent_for = now - parse_time(check_in["receivedAt"])
+        problems = {}
+        if silent_for >= STALL_AFTER:
+            problems[f"stalled {check_in['receivedAt']}"] = (
+                f"Immich backup stalled: {account}",
+                f"Immich: {account}'s phone has not checked in for {int(silent_for.total_seconds() // 3600)} hours."
+                " If Immich no longer opens, refresh it in AltStore; otherwise open it once.")
+        for condition in check_in_conditions(check_in, waiting, now):
+            problems[condition] = (
+                f"Immich backup at risk: {account}", condition_sentence(account, condition, check_in, waiting))
+        for stuck in (private_problem(account, check_in, private),
+                      missing_videos_problem(account, check_in, missing_videos)):
+            if stuck:
+                problems[stuck[0]] = (f"Immich backup at risk: {account}", stuck[1])
+        alerted = alerted_before(before, now)
+        alerted_at = {}
+        for order, (problem, (subject, sentence)) in enumerate(problems.items()):
+            repeats = not problem.startswith(TOLD_ONCE)
+            due = problem not in alerted or (repeats and now - parse_time(alerted[problem]) >= REPEAT_AFTER)
+            alerted_at[problem] = now.isoformat() if due else alerted[problem]
+            if due:
+                alerts.append((account, order, subject, f"{sentence}\n{check_in_context(check_in)}"))
+        state[owner] = {"receivedAt": check_in["receivedAt"], "waitingSince": waiting, "privateWaiting": private,
+                        "missingVideos": missing_videos, "alertedAt": alerted_at}
     return [(subject, body) for _, _, subject, body in sorted(alerts)], state
 
 
@@ -212,13 +341,15 @@ def main():
         previous = None
     alerts, current["checkInAlerts"] = check_in_alerts(
         (previous or {}).get("checkInAlerts", {}), current, current_time())
+    server_alerts, current["damagedOriginalsAlert"] = damaged_originals_alert(
+        (previous or {}).get("damagedOriginalsAlert", {}), current, current_time())
     if previous is not None:
         grouped = uploads_by_account(previous, current)
         if grouped:
             publish(title(grouped), render(grouped))
         for subject, body in upload_failure_alerts(previous, current):
             publish(subject, body, priority="high", tags="immich-friend,warning")
-        for subject, body in alerts:
+        for subject, body in [*alerts, *server_alerts]:
             publish(subject, body, priority="high", tags="immich-friend,warning")
     temporary = state_path + ".tmp"
     with open(temporary, "w") as f:

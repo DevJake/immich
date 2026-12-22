@@ -297,6 +297,7 @@ class MediumRepositoryContext {
     bool? unsupported,
     bool? isHidden,
     bool? isSafetyNet,
+    AssetPlaybackStyle? playbackStyle,
   }) async {
     id ??= TestUtils.uuid();
     createdAt ??= TestUtils.date();
@@ -322,6 +323,7 @@ class MediumRepositoryContext {
             latitude: .new(latitude ?? TestUtils.randDouble(-90, 90)),
             longitude: .new(longitude ?? TestUtils.randDouble(-180, 180)),
             unsupported: .new(unsupported ?? false),
+            playbackStyle: .new(playbackStyle ?? .unknown),
             isHidden: .new(isHidden ?? false),
             isSafetyNet: .new(isSafetyNet ?? false),
           ),

@@ -17,6 +17,7 @@ import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/app_life_cycle.provider.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_keeper.provider.dart';
 import 'package:immich_mobile/providers/backup/zero_config_backup.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/view_intent/view_intent_handler.provider.dart';
@@ -317,6 +318,9 @@ class SplashScreenPageState extends ConsumerState<SplashScreenPage> {
       final viewIntentHandler = ref.read(viewIntentHandlerProvider);
       final authNotifier = ref.read(authProvider.notifier);
 
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        ref.read(backupKeeperProvider).start();
+      }
       unawaited(
         authNotifier
             .setOpenApiServiceEndpoint()

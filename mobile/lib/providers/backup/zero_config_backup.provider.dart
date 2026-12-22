@@ -5,5 +5,5 @@ import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 
 final zeroConfigBackupProvider = Provider.autoDispose<ZeroConfigBackupService>(
   (ref) =>
-      ZeroConfigBackupService(ref.watch(settingsProvider), ref.watch(backupProvider.notifier).startForegroundBackup),
+      ZeroConfigBackupService(ref.watch(settingsProvider), ref.watch(backupProvider.notifier).continueForegroundBackup),
 );

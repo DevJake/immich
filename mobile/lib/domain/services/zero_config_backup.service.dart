@@ -7,8 +7,10 @@ class ZeroConfigBackupService {
 
   const ZeroConfigBackupService(this._settings, this._startBackup);
 
+  Future<void> enable() => _settings.write(SettingsKey.backupEnabled, true);
+
   Future<void> startAfterLogin(String userId) async {
-    await _enable();
+    await enable();
     await _startBackup(userId);
   }
 
@@ -17,13 +19,11 @@ class ZeroConfigBackupService {
     required bool canUploadNow,
     required void Function() deferUntilResumed,
   }) async {
-    await _enable();
+    await enable();
     if (!canUploadNow) {
       deferUntilResumed();
       return;
     }
     await _startBackup(userId);
   }
-
-  Future<void> _enable() => _settings.write(SettingsKey.backupEnabled, true);
 }

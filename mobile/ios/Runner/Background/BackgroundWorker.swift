@@ -7,14 +7,13 @@ enum BackgroundTaskType { case refresh, processing }
 class BackgroundWorker: BackgroundWorkerBgHostApi {
   private let taskType: BackgroundTaskType
   private let maxSeconds: Int?
-  private let completionHandler: (_ success: Bool) -> Void
   private let progressHandler: ((_ completed: Int64, _ total: Int64) -> Void)?
   
   private let engine = FlutterEngine(name: "BackgroundImmich")
   
   private var flutterApi: BackgroundWorkerFlutterApi?
   
-  private var isComplete = false
+  private let lifecycle: BackgroundRun
   
   init(
     taskType: BackgroundTaskType,
@@ -25,18 +24,27 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
     self.taskType = taskType
     self.maxSeconds = maxSeconds
     self.progressHandler = progressHandler
-    self.completionHandler = completionHandler
     self.flutterApi = nil
+    let engine = self.engine
+    self.lifecycle = BackgroundRun { success in
+      AppDelegate.cancelPlugins(with: engine)
+      engine.destroyContext()
+      completionHandler(success)
+    }
   }
   
   func run() {
+    if lifecycle.hasEnded {
+      return
+    }
+
     let isRunning = engine.run(
       withEntrypoint: "backgroundSyncNativeEntrypoint",
       libraryURI: "package:immich_mobile/domain/services/background_worker.service.dart"
     )
     
     if !isRunning {
-      complete(success: false)
+      lifecycle.end(success: false)
       return
     }
     
@@ -47,7 +55,7 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
     
     if maxSeconds != nil {
         Timer.scheduledTimer(withTimeInterval: TimeInterval(maxSeconds!), repeats: false) { _ in
-          self.close()
+          self.close(graceSeconds: BackgroundRun.timeLimitGraceSeconds)
         }
     }
   }
@@ -63,32 +71,19 @@ class BackgroundWorker: BackgroundWorkerBgHostApi {
   }
 
   func close() {
-    if isComplete {
-      return
-    }
+    close(graceSeconds: BackgroundRun.expiryGraceSeconds)
+  }
 
-    flutterApi?.cancel { result in
-      self.complete(success: false)
+  private func close(graceSeconds: Double) {
+    lifecycle.close(graceSeconds: graceSeconds) { onCancelled in
+      flutterApi?.cancel { _ in onCancelled() }
     }
   }
 
-  
   private func handleHostResult(result: Result<Void, PigeonError>) {
     switch result {
-      case .success(): self.complete(success: true)
-      case .failure(_): self.close()
+      case .success(): lifecycle.end(success: true)
+      case .failure(_): close()
     }
-  }
-
-  private func complete(success: Bool) {
-    if(isComplete) {
-      return
-    }
-    
-    isComplete = true
-    AppDelegate.cancelPlugins(with: engine)
-    engine.destroyContext()
-    flutterApi = nil
-    completionHandler(success)
   }
 }

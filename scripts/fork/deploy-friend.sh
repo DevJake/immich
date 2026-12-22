@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: sudo $0 deploy <image> <ml-version> | rollback   (run on the friend server)" >&2
+  echo "usage: sudo $0 deploy <image> <ml-version> | rollback [--stock]   (run on the friend server)" >&2
   exit 2
 }
 
@@ -59,11 +59,17 @@ YAML
       echo "refusing: $latest_env is for another major version; a cross-major rollback needs upgrade-friend-v4.sh rollback, which restores the matching database" >&2
       exit 1
     fi
-    [ -e "$override" ] && mv "$override" "$override.$stamp.rolledback"
+    previous_override="${latest_env/#.env/$override}"
+    if [ "${2:-}" != --stock ] && { [ -z "$latest_env" ] || [ ! -e "$previous_override" ]; }; then
+      echo "refusing: no earlier fork build to go back to, and stock Immich shows private phone imports in the owner's locked folder; pass --stock to use it anyway" >&2
+      exit 1
+    fi
+    if [ -e "$override" ]; then mv "$override" "$override.$stamp.rolledback"; fi
+    if [ "${2:-}" != --stock ]; then cp -p "$previous_override" "$override"; fi
     if [ -n "$latest_env" ]; then cp -p "$latest_env" .env; fi
     docker compose up -d immich-server immich-machine-learning
     wait_for_server
-    echo "rolled back to upstream $(grep ^IMMICH_VERSION= .env)"
+    echo "rolled back to $(sed -n 's/^ *image: //p' "$override" 2>/dev/null || echo stock Immich), $(grep ^IMMICH_VERSION= .env)"
     ;;
   *) usage ;;
 esac

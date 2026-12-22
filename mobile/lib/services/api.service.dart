@@ -50,7 +50,7 @@ class ApiService {
   final _log = Logger("ApiService");
 
   Future<void> updateHeaders() async {
-    await NetworkRepository.setHeaders(getRequestHeaders(), getServerUrls());
+    await NetworkRepository.setHeaders(getRequestHeaders(), getServerUrls(), token: Store.tryGet(StoreKey.accessToken));
     _apiClient.client = NetworkRepository.client;
   }
 
@@ -116,6 +116,14 @@ class ApiService {
     }
 
     return wellKnownEndpoint.isNotEmpty ? url : verifiedEndpoint;
+  }
+
+  Future<bool> isServerReachable() async {
+    try {
+      return await serverInfoApi.pingServer().timeout(const Duration(seconds: 5)) != null;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<String?> _findAvailableEndpoint(String serverUrl) async {

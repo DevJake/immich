@@ -53,7 +53,7 @@ describe(BackupCheckInController.name, () => {
       expect(service.checkIn).not.toHaveBeenCalled();
     });
 
-    it('should refuse private counts and other unknown fields', async () => {
+    it('should refuse unknown fields', async () => {
       const { status } = await request(ctx.getHttpServer())
         .post('/fork/backup-check-ins')
         .send({ ...valid, lockedWaitingCount: 3 });

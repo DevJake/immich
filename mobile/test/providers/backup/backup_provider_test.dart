@@ -82,6 +82,66 @@ void main() {
     expect(checkedIn, ['user-1']);
   });
 
+  group('continuing a foreground backup', () {
+    late List<Completer<void>> passes;
+    late List<Completer<void>> tokens;
+
+    setUp(() {
+      passes = [];
+      tokens = [];
+      mockCounts(total: 2, remainder: 2);
+      when(() => foregroundUploadService.uploadCandidates(any(), any(), callbacks: any(named: 'callbacks'))).thenAnswer(
+        (invocation) {
+          tokens.add(invocation.positionalArguments[1] as Completer<void>);
+          passes.add(Completer<void>());
+          return passes.last.future;
+        },
+      );
+    });
+
+    test('never interrupts uploads in progress, and runs again after them', () async {
+      unawaited(notifier.startForegroundBackup('user-1'));
+      await pumpEventQueue();
+
+      unawaited(notifier.continueForegroundBackup('user-1'));
+      await pumpEventQueue();
+      expect(passes, hasLength(1));
+      expect(tokens.single.isCompleted, isFalse);
+
+      passes.first.complete();
+      await pumpEventQueue();
+      expect(passes, hasLength(2));
+
+      passes.last.complete();
+      await pumpEventQueue();
+      expect(passes, hasLength(2));
+    });
+
+    test('runs another pass once the last one ended', () async {
+      unawaited(notifier.startForegroundBackup('user-1'));
+      await pumpEventQueue();
+      passes.first.complete();
+      await pumpEventQueue();
+
+      unawaited(notifier.continueForegroundBackup('user-1'));
+      await pumpEventQueue();
+
+      expect(passes, hasLength(2));
+    });
+
+    test('a failed pass does not block the next one', () async {
+      final failed = notifier.startForegroundBackup('user-1');
+      await pumpEventQueue();
+      passes.first.completeError(StateError('server down'));
+      await expectLater(failed, throwsStateError);
+
+      unawaited(notifier.continueForegroundBackup('user-1'));
+      await pumpEventQueue();
+
+      expect(passes, hasLength(2));
+    });
+  });
+
   group('foreground backup counts', () {
     test('successes move one asset from remainder to backup', () async {
       mockCounts(total: 25, remainder: 25);

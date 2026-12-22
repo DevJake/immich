@@ -117,6 +117,33 @@ void main() {
       expect(result.assets.first.id, includedAsset.id);
     });
 
+    test('keeps a live photo on the phone until the server holds its video too', () async {
+      final stillOnly = await ctx.newRemoteAsset(ownerId: userId);
+      await ctx.newLocalAsset(checksum: stillOnly.checksum, createdAt: beforeCutoff, playbackStyle: .livePhoto);
+      final motion = await ctx.newRemoteAsset(ownerId: userId, type: .video, visibility: .hidden);
+      final complete = await ctx.newRemoteAsset(ownerId: userId, livePhotoVideoId: motion.id);
+      final backedUp = await ctx.newLocalAsset(
+        checksum: complete.checksum,
+        createdAt: beforeCutoff,
+        playbackStyle: .livePhoto,
+      );
+
+      final result = await sut.getRemovalCandidates(userId, cutoffDate);
+
+      expect(result.assets.map((asset) => asset.id), [backedUp.id]);
+    });
+
+    test('never offers photos hidden on the phone or unpicked burst frames', () async {
+      final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: .locked);
+      await ctx.newLocalAsset(checksum: locked.checksum, createdAt: beforeCutoff, isHidden: true);
+      final safetyNet = await ctx.newRemoteAsset(ownerId: userId, visibility: .hidden);
+      await ctx.newLocalAsset(checksum: safetyNet.checksum, createdAt: beforeCutoff, isSafetyNet: true);
+
+      final result = await sut.getRemovalCandidates(userId, cutoffDate);
+
+      expect(result.assets, isEmpty);
+    });
+
     test('includes favorites when keepFavorites is false', () async {
       final remoteAsset = await ctx.newRemoteAsset(ownerId: userId);
       final favoriteAsset = await ctx.newLocalAsset(

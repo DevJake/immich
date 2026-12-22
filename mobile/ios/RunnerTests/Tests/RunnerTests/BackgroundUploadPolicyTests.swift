@@ -59,4 +59,33 @@ final class BackgroundUploadPolicyTests: XCTestCase {
     ownership.releaseBackground()
     XCTAssertTrue(ownership.claimForeground())
   }
+
+  func testARunThatNeverAnswersTheCancelStillEnds() {
+    let ended = expectation(description: "run ended")
+    let run = BackgroundRun { success in
+      XCTAssertFalse(success)
+      ended.fulfill()
+    }
+
+    DispatchQueue.global().async {
+      run.close(graceSeconds: 0.1) { _ in }
+    }
+
+    wait(for: [ended], timeout: 5)
+    XCTAssertTrue(run.hasEnded)
+  }
+
+  func testARunThatAnswersTheCancelEndsAtOnceAndOnlyOnce() {
+    var ends = 0
+    let run = BackgroundRun { _ in ends += 1 }
+
+    run.close(graceSeconds: 0.05) { onCancelled in onCancelled() }
+    XCTAssertEqual(ends, 1)
+
+    run.end(success: true)
+    let graceIsOver = expectation(description: "grace is over")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { graceIsOver.fulfill() }
+    wait(for: [graceIsOver], timeout: 5)
+    XCTAssertEqual(ends, 1)
+  }
 }

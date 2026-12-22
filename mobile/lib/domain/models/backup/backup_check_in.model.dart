@@ -19,6 +19,9 @@ class BackupCheckIn {
     required this.appVersion,
     required this.lastUploadAt,
     required this.waitingCount,
+    this.privateWaitingCount = 0,
+    this.refusedCount = 0,
+    this.missingVideoCount = 0,
     required this.backgroundRefreshAvailable,
     required this.lowPowerMode,
     required this.photoAccess,
@@ -27,6 +30,9 @@ class BackupCheckIn {
   final String appVersion;
   final DateTime? lastUploadAt;
   final int waitingCount;
+  final int privateWaitingCount;
+  final int refusedCount;
+  final int missingVideoCount;
   final bool backgroundRefreshAvailable;
   final bool lowPowerMode;
   final PhotoAccessLevel photoAccess;

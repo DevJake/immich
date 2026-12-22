@@ -122,7 +122,8 @@ class CheckInAlertTest(unittest.TestCase):
                          [("high", "Immich backup stalled: jake"), ("high", "Immich backup stalled: loui")])
         self.assertEqual(
             stalled[1]["body"],
-            "Immich: loui's phone has not checked in for 48 hours.\n"
+            "Immich: loui's phone has not checked in for 48 hours."
+            " If Immich no longer opens, refresh it in AltStore; otherwise open it once.\n"
             "last check-in 2026-12-20T10:00:00.000Z, last upload 2026-12-20T09:55:00.000Z,"
             " 12 timeline items waiting, app 4.0.0",
         )
@@ -186,6 +187,152 @@ class CheckInAlertTest(unittest.TestCase):
             [m["body"].split("\n")[0] for m in denied],
             ["Immich: loui's phone does not let Immich read photos, so nothing is backed up."],
         )
+
+    def check_in_daily(self, first_day, last_day, **changes):
+        sent = []
+        for day in range(first_day, last_day + 1):
+            at = f"2026-12-{day:02}T10:00:00.000Z"
+            self.loui(**{"receivedAt": at, **{key: value(at) if callable(value) else value for key, value in changes.items()}})
+            sent += [(day, m) for m in self.run_at(at) if "loui" in m["title"]]
+        return sent
+
+    def test_a_phone_that_checks_in_but_uploads_nothing_alerts_after_two_days(self):
+        sent = self.check_in_daily(20, 24, waitingCount=3, lastUploadAt="2026-12-20T09:55:00.000Z")
+
+        self.assertEqual([(day, m["priority"], m["title"]) for day, m in sent],
+                         [(22, "high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone checks in but has uploaded nothing for 48 hours, with 3 timeline items waiting."
+            " Videos wait for Wi-Fi, so this can be normal while away from it.",
+        )
+
+    def test_a_phone_with_nothing_waiting_is_not_stuck_however_old_its_last_upload(self):
+        self.assertEqual(self.check_in_daily(20, 30, waitingCount=0, lastUploadAt="2026-12-01T09:55:00.000Z"), [])
+
+    def test_a_new_photo_after_a_quiet_spell_is_not_called_stuck(self):
+        self.check_in_daily(20, 23, waitingCount=0, lastUploadAt="2026-12-20T09:55:00.000Z")
+
+        self.assertEqual(self.check_in_daily(24, 25, waitingCount=1), [])
+
+    def test_a_phone_back_after_days_switched_off_gets_time_to_catch_up(self):
+        self.check_in_daily(20, 20, waitingCount=1, lastUploadAt="2026-12-20T09:55:00.000Z")
+
+        self.assertEqual(self.check_in_daily(25, 26, waitingCount=40), [])
+
+    def test_a_few_items_that_never_upload_alert_after_a_week_even_when_others_do(self):
+        sent = self.check_in_daily(20, 29, waitingCount=2, lastUploadAt=lambda at: at)
+
+        self.assertEqual([(day, m["title"]) for day, m in sent], [(27, "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has not caught up for 7 days: 2 timeline items waiting, and some may be failing.",
+        )
+
+    def test_files_the_server_will_not_take_alert_once_and_again_when_more_appear(self):
+        self.check_in_daily(20, 20, waitingCount=0)
+        sent = self.check_in_daily(21, 29, refusedCount=1)
+        self.assertEqual(
+            [m["body"].split("\n")[0] for _, m in sent],
+            [
+                "Immich: loui's phone holds 1 timeline item of a file type the server does not accept, so not backed up."],
+        )
+
+        self.assertEqual([m["title"] for _, m in self.check_in_daily(30, 30, refusedCount=2)],
+                         ["Immich backup at risk: loui"])
+
+    def test_live_photos_left_without_their_video_alert_once_after_two_days_without_progress(self):
+        self.check_in_daily(10, 10, waitingCount=0)
+        sent = self.check_in_daily(11, 12, waitingCount=0, missingVideoCount=8)
+        sent += self.check_in_daily(13, 25, waitingCount=0, missingVideoCount=2)
+
+        self.assertEqual([(day, m["priority"], m["title"]) for day, m in sent],
+                         [(15, "high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has 2 Live Photos whose video is not on the server, with no progress for 48 hours."
+            " The photos themselves are backed up. The server may be refusing the videos,"
+            " or the phone may no longer have them.",
+        )
+
+    def test_more_live_photos_without_their_video_alert_again(self):
+        self.check_in_daily(10, 13, waitingCount=0, missingVideoCount=1)
+
+        self.assertEqual([day for day, _ in self.check_in_daily(14, 20, waitingCount=0, missingVideoCount=2)], [14])
+
+    def test_live_photos_that_get_their_video_are_never_mentioned(self):
+        sent = self.check_in_daily(10, 11, waitingCount=0, missingVideoCount=8)
+        sent += self.check_in_daily(12, 20, waitingCount=0, missingVideoCount=0)
+
+        self.assertEqual(sent, [])
+
+    def test_private_items_that_never_start_uploading_alert_after_two_days(self):
+        sent = self.check_in_daily(20, 24, waitingCount=0, privateWaitingCount=5)
+
+        self.assertEqual([(day, m["priority"], m["title"]) for day, m in sent],
+                         [(22, "high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has secured no private items (Hidden or Safety Net) for 48 hours, with 5 waiting."
+            " Hidden photos already on the server may still show in the timeline."
+            " Videos wait for Wi-Fi, so this can be normal while away from it.",
+        )
+
+    def test_private_items_that_keep_uploading_are_not_called_stuck(self):
+        left = iter([50, 40, 30, 20, 10, 0])
+
+        self.assertEqual(self.check_in_daily(20, 25, waitingCount=0, privateWaitingCount=lambda at: next(left)), [])
+
+    def test_a_private_item_that_never_uploads_alerts_after_a_week_even_when_others_do(self):
+        waiting = iter([1, 3, 1, 3, 1, 3, 1, 3])
+        sent = self.check_in_daily(20, 27, waitingCount=0, privateWaitingCount=lambda at: next(waiting))
+
+        self.assertEqual([day for day, _ in sent], [27])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has not caught up on private items (Hidden or Safety Net) for 7 days: 3 waiting.",
+        )
+
+    def test_originals_the_server_lost_or_damaged_alert_when_more_appear_and_every_week(self):
+        self.snapshot["damagedOriginals"] = {}
+        self.run_at("2026-12-20T10:05:00Z")
+        self.snapshot["damagedOriginals"] = {"missing_file": 1, "checksum_mismatch": 2}
+
+        sent = self.run_at("2026-12-20T10:10:00Z")
+        self.assertEqual([(m["priority"], m["title"]) for m in sent], [("high", "Immich server: photos at risk")])
+        self.assertEqual(
+            sent[0]["body"],
+            "Immich recorded these photos as backed up, but its own check found 1 original file missing and"
+            " 2 original files changed or damaged. Restore the files from backup. Administration, then Maintenance, lists them;"
+            " deleting a report there bins the photo too.",
+        )
+        self.loui(receivedAt="2026-12-27T10:00:00.000Z")
+        self.snapshot["backupCheckIns"].pop("u-jake")
+        self.assertEqual(self.run_at("2026-12-20T10:15:00Z"), [])
+
+        self.snapshot["damagedOriginals"]["missing_file"] = 2
+        self.assertEqual(len(self.run_at("2026-12-20T10:20:00Z")), 1)
+        self.assertEqual(self.run_at("2026-12-27T10:15:00Z"), [])
+        self.assertEqual(len(self.run_at("2026-12-27T10:20:00Z")), 1)
+
+        self.snapshot["damagedOriginals"] = {}
+        self.assertEqual(self.run_at("2026-12-28T10:20:00Z"), [])
+
+    def test_a_problem_that_lasts_is_repeated_every_week(self):
+        self.run_at("2026-12-20T10:05:00Z")
+        titles = [(day, m["title"]) for day in range(21, 32) for m in self.run_at(f"2026-12-{day}T10:05:00Z") if "loui" in m["title"]]
+
+        self.assertEqual(titles, [(22, "Immich backup stalled: loui"), (29, "Immich backup stalled: loui")])
+
+    def test_problems_alerted_before_repeats_existed_are_not_sent_again_at_once(self):
+        self.loui(backgroundRefreshAvailable=False)
+        legacy = {**self.snapshot, "checkInAlerts": {
+            "u-loui": {"stalledAt": "2026-12-20T10:00:00.000Z", "conditions": ["background-refresh-off"]}}}
+        (Path(self.state.name) / "snapshot.json").write_text(json.dumps(legacy))
+
+        sent = self.run_at("2026-12-23T10:00:00Z")
+
+        self.assertEqual([m["title"] for m in sent if "loui" in m["title"]], [])
 
     def test_a_state_from_before_check_ins_still_loads_and_alerts(self):
         legacy = dict(self.snapshot)

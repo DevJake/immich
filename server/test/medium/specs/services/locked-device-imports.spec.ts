@@ -1,7 +1,7 @@
 import { Kysely } from 'kysely';
 import { AssetMediaStatus, AssetRejectReason, AssetUploadAction } from 'src/dtos/asset-media-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetMetadataKey, AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
+import { AssetMetadataKey, AssetType, AssetVisibility, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -76,6 +76,9 @@ const timeBucket = '2024-03-01';
 
 const ownerAuth = (user: { id: string; isAdmin?: boolean }) =>
   factory.auth({ user: { id: user.id, isAdmin: user.isAdmin ?? false }, session: { hasElevatedPermission: true } });
+
+const phoneAuth = (user: { id: string }) =>
+  factory.auth({ user: { id: user.id, isAdmin: false }, session: { hasElevatedPermission: false } });
 
 const viewAsAuth = (target: { id: string }, adminId: string): AuthDto => {
   const auth = ownerAuth(target);
@@ -254,6 +257,69 @@ describe('locked device imports', () => {
     await ctx.newExif({ assetId: lockedInImmich.id, make: 'Canon' });
 
     await expect(lockedBucketIds(auth)).resolves.toEqual([lockedInImmich.id]);
+  });
+
+  it('a phone whose locked folder is shut uploads both halves of a Hidden Live Photo', async () => {
+    const { sut, ctx } = assetMediaService();
+    const { user } = await ctx.newUser();
+    const auth = phoneAuth(user);
+    const upload = (path: string, livePhotoVideoId?: string) =>
+      sut.uploadAsset(
+        auth,
+        {
+          fileCreatedAt: new Date('2024-03-05'),
+          fileModifiedAt: new Date('2024-03-05'),
+          visibility: AssetVisibility.Locked,
+          metadata: [deviceImportMarker],
+          livePhotoVideoId,
+          assetData: Buffer.from('data'),
+        },
+        mediumFactory.uploadFile({ originalPath: path }),
+      );
+
+    const video = await upload('/data/IMG_0001.mov');
+    const still = await upload('/data/IMG_0001.heic', video.id);
+
+    await expect(ctx.get(AssetRepository).getById(still.id)).resolves.toMatchObject({
+      visibility: AssetVisibility.Locked,
+      livePhotoVideoId: video.id,
+    });
+  });
+
+  it('the video of a locked Live Photo is not listed beside its photo', async () => {
+    const { ctx } = timelineService();
+    const { user: admin } = await ctx.newUser({ isAdmin: true });
+    const { user } = await ctx.newUser();
+    const { asset: video } = await ctx.newAsset({
+      ownerId: user.id,
+      type: AssetType.Video,
+      visibility: AssetVisibility.Locked,
+      localDateTime: new Date('2024-03-05'),
+    });
+    const { asset: still } = await ctx.newAsset({
+      ownerId: user.id,
+      visibility: AssetVisibility.Locked,
+      localDateTime: new Date('2024-03-05'),
+      livePhotoVideoId: video.id,
+    });
+    for (const { id } of [video, still]) {
+      await ctx.newExif({ assetId: id, make: 'Apple', fileSizeInByte: 5000 });
+    }
+
+    for (const auth of [ownerAuth(user), viewAsAuth(user, admin.id)]) {
+      await expect(lockedBucketIds(auth)).resolves.toEqual([still.id]);
+      await expect(lockedBucketCount(auth)).resolves.toBe(1);
+      await expect(lockedStatistics(auth)).resolves.toBe(1);
+      await expect(lockedSearchIds(auth)).resolves.toEqual({
+        legacy: [still.id],
+        unfiltered: [still.id],
+        random: [still.id],
+        large: [still.id],
+        statistics: 1,
+        newShape: [still.id],
+        newShapeStatistics: 1,
+      });
+    }
   });
 
   it('the metadata update API marks an asset as a device import', async () => {

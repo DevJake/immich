@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
+import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetFileType, AssetType, AssetVisibility, JobName, JobStatus } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
@@ -186,7 +187,72 @@ describe('safety-net privacy', () => {
     expect(ids(newShape)).not.toContain(safetyNet.id);
 
     const own = await sut.searchMetadata(ownerAuth, { size: 250, visibility: AssetVisibility.Hidden });
-    expect(ids(own)).toEqual(expect.arrayContaining([safetyNet.id, visibleLivePhoto.motionPart.id]));
+    expect(ids(own)).toContain(visibleLivePhoto.motionPart.id);
+  });
+
+  it('search: only an admin, or an admin viewing as the owner, finds safety-net assets', async () => {
+    const { sut, ctx } = newMediumService(SearchService, {
+      database: defaultDatabase,
+      real: [
+        AccessRepository,
+        AssetRepository,
+        DatabaseRepository,
+        SearchRepository,
+        PartnerRepository,
+        PersonRepository,
+        UserRepository,
+      ],
+      mock: [LoggingRepository],
+    });
+    const { user: admin } = await ctx.newUser({ isAdmin: true });
+    const { user: owner } = await ctx.newUser();
+    const { asset: shown } = await ctx.newAsset({ ownerId: owner.id });
+    const { asset: safetyNet } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Hidden });
+    for (const asset of [shown, safetyNet]) {
+      await ctx.newExif({ assetId: asset.id, make: 'Canon', fileSizeInByte: 5000 });
+    }
+
+    const isFound = (items: Array<{ id: string }>) => items.some(({ id }) => id === safetyNet.id);
+    const find = async (auth: AuthDto) => {
+      const legacy = await sut.searchMetadata(auth, { size: 250 });
+      const legacyHidden = await sut.searchMetadata(auth, { size: 250, visibility: AssetVisibility.Hidden });
+      const random = await sut.searchRandom(auth, { size: 250 });
+      const large = await sut.searchLargeAssets(auth, { size: 250, visibility: AssetVisibility.Hidden });
+      const newShape = await sut.searchMetadata(auth, { size: 250, filter: {} });
+      const count = await sut.searchStatistics(auth, {});
+      const newShapeCount = await sut.searchStatistics(auth, { filter: {} });
+      return {
+        legacy: isFound(legacy.assets.items),
+        legacyHidden: isFound(legacyHidden.assets.items),
+        random: isFound(random),
+        large: isFound(large),
+        newShape: isFound(newShape.assets.items),
+        count: count.total,
+        newShapeCount: newShapeCount.total,
+      };
+    };
+
+    const ownerAuth = factory.auth({ user: { id: owner.id, isAdmin: false }, session: {} });
+    await expect(find(ownerAuth)).resolves.toEqual({
+      legacy: false,
+      legacyHidden: false,
+      random: false,
+      large: false,
+      newShape: false,
+      count: 1,
+      newShapeCount: 1,
+    });
+
+    const viewAsAuth = { ...ownerAuth, session: { ...ownerAuth.session!, viewAsBy: admin.id } };
+    await expect(find(viewAsAuth)).resolves.toEqual({
+      legacy: true,
+      legacyHidden: true,
+      random: true,
+      large: true,
+      newShape: true,
+      count: 2,
+      newShapeCount: 2,
+    });
   });
 
   it('thumbnails: safety-net assets get thumbnails and live photo motion parts do not', async () => {

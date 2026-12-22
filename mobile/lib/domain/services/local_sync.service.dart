@@ -41,6 +41,8 @@ class LocalSyncService {
     unawaited(_cancellation?.future.then((_) => _nativeSyncApi.cancelSync().onError(_log.warning)));
   }
 
+  bool _hasUnreadAlbums = false;
+
   bool get _isCancelled => _cancellation?.isCompleted ?? false;
 
   Future<void> sync({bool full = false}) async {
@@ -60,6 +62,7 @@ class LocalSyncService {
         return await fullSync();
       }
 
+      _hasUnreadAlbums = false;
       final delta = await _nativeSyncApi.getMediaChanges();
       if (!delta.hasChanges) {
         _log.fine("No media changes detected. Skipping sync");
@@ -92,23 +95,25 @@ class LocalSyncService {
       }
 
       if (CurrentPlatform.isIOS) {
-        final cloudAlbums = deviceAlbums.where((a) => a.isCloud).toLocalAlbums();
-        for (final album in cloudAlbums) {
+        final dbAlbumsById = {for (final album in dbAlbums) album.id: album};
+        for (final album in deviceAlbums.toLocalAlbums()) {
           if (_isCancelled) {
-            _log.warning("Local sync cancelled. Stopped processing cloud albums.");
+            _log.warning("Local sync cancelled. Stopped processing albums.");
             return;
           }
-          final dbAlbum = dbAlbums.firstWhereOrNull((a) => a.id == album.id);
+          final dbAlbum = dbAlbumsById[album.id];
           if (dbAlbum == null) {
-            _log.warning("Cloud album ${album.name} not found in local database. Skipping sync.");
+            _log.warning("Album ${album.name} not found in local database. Skipping sync.");
             continue;
           }
-          await updateAlbum(dbAlbum, album);
+          if (album.isIosSharedAlbum || album.assetCount != dbAlbum.assetCount) {
+            await updateAlbum(dbAlbum, album);
+          }
         }
 
         await _resolveCloudIds(newAssets);
       }
-      await _nativeSyncApi.checkpointSync();
+      await _checkpointIfComplete();
     } on PlatformException catch (e, s) {
       if (e.code == _kSyncCancelledCode) {
         _log.warning("Local sync cancelled");
@@ -126,6 +131,8 @@ class LocalSyncService {
   Future<void> fullSync() async {
     try {
       final Stopwatch stopwatch = Stopwatch()..start();
+      _hasUnreadAlbums = false;
+      await _nativeSyncApi.clearSyncCheckpoint();
 
       final deviceAlbums = await _nativeSyncApi.getAlbums();
       final dbAlbums = await _localAlbumRepository.getAll(sortBy: {SortLocalAlbumsBy.id});
@@ -139,7 +146,7 @@ class LocalSyncService {
         onlySecond: addAlbum,
       );
 
-      await _nativeSyncApi.checkpointSync();
+      await _checkpointIfComplete();
       stopwatch.stop();
       _log.info("Full device sync took - ${stopwatch.elapsedMilliseconds}ms");
     } on PlatformException catch (e, s) {
@@ -151,6 +158,14 @@ class LocalSyncService {
     } catch (e, s) {
       _log.severe("Error performing full device sync", e, s);
     }
+  }
+
+  Future<void> _checkpointIfComplete() async {
+    if (_isCancelled || _hasUnreadAlbums) {
+      _log.warning("Device sync did not reach every album. The next sync starts from the last checkpoint.");
+      return;
+    }
+    await _nativeSyncApi.checkpointSync();
   }
 
   Future<void> addAlbum(LocalAlbum album) async {
@@ -173,6 +188,7 @@ class LocalSyncService {
       await _resolveCloudIds(assets);
       _log.fine("Successfully added device album ${album.name}");
     } catch (e, s) {
+      _hasUnreadAlbums = true;
       _log.warning("Error while adding device album", e, s);
     }
   }
@@ -182,6 +198,7 @@ class LocalSyncService {
     try {
       await _localAlbumRepository.deleteAlbum(a.id);
     } catch (e, s) {
+      _hasUnreadAlbums = true;
       _log.warning("Error while removing device album", e, s);
     }
   }
@@ -212,6 +229,7 @@ class LocalSyncService {
 
       return await fullDiff(dbAlbum, deviceAlbum);
     } catch (e, s) {
+      _hasUnreadAlbums = true;
       _log.warning("Error while diff device album", e, s);
     }
     return true;
@@ -325,6 +343,7 @@ class LocalSyncService {
 
       return true;
     } catch (e, s) {
+      _hasUnreadAlbums = true;
       _log.warning("Error on full syncing local album: ${dbAlbum.name}", e, s);
     }
     return true;

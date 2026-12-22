@@ -11,6 +11,7 @@ import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_network_policy.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/server_hold.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
@@ -20,6 +21,7 @@ import 'package:immich_mobile/infrastructure/repositories/backup.repository.dart
 import 'package:immich_mobile/infrastructure/repositories/device_asset_file.repository.dart';
 import 'package:immich_mobile/infrastructure/repositories/storage.repository.dart';
 import 'package:immich_mobile/platform/connectivity_api.g.dart';
+import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_check_in.provider.dart';
 import 'package:immich_mobile/providers/backup/upload_claims.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
@@ -37,8 +39,9 @@ class UploadCallbacks {
   final void Function(String localId, String remoteId)? onSuccess;
   final void Function(String id, String errorMessage)? onError;
   final void Function(String id, double progress)? onICloudProgress;
+  final void Function(String id)? onMotionRefused;
 
-  const UploadCallbacks({this.onProgress, this.onSuccess, this.onError, this.onICloudProgress});
+  const UploadCallbacks({this.onProgress, this.onSuccess, this.onError, this.onICloudProgress, this.onMotionRefused});
 }
 
 final foregroundUploadServiceProvider = Provider((ref) {
@@ -51,10 +54,12 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
+    serverHold: ref.watch(serverHoldServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
     onTimelineUpload: ref.watch(backupCheckInServiceProvider).recordTimelineUpload,
+    isServerReachable: ref.watch(apiServiceProvider).isServerReachable,
   );
 });
 
@@ -67,10 +72,12 @@ class ForegroundUploadService {
     this._assetMediaRepository,
     this._assetService, {
     this._visibilityReconcile,
+    this._serverHold,
     this._deviceAssetFiles,
     this._failureReports,
     this._claims,
     this._onTimelineUpload,
+    this._isServerReachable,
   });
 
   final UploadRepository _uploadRepository;
@@ -80,11 +87,18 @@ class ForegroundUploadService {
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
   final VisibilityReconcileService? _visibilityReconcile;
+  final ServerHoldService? _serverHold;
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
   final UploadClaims? _claims;
   final Future<void> Function()? _onTimelineUpload;
+  final Future<bool> Function()? _isServerReachable;
   final Logger _logger = Logger('ForegroundUploadService');
+
+  static const _quotaExceeded = UploadRepository.quotaExceeded;
+  static const _failuresBeforeServerCheck = 3;
+
+  int _failuresInARow = 0;
 
   bool shouldAbortUpload = false;
 
@@ -103,10 +117,14 @@ class ForegroundUploadService {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
   }) async {
+    await _serverHold?.recheckDaily(userId);
     await _visibilityReconcile?.reconcileSafely(userId);
     _claims?.resetInProcess();
 
-    final candidates = await _backupRepository.getCandidates(userId);
+    final candidates = [
+      ...await _backupRepository.getCandidates(userId),
+      ...await _backupRepository.getMissingMotionCandidates(userId),
+    ]..sort(BackupCandidate.compareUploadOrder);
     if (candidates.isEmpty) {
       return;
     }
@@ -127,12 +145,7 @@ class ForegroundUploadService {
           if (!await _mayUploadInProcess(candidate.asset)) {
             return;
           }
-          await uploadSingleAsset(
-            candidate.asset,
-            cancelToken,
-            callbacks: _recordingPrivateFailures(callbacks, candidate.uploadVisibility, cancelToken, privateFailures),
-            uploadVisibility: candidate.uploadVisibility,
-          );
+          await _uploadCandidate(candidate, cancelToken, callbacks, privateFailures);
         },
       );
     }
@@ -161,6 +174,7 @@ class ForegroundUploadService {
         failures.succeed(localId);
         callbacks.onSuccess?.call(localId, remoteId);
       },
+      onMotionRefused: (localId) => failures.add(localId, uploadVisibility, UploadFailureReason.motionRefused),
       onError: (localId, errorMessage) {
         if (!cancelToken.isCompleted) {
           final reason = UploadFailureReason.fromUploadError(
@@ -199,22 +213,33 @@ class ForegroundUploadService {
     await _clearCacheUnlessQueuedInBackground();
     shouldAbortUpload = false;
 
-    for (final BackupCandidate(:asset, :uploadVisibility) in items) {
+    for (final candidate in items) {
       if (shouldAbortUpload || cancelToken.isCompleted) {
         break;
       }
 
-      if (!await _mayUploadInProcess(asset)) {
+      if (!await _mayUploadInProcess(candidate.asset)) {
         continue;
       }
 
-      await uploadSingleAsset(
-        asset,
-        cancelToken,
-        callbacks: _recordingPrivateFailures(callbacks, uploadVisibility, cancelToken, privateFailures),
-        uploadVisibility: uploadVisibility,
-      );
+      await _uploadCandidate(candidate, cancelToken, callbacks, privateFailures);
     }
+  }
+
+  Future<void> _uploadCandidate(
+    BackupCandidate candidate,
+    Completer<void> cancelToken,
+    UploadCallbacks callbacks,
+    PrivateUploadFailures privateFailures,
+  ) {
+    final shown = candidate.addsMotion ? const UploadCallbacks() : callbacks;
+    return uploadSingleAsset(
+      candidate.asset,
+      cancelToken,
+      callbacks: _recordingPrivateFailures(shown, candidate.uploadVisibility, cancelToken, privateFailures),
+      uploadVisibility: candidate.uploadVisibility,
+      addsMotion: candidate.addsMotion,
+    );
   }
 
   Future<void> uploadManual(
@@ -313,6 +338,7 @@ class ForegroundUploadService {
     Completer<void>? cancelToken, {
     required UploadCallbacks callbacks,
     UploadVisibility uploadVisibility = UploadVisibility.timeline,
+    bool addsMotion = false,
   }) async {
     final t = StaticTranslations.instance;
     final assetNotFoundOnDevice = CurrentPlatform.isAndroid
@@ -322,7 +348,7 @@ class ForegroundUploadService {
     File? livePhotoFile;
 
     try {
-      final remoteId = (await _assetService.getLocalAsset(asset.id))?.remoteId;
+      final remoteId = addsMotion ? null : (await _assetService.getLocalAsset(asset.id))?.remoteId;
       if (remoteId != null) {
         await _handleUploadSuccess(asset, remoteId, callbacks);
         return;
@@ -338,6 +364,7 @@ class ForegroundUploadService {
         return;
       }
       final isLivePhoto = exportedFiles?.isLivePhoto ?? entity!.isLivePhoto;
+      final mayNeedMotionExport = CurrentPlatform.isIOS && isLivePhoto && exportedFiles == null;
 
       if (exportedFiles != null) {
         file = exportedFiles.file;
@@ -374,7 +401,7 @@ class ForegroundUploadService {
 
         if (isLivePhoto) {
           livePhotoFile = await _storageRepository.getMotionFileForAsset(asset);
-          if (livePhotoFile == null) {
+          if (livePhotoFile == null && !mayNeedMotionExport) {
             _logger.warning("Failed to obtain motion part of the livePhoto - ${asset.name}");
             callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
           }
@@ -384,6 +411,25 @@ class ForegroundUploadService {
       if (file == null) {
         _logger.warning("Failed to obtain file from iCloud for asset ${asset.id} - ${asset.name}");
         callbacks.onError?.call(asset.localId!, t.asset_not_found_on_icloud);
+        return;
+      }
+
+      if (mayNeedMotionExport && livePhotoFile == null) {
+        final completeFiles = await _deviceAssetFiles?.getFiles(asset.id);
+        if (completeFiles == null) {
+          _logger.warning("Keeping ${asset.id} back, its motion part cannot be read");
+          callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
+          return;
+        }
+        await _deleteQuietly(file);
+        file = completeFiles.file;
+        livePhotoFile = completeFiles.motionFile;
+      }
+
+      if (addsMotion && livePhotoFile == null) {
+        _logger.warning("The server has no video for ${asset.id} and neither has the phone");
+        _claims?.markAnswered(asset.id, asset.checksum);
+        callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
         return;
       }
 
@@ -405,6 +451,7 @@ class ForegroundUploadService {
       };
 
       String? livePhotoVideoId;
+      var motionRefused = false;
       if (isLivePhoto && livePhotoFile != null) {
         final livePhotoTitle = p.setExtension(originalFileName, p.extension(livePhotoFile.path));
 
@@ -426,6 +473,17 @@ class ForegroundUploadService {
 
         if (livePhotoResult.isSuccess && livePhotoResult.remoteAssetId != null) {
           livePhotoVideoId = livePhotoResult.remoteAssetId;
+        } else if (!_refusesFile(livePhotoResult)) {
+          await _reportFailedUpload(asset, livePhotoTitle, livePhotoResult, callbacks);
+          return;
+        } else {
+          motionRefused = true;
+          _logger.severe("Error(${livePhotoResult.statusCode}), the server refused the video of ${asset.id}");
+          if (addsMotion) {
+            _claims?.markAnswered(asset.id, asset.checksum);
+            callbacks.onMotionRefused?.call(asset.localId!);
+            return;
+          }
         }
       }
 
@@ -463,21 +521,21 @@ class ForegroundUploadService {
       );
 
       if (result.isSuccess && result.remoteAssetId != null) {
-        await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
-      } else if (result.isCancelled) {
-        shouldAbortUpload = true;
-      } else if (result.errorMessage != null) {
-        _logger.severe(
-          () =>
-              "Error(${result.statusCode}) uploading ${asset.localId} | $originalFileName | Created on ${asset.createdAt}",
-          result.error ?? result.errorMessage,
-        );
-
-        callbacks.onError?.call(asset.localId!, result.errorMessage!);
-
-        if (result.errorMessage == "Quota has been exceeded!") {
-          shouldAbortUpload = true;
+        _failuresInARow = 0;
+        _claims?.markAnswered(asset.id, asset.checksum);
+        if (addsMotion) {
+          callbacks.onSuccess?.call(asset.localId!, result.remoteAssetId!);
+        } else {
+          await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
         }
+        if (motionRefused) {
+          callbacks.onMotionRefused?.call(asset.localId!);
+        }
+      } else {
+        if (_refusesFile(result)) {
+          _claims?.markAnswered(asset.id, asset.checksum);
+        }
+        await _reportFailedUpload(asset, originalFileName, result, callbacks);
       }
     } catch (error, stackTrace) {
       _logger.severe(() => "Error backup asset: $error", stackTrace);
@@ -491,6 +549,64 @@ class ForegroundUploadService {
           _logger.severe(() => "ERROR deleting file: $error", stackTrace);
         }
       }
+    }
+  }
+
+  static bool _refusesFile(UploadResult result) =>
+      UploadRepository.fileRefusedStatuses.contains(result.statusCode) && result.errorMessage != _quotaExceeded;
+
+  Future<void> _stopWhenServerIsGone(UploadResult result) async {
+    final statusCode = result.statusCode;
+    if (statusCode == HttpStatus.unauthorized) {
+      _logger.warning("The server rejected the login, ending this pass");
+      shouldAbortUpload = true;
+      return;
+    }
+    if (statusCode != null && statusCode < HttpStatus.internalServerError) {
+      _failuresInARow = 0;
+      return;
+    }
+    _failuresInARow++;
+    if (_failuresInARow < _failuresBeforeServerCheck) {
+      return;
+    }
+    _failuresInARow = 0;
+    if (!(await _isServerReachable?.call() ?? true)) {
+      _logger.warning("The server cannot be reached, ending this pass");
+      shouldAbortUpload = true;
+    }
+  }
+
+  Future<void> _reportFailedUpload(
+    LocalAsset asset,
+    String fileName,
+    UploadResult result,
+    UploadCallbacks callbacks,
+  ) async {
+    if (result.isCancelled) {
+      shouldAbortUpload = true;
+      return;
+    }
+    final errorMessage = result.errorMessage;
+    if (errorMessage == null) {
+      return;
+    }
+    _logger.severe(
+      () => "Error(${result.statusCode}) uploading ${asset.localId} | $fileName | Created on ${asset.createdAt}",
+      result.error ?? errorMessage,
+    );
+    callbacks.onError?.call(asset.localId!, errorMessage);
+    if (errorMessage == _quotaExceeded) {
+      shouldAbortUpload = true;
+    }
+    await _stopWhenServerIsGone(result);
+  }
+
+  Future<void> _deleteQuietly(File file) async {
+    try {
+      await file.delete();
+    } catch (error) {
+      _logger.fine("Could not delete ${file.path}: $error");
     }
   }
 
@@ -537,6 +653,9 @@ class ForegroundUploadService {
   }
 
   Future<bool> _mayUploadInProcess(LocalAsset asset) async {
+    if (_claims?.isAnswered(asset.id, asset.checksum) ?? false) {
+      return false;
+    }
     if (UploadNetworkPolicy.requiresWiFi(asset) && !await _hasWifi()) {
       _logger.info("Skipping ${asset.id} until Wi-Fi is back");
       return false;

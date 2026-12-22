@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/domain/services/server_hold.service.dart';
 import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/services/cleanup.service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -6,16 +7,30 @@ import 'package:mocktail/mocktail.dart';
 import '../infrastructure/repository.mock.dart';
 import '../repository.mocks.dart';
 
+class MockServerHoldService extends Mock implements ServerHoldService {}
+
 void main() {
+  setUpAll(() => registerFallbackValue(DateTime(0)));
+
   late CleanupService sut;
 
+  late MockServerHoldService serverHold;
   late MockLocalAssetRepository localAssetRepository;
   late MockAssetMediaRepository assetMediaRepository;
 
   setUp(() {
     localAssetRepository = MockLocalAssetRepository();
     assetMediaRepository = MockAssetMediaRepository();
-    sut = CleanupService(localAssetRepository, assetMediaRepository);
+    serverHold = MockServerHoldService();
+    sut = CleanupService(localAssetRepository, assetMediaRepository, serverHold);
+  });
+
+  test('offers nothing to delete until the server has confirmed what it holds', () async {
+    when(() => serverHold.recheck('user')).thenThrow(Exception('offline'));
+
+    await expectLater(sut.getRemovalCandidates('user', DateTime(2026)), throwsException);
+
+    verifyNever(() => localAssetRepository.getRemovalCandidates(any(), any()));
   });
 
   group('CleanupService.deleteLocalAssets', () {

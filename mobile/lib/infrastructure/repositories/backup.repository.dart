@@ -12,6 +12,7 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
+import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
@@ -82,6 +83,22 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     );
   }
 
+  Future<int> countRefusedByServer(String userId) {
+    final uploaded = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.ownerId.equals(userId) & _db.remoteAssetEntity.checksum.isNotNull());
+    return _db.localAssetEntity
+        .count(
+          where: (lae) =>
+              lae.unsupported.equals(true) &
+              lae.isHidden.equals(false) &
+              lae.isSafetyNet.equals(false) &
+              _inSelectedAlbum(lae) &
+              (lae.checksum.isNull() | lae.checksum.isNotInQuery(uploaded)),
+        )
+        .getSingle();
+  }
+
   Future<bool> isPrivateUpload(String localAssetId) async {
     final row = await (_db.localAssetEntity.select()..where((lae) => lae.id.equals(localAssetId))).getSingleOrNull();
     return row == null || row.isHidden || row.isSafetyNet;
@@ -103,20 +120,28 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
         lae.id.isNotInQuery(_getExcludedSubquery());
   }
 
+  Expression<bool> _isWaiting($LocalAssetEntityTable lae, String userId) {
+    final uploaded = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.checksum.equalsExp(lae.checksum) & _db.remoteAssetEntity.ownerId.equals(userId));
+    return (_isPrivate(lae) | _inSelectedAlbum(lae)) & notExistsQuery(uploaded) & lae.unsupported.equals(false);
+  }
+
+  Expression<bool> _isPrivate($LocalAssetEntityTable lae) => lae.isHidden.equals(true) | lae.isSafetyNet.equals(true);
+
+  Future<int> countWaiting(String userId) =>
+      _db.localAssetEntity.count(where: (lae) => _isWaiting(lae, userId)).getSingle();
+
+  Future<int> countPrivateWaiting(String userId) async {
+    final toUpload = await _db.localAssetEntity
+        .count(where: (lae) => _isPrivate(lae) & _isWaiting(lae, userId))
+        .getSingle();
+    final toLock = await getRemoteIdsToLock(userId);
+    return toUpload + toLock.length;
+  }
+
   Future<List<BackupCandidate>> getCandidates(String userId, {bool onlyHashed = true}) async {
-    final query = _db.localAssetEntity.select()
-      ..where(
-        (lae) =>
-            (lae.isHidden.equals(true) | lae.isSafetyNet.equals(true) | _inSelectedAlbum(lae)) &
-            notExistsQuery(
-              _db.remoteAssetEntity.selectOnly()
-                ..addColumns([_db.remoteAssetEntity.checksum])
-                ..where(
-                  _db.remoteAssetEntity.checksum.equalsExp(lae.checksum) & _db.remoteAssetEntity.ownerId.equals(userId),
-                ),
-            ),
-      )
-      ..where((lae) => lae.unsupported.equals(false));
+    final query = _db.localAssetEntity.select()..where((lae) => _isWaiting(lae, userId));
 
     if (onlyHashed) {
       query.where((lae) => lae.checksum.isNotNull());
@@ -126,8 +151,35 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     return candidates..sort(BackupCandidate.compareUploadOrder);
   }
 
-  static BackupCandidate _toCandidate(LocalAssetEntityData row) =>
-      BackupCandidate(asset: row.toDto(), uploadVisibility: _uploadVisibilityOf(row));
+  Expression<bool> _lacksMotionOnServer($LocalAssetEntityTable lae, String userId) {
+    final stillAlone = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.id])
+      ..where(
+        _db.remoteAssetEntity.checksum.equalsExp(lae.checksum) &
+            _db.remoteAssetEntity.ownerId.equals(userId) &
+            _db.remoteAssetEntity.livePhotoVideoId.isNull() &
+            _db.remoteAssetEntity.deletedAt.isNull(),
+      );
+    return lae.playbackStyle.equalsValue(AssetPlaybackStyle.livePhoto) & existsQuery(stillAlone);
+  }
+
+  Future<List<BackupCandidate>> getMissingMotionCandidates(String userId) async {
+    if (!CurrentPlatform.isIOS) {
+      return const [];
+    }
+    final query = _db.localAssetEntity.select()
+      ..where((lae) => _lacksMotionOnServer(lae, userId) & (_isPrivate(lae) | _inSelectedAlbum(lae)));
+    final candidates = await query.map((row) => _toCandidate(row, addsMotion: true)).get();
+    return candidates..sort(BackupCandidate.compareUploadOrder);
+  }
+
+  Future<int> countVisibleMissingMotion(String userId) async {
+    final candidates = await getMissingMotionCandidates(userId);
+    return candidates.where((candidate) => candidate.uploadVisibility.isVisible).length;
+  }
+
+  static BackupCandidate _toCandidate(LocalAssetEntityData row, {bool addsMotion = false}) =>
+      BackupCandidate(asset: row.toDto(), uploadVisibility: _uploadVisibilityOf(row), addsMotion: addsMotion);
 
   static UploadVisibility _uploadVisibilityOf(LocalAssetEntityData row) {
     if (row.isHidden) {
@@ -138,6 +190,27 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     }
     return UploadVisibility.timeline;
   }
+
+  Future<Map<String, String>> getChecksumsBelievedUploaded(String userId) async {
+    final onDevice = _db.localAssetEntity.selectOnly()
+      ..addColumns([_db.localAssetEntity.checksum])
+      ..where(_db.localAssetEntity.checksum.equalsExp(_db.remoteAssetEntity.checksum));
+    final query = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.id, _db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.ownerId.equals(userId) & existsQuery(onDevice));
+
+    return {
+      for (final row in await query.get())
+        row.read(_db.remoteAssetEntity.id)!: row.read(_db.remoteAssetEntity.checksum)!,
+    };
+  }
+
+  Future<void> forgetRemoteAssets(Set<String> remoteIds) => _db.batch((batch) {
+    for (final id in remoteIds) {
+      batch.deleteWhere(_db.assetFaceEntity, (row) => row.assetId.equals(id));
+      batch.deleteWhere(_db.remoteAssetEntity, (row) => row.id.equals(id));
+    }
+  });
 
   Future<List<String>> getRemoteIdsToLock(String userId) {
     final query = _db.remoteAssetEntity.selectOnly(distinct: true)

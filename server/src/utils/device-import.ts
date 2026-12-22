@@ -15,6 +15,15 @@ export const isAdminStartedViewAs = async (auth: AuthDto, users: AdminLookup): P
   return !!admin?.isAdmin;
 };
 
+export const isAdminOrAdminViewingAs = async (auth: AuthDto, users: AdminLookup): Promise<boolean> =>
+  auth.session?.viewAsBy ? isAdminStartedViewAs(auth, users) : auth.user.isAdmin;
+
+export const safetyNetSearchScope = async (
+  auth: AuthDto,
+  users: AdminLookup,
+): Promise<{ safetyNetOwnerId?: string }> =>
+  !auth.sharedLink && (await isAdminOrAdminViewingAs(auth, users)) ? { safetyNetOwnerId: auth.user.id } : {};
+
 export const isNotLockedDeviceImport = (eb: ExpressionBuilder<DB, 'asset'>) =>
   eb.or([
     eb('asset.visibility', '!=', sql.lit(AssetVisibility.Locked)),

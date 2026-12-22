@@ -62,7 +62,7 @@ class NetworkApiImpl: NetworkApi {
   }
   
   func getAppGroupId() throws -> String {
-    return Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as! String
+    return USABLE_APP_GROUP ?? APP_GROUP
   }
 
   func setRequestHeaders(headers: [String : String], serverUrls: [String], token: String?) throws {
@@ -71,7 +71,9 @@ class NetworkApiImpl: NetworkApi {
     if let token = token {
       let expiry = Date().addingTimeInterval(COOKIE_EXPIRY_DAYS * 24 * 60 * 60)
       for serverUrl in serverUrls {
-        guard let url = URL(string: serverUrl), let domain = url.host else { continue }
+        guard let url = URL(string: serverUrl), let domain = url.host,
+          !URLSessionManager.hasAccessToken(token, for: domain)
+        else { continue }
         let isSecure = serverUrl.hasPrefix("https")
         let values: [AuthCookie: String] = [
           .accessToken: token,

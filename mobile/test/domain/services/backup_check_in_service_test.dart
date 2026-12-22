@@ -53,6 +53,9 @@ void main() {
       repository,
       store,
       visibleWaiting: (userId) async => userId == 'user' ? waiting : -1,
+      privateWaiting: (userId) async => userId == 'user' ? 5 : -1,
+      visibleRefused: (userId) async => userId == 'user' ? 2 : -1,
+      visibleMissingVideo: (userId) async => userId == 'user' ? 3 : -1,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -79,6 +82,9 @@ void main() {
     expect(checkIn.appVersion, '4.0.0');
     expect(checkIn.lastUploadAt, DateTime.utc(2026, 12, 20, 10));
     expect(checkIn.waitingCount, 12);
+    expect(checkIn.privateWaitingCount, 5);
+    expect(checkIn.refusedCount, 2);
+    expect(checkIn.missingVideoCount, 3);
     expect(checkIn.backgroundRefreshAvailable, isFalse);
     expect(checkIn.lowPowerMode, isTrue);
     expect(checkIn.photoAccess, PhotoAccessLevel.limited);
@@ -107,11 +113,27 @@ void main() {
     await expectLater(sut.checkIn('user'), completes);
   });
 
+  test('check-in: one that could not be sent is tried again by the next run', () async {
+    when(() => repository.checkIn(any())).thenThrow(Exception('offline'));
+    await sut.checkIn('user');
+    when(
+      () => repository.checkIn(any()),
+    ).thenAnswer((invocation) async => checkIns.add(invocation.positionalArguments.first as BackupCheckIn));
+
+    now = now.add(const Duration(minutes: 1));
+    await sut.checkIn('user');
+
+    expect(sent(), hasLength(1));
+  });
+
   test('check-in: a failing device lookup is dropped quietly and sends nothing', () async {
     sut = BackupCheckInService(
       repository,
       store,
       visibleWaiting: (_) async => waiting,
+      privateWaiting: (_) async => 0,
+      visibleRefused: (_) async => 0,
+      visibleMissingVideo: (_) async => 0,
       deviceState: () async => throw Exception('no channel'),
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -135,6 +157,9 @@ void main() {
       repository,
       await StoreService.create(storeRepository: StoreRepository(db), listenUpdates: false),
       visibleWaiting: (_) async => waiting,
+      privateWaiting: (_) async => 0,
+      visibleRefused: (_) async => 0,
+      visibleMissingVideo: (_) async => 0,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',

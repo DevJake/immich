@@ -340,6 +340,17 @@ where
 limit
   $3
 
+-- AssetRepository.linkMissingLivePhotoVideo
+update "asset"
+set
+  "livePhotoVideoId" = $1
+where
+  "id" = $2::uuid
+  and "livePhotoVideoId" is null
+  and "type" = $3
+returning
+  "visibility"
+
 -- AssetRepository.getCalendarHeatmap
 select
   date_trunc('DAY', "asset"."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' as "date",

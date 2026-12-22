@@ -5,7 +5,7 @@ import {
   UPLOAD_FAILURE_REPORTS_PER_USER,
   UploadFailureReportDto,
 } from 'src/dtos/upload-failure.dto.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { DatabaseLock, SystemMetadataKey } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 
 type UploadFailureReportsByUser = Record<string, StoredUploadFailureReport[]>;
@@ -14,7 +14,6 @@ type UploadFailureReportsByUser = Record<string, StoredUploadFailureReport[]>;
 export class UploadFailureService extends BaseService {
   async report(auth: AuthDto, dto: UploadFailureReportDto): Promise<void> {
     const key = SystemMetadataKey.UploadFailureReports;
-    const stored = ((await this.systemMetadataRepository.get(key)) ?? {}) as UploadFailureReportsByUser;
     const report: StoredUploadFailureReport = {
       id: this.cryptoRepository.randomUUID(),
       createdAt: new Date().toISOString(),
@@ -23,7 +22,10 @@ export class UploadFailureService extends BaseService {
       reasons: dto.reasons,
       appVersion: dto.appVersion,
     };
-    const reports = [...(stored[auth.user.id] ?? []), report].slice(-UPLOAD_FAILURE_REPORTS_PER_USER);
-    await this.systemMetadataRepository.set(key, { ...stored, [auth.user.id]: reports });
+    await this.databaseRepository.withLock(DatabaseLock.ForkPhoneReports, async () => {
+      const stored = ((await this.systemMetadataRepository.get(key)) ?? {}) as UploadFailureReportsByUser;
+      const reports = [...(stored[auth.user.id] ?? []), report].slice(-UPLOAD_FAILURE_REPORTS_PER_USER);
+      await this.systemMetadataRepository.set(key, { ...stored, [auth.user.id]: reports });
+    });
   }
 }

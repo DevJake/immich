@@ -316,7 +316,10 @@ export class AssetUploadService extends BaseService {
     }
 
     if (assetData.livePhotoVideoId) {
-      await requireLivePhotoAccess(this.accessRepository, auth, assetData.livePhotoVideoId);
+      await requireLivePhotoAccess(this.accessRepository, auth, {
+        livePhotoVideoId: assetData.livePhotoVideoId,
+        visibility: assetData.visibility,
+      });
     }
 
     const upload = await this.assetUploadRepository.create({

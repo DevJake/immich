@@ -6,9 +6,14 @@ on:
       - 'IMF-007/**'
       - 'release/**'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner label, for when GitHub has no macos-latest machine free'
+        type: string
+        default: macos-latest
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -16,7 +21,7 @@ permissions: {}
 jobs:
   swift-tests:
     name: Swift unit tests
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -35,7 +40,7 @@ jobs:
 
       - name: Check mobile source has no comments
         run: |
-          command -v uv >/dev/null || brew install uv
+          command -v uv >/dev/null || pipx install uv
           scripts/fork/strip-mobile-comments --check
 
       - name: Swift unit tests
@@ -52,7 +57,7 @@ jobs:
 
   ios:
     name: Test and build unsigned IPA
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read

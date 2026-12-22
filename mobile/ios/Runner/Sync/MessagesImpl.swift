@@ -16,6 +16,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   
   private let defaults: UserDefaults
   private let changeTokenKey = "immich:changeToken"
+  private var readPosition = SyncReadPosition<Data>()
   private let albumTypes: [PHAssetCollectionType] = [.album, .smartAlbum]
   private let recoveredAlbumSubType = 1000000219
   
@@ -40,22 +41,25 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
   }
   
   @available(iOS 16, *)
-  private func saveChangeToken(token: PHPersistentChangeToken) -> Void {
-    guard let data = try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true) else {
-      return
-    }
-    defaults.set(data, forKey: changeTokenKey)
+  private func archive(_ token: PHPersistentChangeToken) -> Data? {
+    try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
   }
   
   func clearSyncCheckpoint() -> Void {
     defaults.removeObject(forKey: changeTokenKey)
+    if #available(iOS 16, *) {
+      readPosition.beginScan(at: archive(PHPhotoLibrary.shared().currentChangeToken))
+    }
   }
   
   func checkpointSync() {
     guard #available(iOS 16, *) else {
       return
     }
-    saveChangeToken(token: PHPhotoLibrary.shared().currentChangeToken)
+    guard let position = readPosition.finishScan(now: archive(PHPhotoLibrary.shared().currentChangeToken)) else {
+      return
+    }
+    defaults.set(position, forKey: changeTokenKey)
   }
   
   func shouldFullSync(completion: @escaping (Result<Bool, Error>) -> Void) {
@@ -140,6 +144,7 @@ class NativeSyncApiImpl: ImmichPlugin, NativeSyncApi, FlutterPlugin {
     if storedToken == currentToken {
       return SyncDelta(hasChanges: false, updates: [], deletes: [], assetAlbums: [:])
     }
+    readPosition.beginScan(at: archive(currentToken))
     
     let changes = try PHPhotoLibrary.shared().fetchPersistentChanges(since: storedToken)
     
