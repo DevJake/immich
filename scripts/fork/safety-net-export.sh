@@ -6,9 +6,9 @@ usage() {
 Usage: safety-net-export.sh --server URL [--session-file PATH | --api-key-file PATH] [--user USER_ID] [--out DIR] [--list-only]
 
 Lists and downloads every safety-net asset of one account through the Immich API.
-Safety-net assets are the phone's photos and videos that are in no album (non-picked
-burst frames, iCloud Shared Album items). They are hidden from every normal view and
-are kept only so they can be restored.
+Safety-net assets are the burst frames nobody picked and the iCloud Shared Album items
+from a phone. They are hidden from every normal view and are kept only so they can be
+restored. Photos that are simply in no album upload normally and are not listed here.
 
 Secrets never go on the command line, where other users can read them in ps. Give
 exactly one of:
