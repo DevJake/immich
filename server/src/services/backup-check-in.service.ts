@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { BackupCheckInDto, BackupCheckInResponseDto, StoredBackupCheckIn } from 'src/dtos/backup-check-in.dto.js';
-import { SystemMetadataKey } from 'src/enum.js';
+import { DatabaseLock, SystemMetadataKey } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 
 type BackupCheckInsByUser = Record<string, StoredBackupCheckIn>;
@@ -9,6 +9,10 @@ type BackupCheckInsByUser = Record<string, StoredBackupCheckIn>;
 @Injectable()
 export class BackupCheckInService extends BaseService {
   async checkIn(auth: AuthDto, dto: BackupCheckInDto): Promise<void> {
+    await this.databaseRepository.withLock(DatabaseLock.ForkPhoneReports, () => this.replaceCheckIn(auth, dto));
+  }
+
+  private async replaceCheckIn(auth: AuthDto, dto: BackupCheckInDto): Promise<void> {
     const stored = await this.stored();
     const previous = stored[auth.user.id];
     const receivedAt = new Date().toISOString();
