@@ -28,7 +28,7 @@ import { AssetSearchScope } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
-import { lockedDeviceImportsOption } from 'src/utils/device-import.js';
+import { lockedDeviceImportsOption, safetyNetSearchScope } from 'src/utils/device-import.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import {
   decodeMetadataCursor,
@@ -335,6 +335,7 @@ export class SearchService extends BaseService {
         lockedOwnerId: auth.user.id,
         viewingUserId: auth.user.id,
         ...(await lockedDeviceImportsOption(auth, this.userRepository, !!auth.session?.hasElevatedPermission)),
+        ...(await safetyNetSearchScope(auth, this.userRepository)),
       },
     };
   }
@@ -373,7 +374,11 @@ export class SearchService extends BaseService {
   private async legacyVisibilityOptions(auth: AuthDto, requested?: AssetVisibility) {
     const visibility = requested ?? (auth.session?.hasElevatedPermission ? undefined : ('not-locked' as const));
     const mayIncludeLocked = visibility === undefined || visibility === AssetVisibility.Locked;
-    return { visibility, ...(await lockedDeviceImportsOption(auth, this.userRepository, mayIncludeLocked)) };
+    return {
+      visibility,
+      ...(await lockedDeviceImportsOption(auth, this.userRepository, mayIncludeLocked)),
+      ...(await safetyNetSearchScope(auth, this.userRepository)),
+    };
   }
 
   private async getUserIdsToSearch(auth: AuthDto, visibility?: AssetVisibility): Promise<string[]> {
