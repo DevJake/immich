@@ -81,15 +81,15 @@ class SyncLinkedAlbumService {
 
   Future<Map<LocalAlbum, String>> _linkMirroredAlbums(List<LocalAlbum> localAlbums, String ownerId) async {
     final links = <LocalAlbum, String>{};
-    try {
-      for (final album in localAlbums.where(_mirrorPolicy.shouldMirror)) {
+    for (final album in localAlbums.where(_mirrorPolicy.shouldMirror)) {
+      try {
         final linkedRemoteAlbumId = await _processLocalAlbum(album, ownerId);
         if (linkedRemoteAlbumId != null) {
           links[album] = linkedRemoteAlbumId;
         }
+      } catch (error, stackTrace) {
+        _log.severe("Could not link the album ${album.id}", error, stackTrace);
       }
-    } catch (error, stackTrace) {
-      _log.severe("Error managing linked albums", error, stackTrace);
     }
     return links;
   }

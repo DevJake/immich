@@ -61,16 +61,24 @@ void main() {
     registerFallbackValue(<String>[]);
   });
 
+  String? refusedAlbumName;
+
   setUp(() async {
     ctx = MediumRepositoryContext();
     addTearDown(ctx.dispose);
     await ctx.newUser(id: userId);
 
     albumApi = MockAlbumApiRepository();
-    when(() => albumApi.createDriftAlbum(any(), any(), assetIds: any(named: 'assetIds'))).thenAnswer(
-      (invocation) async =>
-          RemoteAlbumFactory.create(name: invocation.positionalArguments[0] as String, ownerId: userId),
-    );
+    refusedAlbumName = null;
+    when(() => albumApi.createDriftAlbum(any(), any(), assetIds: any(named: 'assetIds'))).thenAnswer((
+      invocation,
+    ) async {
+      final name = invocation.positionalArguments[0] as String;
+      if (name == refusedAlbumName) {
+        throw Exception('Bad request');
+      }
+      return RemoteAlbumFactory.create(name: name, ownerId: userId);
+    });
     when(() => albumApi.addAssets(any(), any(), abortTrigger: any(named: 'abortTrigger'))).thenAnswer(
       (invocation) async =>
           (added: (invocation.positionalArguments[1] as Iterable<String>).toList(), failed: <String>[]),
@@ -125,6 +133,18 @@ void main() {
     expect(await linkOf('local-dogs'), isNotNull);
     final remoteHoliday = await RemoteAlbumRepository(ctx.db).getByName('Holiday', userId);
     expect(await linkOf('local-holiday'), remoteHoliday!.id);
+  });
+
+  test('albums: one album the server refuses does not hold back the others', () async {
+    final names = ['Birthday', 'Holiday', 'Dogs', 'Family'];
+    for (final name in names) {
+      await newDeviceAlbum('local-$name', name, LocalAlbumKind.user);
+    }
+    refusedAlbumName = 'Birthday';
+
+    await service.syncLinkedAlbums(userId);
+
+    expect([for (final name in names) await linkOf('local-$name') != null], [false, true, true, true]);
   });
 
   test('albums: smart albums, cloud-shared albums and Hidden are never mirrored', () async {
