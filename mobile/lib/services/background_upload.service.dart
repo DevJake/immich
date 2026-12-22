@@ -226,6 +226,8 @@ class BackgroundUploadService {
     return _requestTopUp();
   }
 
+  Future<void> topUpHandOff() => _requestTopUp();
+
   void stopHandOff() {
     _handOffUserId = null;
   }

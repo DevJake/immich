@@ -46,6 +46,8 @@ class MockBackupCheckInService extends Mock implements BackupCheckInService {}
 void main() {
   late BackgroundWorkerBgService sut;
   late MockSyncStreamService mockRemoteSyncService;
+  late MockLocalSyncService mockLocalSyncService;
+  late MockHashService mockHashService;
   late MockBackgroundUploadService mockBackgroundUploadService;
   late MockForegroundUploadService mockForegroundUploadService;
   late MockSyncLinkedAlbumService mockSyncLinkedAlbumService;
@@ -72,8 +74,8 @@ void main() {
   });
 
   setUp(() {
-    final mockLocalSyncService = MockLocalSyncService();
-    final mockHashService = MockHashService();
+    mockLocalSyncService = MockLocalSyncService();
+    mockHashService = MockHashService();
     final mockUserService = MockUserService();
     mockRemoteSyncService = MockSyncStreamService();
     mockBackgroundUploadService = MockBackgroundUploadService();
@@ -95,6 +97,7 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.resume()).thenAnswer((_) async {});
+    when(() => mockBackgroundUploadService.topUpHandOff()).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.whenSettled()).thenAnswer((_) async {});
     when(() => mockBackgroundUploadService.taskStatusStream).thenAnswer((_) => const Stream.empty());
     albumSteps = 0;
@@ -326,6 +329,60 @@ void main() {
       remoteSync.complete(true);
       await upload;
       expect(albumSteps, 1);
+    });
+
+    group('photos found by the scan of the same run', () {
+      late Set<String> found;
+      late Set<String> hashed;
+      late Set<String> handedOff;
+
+      setUp(() {
+        found = {};
+        hashed = {};
+        handedOff = {};
+        when(() => mockRemoteSyncService.sync()).thenAnswer((_) async => true);
+        when(() => mockLocalSyncService.sync()).thenAnswer((_) async {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          found.add('new-photo');
+        });
+        when(() => mockHashService.hashAssets()).thenAnswer((_) async {
+          final seen = Set.of(found);
+          await Future<void>.delayed(const Duration(seconds: 1));
+          hashed.addAll(seen);
+        });
+        when(
+          () => mockBackgroundUploadService.startHandOff(
+            any(),
+            byteCeiling: any(named: 'byteCeiling'),
+            onVisibleProgress: any(named: 'onVisibleProgress'),
+          ),
+        ).thenAnswer((_) async => handedOff.addAll(hashed));
+        when(() => mockBackgroundUploadService.topUpHandOff()).thenAnswer((_) async => handedOff.addAll(hashed));
+      });
+
+      test('are handed off before the run ends', () {
+        fakeAsync((async) {
+          unawaited(sut.onIosUpload(true, 20));
+          async.elapse(const Duration(seconds: 10));
+
+          expect(handedOff, {'new-photo'});
+        });
+      });
+
+      test('are handed off while a long hashing pass is still running', () {
+        fakeAsync((async) {
+          when(() => mockHashService.hashAssets()).thenAnswer((_) async {
+            hashed.addAll(found);
+            await Future<void>.delayed(const Duration(hours: 1));
+          });
+
+          unawaited(sut.onIosUpload(false, null));
+          async.elapse(const Duration(minutes: 2));
+
+          expect(handedOff, {'new-photo'});
+          async.elapse(const Duration(hours: 1));
+        });
+      });
     });
 
     test('a refresh wake queues up to the refresh byte budget', () async {
