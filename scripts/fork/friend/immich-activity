@@ -18,6 +18,9 @@ BACKUP_CHECK_INS_KEY = "fork-backup-check-ins"
 NOW = os.environ.get("IMMICH_ACTIVITY_NOW")
 STALL_AFTER = timedelta(hours=48)
 LOW_POWER_AFTER = timedelta(hours=24)
+NO_UPLOAD_AFTER = timedelta(hours=48)
+NOT_CAUGHT_UP_AFTER = timedelta(days=7)
+REPEAT_AFTER = timedelta(days=7)
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -127,7 +130,20 @@ def current_time():
     return parse_time(NOW) if NOW else datetime.now(timezone.utc)
 
 
-def check_in_conditions(check_in, now):
+def waiting_since(check_in, before):
+    received_at = check_in["receivedAt"]
+    if not check_in["waitingCount"]:
+        return None
+    was_silent = parse_time(received_at) - parse_time(before.get("receivedAt", received_at)) >= STALL_AFTER
+    return received_at if was_silent else before.get("waitingSince") or received_at
+
+
+def time_without_upload(check_in, waiting):
+    last_progress = max(parse_time(at) for at in (check_in["lastUploadAt"], waiting) if at)
+    return parse_time(check_in["receivedAt"]) - last_progress
+
+
+def check_in_conditions(check_in, waiting, now):
     conditions = []
     if not check_in["backgroundRefreshAvailable"]:
         conditions.append("background-refresh-off")
@@ -136,10 +152,22 @@ def check_in_conditions(check_in, now):
         conditions.append("low-power-mode")
     if check_in["photoAccess"] != "full":
         conditions.append(f"photo-access-{check_in['photoAccess']}")
+    if waiting and time_without_upload(check_in, waiting) >= NO_UPLOAD_AFTER:
+        conditions.append("nothing-uploading")
+    elif waiting and parse_time(check_in["receivedAt"]) - parse_time(waiting) >= NOT_CAUGHT_UP_AFTER:
+        conditions.append("not-caught-up")
     return conditions
 
 
-def condition_sentence(account, condition, check_in):
+def condition_sentence(account, condition, check_in, waiting_from):
+    waiting = plural(check_in["waitingCount"], "timeline item")
+    if condition == "nothing-uploading":
+        hours = int(time_without_upload(check_in, waiting_from).total_seconds() // 3600)
+        return (f"Immich: {account}'s phone checks in but has uploaded nothing for {hours} hours, with {waiting} waiting."
+                " Videos wait for Wi-Fi, so this can be normal while away from it.")
+    if condition == "not-caught-up":
+        days = (parse_time(check_in["receivedAt"]) - parse_time(waiting_from)).days
+        return f"Immich: {account}'s phone has not caught up for {days} days: {waiting} waiting, and some may be failing."
     if condition == "background-refresh-off":
         return f"Immich: {account}'s phone has Background App Refresh off for Immich, so backups only run while the app is open."
     if condition == "low-power-mode":
@@ -155,6 +183,13 @@ def check_in_context(check_in):
             f" {plural(check_in['waitingCount'], 'timeline item')} waiting, app {check_in['appVersion']}")
 
 
+def alerted_before(before, now):
+    if "alertedAt" in before:
+        return before["alertedAt"]
+    already_sent = [*before.get("conditions", []), *([f"stalled {before['stalledAt']}"] if before.get("stalledAt") else [])]
+    return {problem: now.isoformat() for problem in already_sent}
+
+
 def check_in_alerts(previous_state, new, now):
     emails = {u["id"]: u["email"] for u in new["users"]}
     state = {}
@@ -162,18 +197,24 @@ def check_in_alerts(previous_state, new, now):
     for owner, check_in in new.get("backupCheckIns", {}).items():
         account = emails.get(owner, "unknown user").split("@")[0]
         before = previous_state.get(owner, {})
-        stalled = now - parse_time(check_in["receivedAt"]) >= STALL_AFTER
-        conditions = check_in_conditions(check_in, now)
-        state[owner] = {"stalledAt": check_in["receivedAt"] if stalled else None, "conditions": conditions}
-        context = check_in_context(check_in)
-        if stalled and before.get("stalledAt") != check_in["receivedAt"]:
-            hours = int((now - parse_time(check_in["receivedAt"])).total_seconds() // 3600)
-            body = f"Immich: {account}'s phone has not checked in for {hours} hours.\n{context}"
-            alerts.append((account, 0, f"Immich backup stalled: {account}", body))
-        for condition in conditions:
-            if condition not in before.get("conditions", []):
-                body = f"{condition_sentence(account, condition, check_in)}\n{context}"
-                alerts.append((account, 1, f"Immich backup at risk: {account}", body))
+        waiting = waiting_since(check_in, before)
+        silent_for = now - parse_time(check_in["receivedAt"])
+        problems = {}
+        if silent_for >= STALL_AFTER:
+            problems[f"stalled {check_in['receivedAt']}"] = (
+                f"Immich backup stalled: {account}",
+                f"Immich: {account}'s phone has not checked in for {int(silent_for.total_seconds() // 3600)} hours.")
+        for condition in check_in_conditions(check_in, waiting, now):
+            problems[condition] = (
+                f"Immich backup at risk: {account}", condition_sentence(account, condition, check_in, waiting))
+        alerted = alerted_before(before, now)
+        alerted_at = {}
+        for order, (problem, (subject, sentence)) in enumerate(problems.items()):
+            due = problem not in alerted or now - parse_time(alerted[problem]) >= REPEAT_AFTER
+            alerted_at[problem] = now.isoformat() if due else alerted[problem]
+            if due:
+                alerts.append((account, order, subject, f"{sentence}\n{check_in_context(check_in)}"))
+        state[owner] = {"receivedAt": check_in["receivedAt"], "waitingSince": waiting, "alertedAt": alerted_at}
     return [(subject, body) for _, _, subject, body in sorted(alerts)], state
 
 
