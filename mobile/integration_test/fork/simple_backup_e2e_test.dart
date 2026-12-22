@@ -335,13 +335,15 @@ void main() {
     () async {
       final hidden = await truth.assets(visibility: 'hidden');
       final locked = await truth.assets(visibility: 'locked');
-      expect(hidden, isNotEmpty, reason: 'no safety-net asset is present for the replay');
+      final safetyNet = hidden.where((asset) => seed.safetyNetFiles.contains(asset.file)).toList();
+      expect(safetyNet, isNotEmpty, reason: 'no safety-net asset is present for the replay');
       expect(locked, isNotEmpty, reason: 'no locked asset is present for the replay');
 
       final report = await replay.AppStore342Replay(
         server: Uri.parse(E2eConfig.server),
         email: E2eConfig.email,
         password: E2eConfig.password,
+        safetyNetAssetIds: {for (final asset in safetyNet) asset.id},
       ).run();
 
       debugPrint(report.toString());

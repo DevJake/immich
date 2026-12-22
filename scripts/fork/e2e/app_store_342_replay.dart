@@ -158,12 +158,19 @@ class AppStore342Replay {
   final String email;
   final String password;
   final bool seedForkAssets;
+  final Set<String> safetyNetAssetIds;
   final ReplayReport report = ReplayReport();
   final HttpClient _http = HttpClient();
   final Random _random = Random.secure();
   String? _token;
 
-  AppStore342Replay({required this.server, required this.email, required this.password, this.seedForkAssets = false});
+  AppStore342Replay({
+    required this.server,
+    required this.email,
+    required this.password,
+    this.seedForkAssets = false,
+    Set<String> safetyNetAssetIds = const {},
+  }) : safetyNetAssetIds = {...safetyNetAssetIds};
 
   Future<ReplayReport> run() async {
     try {
@@ -210,13 +217,16 @@ class AppStore342Replay {
       await _seedForkAssets();
     }
 
-    final hiddenOnServer = await _assetIdsWithVisibility('hidden');
-    if (hiddenOnServer.isEmpty) {
-      report.failures.add('no hidden (safety-net) asset is present on the server for $email');
+    if (safetyNetAssetIds.isEmpty) {
+      report.failures.add('no safety-net asset is known for $email');
+    }
+    final foundByOwner = (await _assetIdsWithVisibility('hidden')).intersection(safetyNetAssetIds);
+    if (foundByOwner.isNotEmpty) {
+      report.failures.add('search shows $email their own safety-net assets, which only admins may see: $foundByOwner');
     }
 
     final firstSync = await _syncStream();
-    for (final id in hiddenOnServer) {
+    for (final id in safetyNetAssetIds) {
       if (!report.hiddenAssetIdsInStream.contains(id)) {
         report.failures.add('hidden asset $id is missing from the sync stream or is not marked hidden');
       }
@@ -322,7 +332,10 @@ class AppStore342Replay {
 
   Future<void> _seedForkAssets() async {
     final hidden = await _uploadBytes(_uniqueJpeg(), deviceAssetId: 'fork-safety-net', visibility: 'hidden');
-    _expectJson(hidden, 201, (body) => body['status'] == 'created');
+    final created = _expectJson(hidden, 201, (body) => body['status'] == 'created' && body['id'] is String);
+    if (created != null) {
+      safetyNetAssetIds.add(created['id'] as String);
+    }
     final locked = await _uploadBytes(_uniqueJpeg(), deviceAssetId: 'fork-locked', visibility: 'locked');
     _expectJson(locked, 201, (body) => body['status'] == 'created');
   }
