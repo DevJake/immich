@@ -10,6 +10,7 @@ class BackupCheckInService {
     this._repository,
     this._store, {
     required this._visibleWaiting,
+    required this._visibleRefused,
     required this._deviceState,
     required this._photoPermission,
     required this._appVersion,
@@ -21,6 +22,7 @@ class BackupCheckInService {
   final BackupCheckInApiRepository _repository;
   final StoreService _store;
   final Future<int> Function(String userId) _visibleWaiting;
+  final Future<int> Function(String userId) _visibleRefused;
   final Future<BackupDeviceState> Function() _deviceState;
   final Future<DevicePermissionStatus> Function() _photoPermission;
   final Future<String> Function() _appVersion;
@@ -56,6 +58,7 @@ class BackupCheckInService {
       appVersion: await _appVersion(),
       lastUploadAt: _store.tryGet(StoreKey.lastTimelineUploadAt),
       waitingCount: await _visibleWaiting(userId),
+      refusedCount: await _visibleRefused(userId),
       backgroundRefreshAvailable: device.backgroundRefreshAvailable,
       lowPowerMode: device.lowPowerMode,
       photoAccess: PhotoAccessLevel.fromPermission(await _photoPermission()),

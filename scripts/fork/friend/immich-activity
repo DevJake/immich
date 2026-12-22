@@ -21,6 +21,7 @@ LOW_POWER_AFTER = timedelta(hours=24)
 NO_UPLOAD_AFTER = timedelta(hours=48)
 NOT_CAUGHT_UP_AFTER = timedelta(days=7)
 REPEAT_AFTER = timedelta(days=7)
+REFUSED_FILES = "refused-files"
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
 
@@ -156,6 +157,8 @@ def check_in_conditions(check_in, waiting, now):
         conditions.append("nothing-uploading")
     elif waiting and parse_time(check_in["receivedAt"]) - parse_time(waiting) >= NOT_CAUGHT_UP_AFTER:
         conditions.append("not-caught-up")
+    if check_in.get("refusedCount"):
+        conditions.append(f"{REFUSED_FILES} {check_in['refusedCount']}")
     return conditions
 
 
@@ -168,6 +171,9 @@ def condition_sentence(account, condition, check_in, waiting_from):
     if condition == "not-caught-up":
         days = (parse_time(check_in["receivedAt"]) - parse_time(waiting_from)).days
         return f"Immich: {account}'s phone has not caught up for {days} days: {waiting} waiting, and some may be failing."
+    if condition.startswith(REFUSED_FILES):
+        refused = plural(check_in["refusedCount"], "timeline item")
+        return f"Immich: {account}'s phone holds {refused} of a file type the server does not accept, so not backed up."
     if condition == "background-refresh-off":
         return f"Immich: {account}'s phone has Background App Refresh off for Immich, so backups only run while the app is open."
     if condition == "low-power-mode":
@@ -210,7 +216,8 @@ def check_in_alerts(previous_state, new, now):
         alerted = alerted_before(before, now)
         alerted_at = {}
         for order, (problem, (subject, sentence)) in enumerate(problems.items()):
-            due = problem not in alerted or now - parse_time(alerted[problem]) >= REPEAT_AFTER
+            repeats = not problem.startswith(REFUSED_FILES)
+            due = problem not in alerted or (repeats and now - parse_time(alerted[problem]) >= REPEAT_AFTER)
             alerted_at[problem] = now.isoformat() if due else alerted[problem]
             if due:
                 alerts.append((account, order, subject, f"{sentence}\n{check_in_context(check_in)}"))

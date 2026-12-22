@@ -74,6 +74,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('backup check-ins medium: files the server refuses are recorded, and an older app that omits them counts none', async () => {
+  const { sut, ctx } = setup();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user: { id: user.id } });
+
+  await sut.checkIn(auth, checkIn({ refusedCount: 3 }));
+  await expect(latestFor(user.id)).resolves.toMatchObject({ refusedCount: 3 });
+
+  await sut.checkIn(auth, checkIn());
+  await expect(latestFor(user.id)).resolves.toMatchObject({ refusedCount: 0 });
+});
+
 it('backup check-ins medium: phones that check in at the same moment are all recorded', async () => {
   const { sut, ctx } = setup();
   const phones = await Promise.all(Array.from({ length: 5 }, () => ctx.newUser()));
@@ -100,6 +112,7 @@ it('backup check-ins medium: the latest check-in replaces the last one, only for
     appVersion: '4.0.0',
     lastUploadAt: '2026-12-20T10:00:00.000Z',
     waitingCount: 3,
+    refusedCount: 0,
     backgroundRefreshAvailable: true,
     lowPowerMode: false,
     photoAccess: 'limited',

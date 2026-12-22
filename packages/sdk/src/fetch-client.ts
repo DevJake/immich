@@ -1926,6 +1926,8 @@ export type BackupCheckInResponseDto = {
     photoAccess: BackupPhotoAccess;
     /** When the server received the check-in */
     receivedAt: string;
+    /** Timeline items whose file type the server does not accept */
+    refusedCount?: number;
     /** User who checked in */
     userId: string;
     /** Timeline items still waiting to upload */
@@ -1941,6 +1943,8 @@ export type BackupCheckInDto = {
     /** Whether Low Power Mode is on */
     lowPowerMode: boolean;
     photoAccess: BackupPhotoAccess;
+    /** Timeline items the phone will not upload because the server does not accept their file type */
+    refusedCount?: number;
     /** Timeline items still waiting to upload */
     waitingCount: number;
 };

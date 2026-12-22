@@ -23887,6 +23887,12 @@
           "photoAccess": {
             "$ref": "#/components/schemas/BackupPhotoAccess"
           },
+          "refusedCount": {
+            "description": "Timeline items the phone will not upload because the server does not accept their file type",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "waitingCount": {
             "description": "Timeline items still waiting to upload",
             "maximum": 10000000,
@@ -23944,6 +23950,12 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
+          },
+          "refusedCount": {
+            "description": "Timeline items whose file type the server does not accept",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           },
           "userId": {
             "description": "User who checked in",

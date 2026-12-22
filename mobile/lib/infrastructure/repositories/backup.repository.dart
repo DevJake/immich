@@ -82,6 +82,22 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     );
   }
 
+  Future<int> countRefusedByServer(String userId) {
+    final uploaded = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.ownerId.equals(userId) & _db.remoteAssetEntity.checksum.isNotNull());
+    return _db.localAssetEntity
+        .count(
+          where: (lae) =>
+              lae.unsupported.equals(true) &
+              lae.isHidden.equals(false) &
+              lae.isSafetyNet.equals(false) &
+              _inSelectedAlbum(lae) &
+              (lae.checksum.isNull() | lae.checksum.isNotInQuery(uploaded)),
+        )
+        .getSingle();
+  }
+
   Future<bool> isPrivateUpload(String localAssetId) async {
     final row = await (_db.localAssetEntity.select()..where((lae) => lae.id.equals(localAssetId))).getSingleOrNull();
     return row == null || row.isHidden || row.isSafetyNet;

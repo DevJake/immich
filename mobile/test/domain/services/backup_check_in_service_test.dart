@@ -53,6 +53,7 @@ void main() {
       repository,
       store,
       visibleWaiting: (userId) async => userId == 'user' ? waiting : -1,
+      visibleRefused: (userId) async => userId == 'user' ? 2 : -1,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -79,6 +80,7 @@ void main() {
     expect(checkIn.appVersion, '4.0.0');
     expect(checkIn.lastUploadAt, DateTime.utc(2026, 12, 20, 10));
     expect(checkIn.waitingCount, 12);
+    expect(checkIn.refusedCount, 2);
     expect(checkIn.backgroundRefreshAvailable, isFalse);
     expect(checkIn.lowPowerMode, isTrue);
     expect(checkIn.photoAccess, PhotoAccessLevel.limited);
@@ -112,6 +114,7 @@ void main() {
       repository,
       store,
       visibleWaiting: (_) async => waiting,
+      visibleRefused: (_) async => 0,
       deviceState: () async => throw Exception('no channel'),
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -135,6 +138,7 @@ void main() {
       repository,
       await StoreService.create(storeRepository: StoreRepository(db), listenUpdates: false),
       visibleWaiting: (_) async => waiting,
+      visibleRefused: (_) async => 0,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',

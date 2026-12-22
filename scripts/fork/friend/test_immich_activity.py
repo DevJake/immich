@@ -228,6 +228,18 @@ class CheckInAlertTest(unittest.TestCase):
             "Immich: loui's phone has not caught up for 7 days: 2 timeline items waiting, and some may be failing.",
         )
 
+    def test_files_the_server_will_not_take_alert_once_and_again_when_more_appear(self):
+        self.check_in_daily(20, 20, waitingCount=0)
+        sent = self.check_in_daily(21, 29, refusedCount=1)
+        self.assertEqual(
+            [m["body"].split("\n")[0] for _, m in sent],
+            [
+                "Immich: loui's phone holds 1 timeline item of a file type the server does not accept, so not backed up."],
+        )
+
+        self.assertEqual([m["title"] for _, m in self.check_in_daily(30, 30, refusedCount=2)],
+                         ["Immich backup at risk: loui"])
+
     def test_a_problem_that_lasts_is_repeated_every_week(self):
         self.run_at("2026-12-20T10:05:00Z")
         titles = [(day, m["title"]) for day in range(21, 32) for m in self.run_at(f"2026-12-{day}T10:05:00Z") if "loui" in m["title"]]

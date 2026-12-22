@@ -267,6 +267,18 @@ void main() {
       expect(await sut.getCandidates(userId), isEmpty);
     });
 
+    test('counts neither private items nor items outside the backup as refused', () async {
+      final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
+      final hidden = await ctx.newLocalAsset(unsupported: true, isHidden: true);
+      final burstFrame = await ctx.newLocalAsset(unsupported: true, isSafetyNet: true);
+      for (final asset in [hidden, burstFrame]) {
+        await ctx.newLocalAlbumAsset(albumId: album.id, assetId: asset.id);
+      }
+      await ctx.newLocalAsset(unsupported: true);
+
+      expect(await sut.countRefusedByServer(userId), 0);
+    });
+
     test('leaves marked assets out until the marks are cleared, unless they are on the server', () async {
       final album = await ctx.newLocalAlbum(backupSelection: BackupSelection.selected);
       final photo = await ctx.newLocalAsset();
@@ -278,6 +290,7 @@ void main() {
       }
 
       expect(await sut.getAllCounts(userId), (total: 2, remainder: 1, processing: 0));
+      expect(await sut.countRefusedByServer(userId), 1);
       expect((await sut.getCandidates(userId)).map((candidate) => candidate.asset.id), [photo.id]);
 
       await sut.clearUnsupported();

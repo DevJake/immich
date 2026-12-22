@@ -15,6 +15,12 @@ const BackupCheckInSchema = z
     appVersion: z.string().max(32).describe('App version that checked in'),
     lastUploadAt: isoDatetime().nullable().describe('When the phone last uploaded a timeline item, if ever'),
     waitingCount: z.int().min(0).max(MAX_WAITING).describe('Timeline items still waiting to upload'),
+    refusedCount: z
+      .int()
+      .min(0)
+      .max(MAX_WAITING)
+      .optional()
+      .describe('Timeline items the phone will not upload because the server does not accept their file type'),
     backgroundRefreshAvailable: z.boolean().describe('Whether the phone lets the app run in the background'),
     lowPowerMode: z.boolean().describe('Whether Low Power Mode is on'),
     photoAccess: BackupPhotoAccessSchema,
@@ -33,6 +39,7 @@ const BackupCheckInResponseSchema = z
     appVersion: z.string().describe('App version that checked in'),
     lastUploadAt: isoDatetime().nullable().describe('When the phone last uploaded a timeline item, if ever'),
     waitingCount: z.int().describe('Timeline items still waiting to upload'),
+    refusedCount: z.int().optional().describe('Timeline items whose file type the server does not accept'),
     backgroundRefreshAvailable: z.boolean().describe('Whether the phone lets the app run in the background'),
     lowPowerMode: z.boolean().describe('Whether Low Power Mode is on'),
     photoAccess: BackupPhotoAccessSchema,

@@ -13,6 +13,7 @@ final backupCheckInServiceProvider = Provider((ref) {
     ref.watch(backupCheckInApiRepositoryProvider),
     Store,
     visibleWaiting: (userId) async => (await backupRepository.getAllCounts(userId)).remainder,
+    visibleRefused: backupRepository.countRefusedByServer,
     deviceState: ref.watch(backgroundWorkerFgServiceProvider).backupDeviceState,
     photoPermission: ref.watch(galleryPermissionServiceProvider).galleryStatus,
     appVersion: () async => (await PackageInfo.fromPlatform()).version,
