@@ -47,6 +47,20 @@ extension NativeSyncApiImpl {
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
+    do {
+      return try await exportFiles(of: asset, primary: primary, into: directory, allowNetworkAccess: allowNetworkAccess)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
+  }
+
+  private static func exportFiles(
+    of asset: PHAsset,
+    primary: PHAssetResource,
+    into directory: URL,
+    allowNetworkAccess: Bool
+  ) async throws -> PlatformAssetFiles {
     let file = try await write(primary, of: asset, into: directory, allowNetworkAccess: allowNetworkAccess)
 
     var motionFile: URL?
@@ -54,7 +68,7 @@ extension NativeSyncApiImpl {
        let motion = AssetFileSelection.motionResource(of: PHAssetResource.assetResources(for: asset)) {
       let motionDirectory = directory.appendingPathComponent("motion", isDirectory: true)
       try FileManager.default.createDirectory(at: motionDirectory, withIntermediateDirectories: true)
-      motionFile = try? await write(motion, of: asset, into: motionDirectory, allowNetworkAccess: allowNetworkAccess)
+      motionFile = try await write(motion, of: asset, into: motionDirectory, allowNetworkAccess: allowNetworkAccess)
     }
 
     return PlatformAssetFiles(filePath: file.path, motionFilePath: motionFile?.path)

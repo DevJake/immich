@@ -86,6 +86,8 @@ class ForegroundUploadService {
   final Future<void> Function()? _onTimelineUpload;
   final Logger _logger = Logger('ForegroundUploadService');
 
+  static const _quotaExceeded = "Quota has been exceeded!";
+
   bool shouldAbortUpload = false;
 
   Future<({int total, int remainder, int processing})> getBackupCounts(String userId) {
@@ -338,6 +340,7 @@ class ForegroundUploadService {
         return;
       }
       final isLivePhoto = exportedFiles?.isLivePhoto ?? entity!.isLivePhoto;
+      final mayNeedMotionExport = CurrentPlatform.isIOS && isLivePhoto && exportedFiles == null;
 
       if (exportedFiles != null) {
         file = exportedFiles.file;
@@ -374,7 +377,7 @@ class ForegroundUploadService {
 
         if (isLivePhoto) {
           livePhotoFile = await _storageRepository.getMotionFileForAsset(asset);
-          if (livePhotoFile == null) {
+          if (livePhotoFile == null && !mayNeedMotionExport) {
             _logger.warning("Failed to obtain motion part of the livePhoto - ${asset.name}");
             callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
           }
@@ -385,6 +388,18 @@ class ForegroundUploadService {
         _logger.warning("Failed to obtain file from iCloud for asset ${asset.id} - ${asset.name}");
         callbacks.onError?.call(asset.localId!, t.asset_not_found_on_icloud);
         return;
+      }
+
+      if (mayNeedMotionExport && livePhotoFile == null) {
+        final completeFiles = await _deviceAssetFiles?.getFiles(asset.id);
+        if (completeFiles == null) {
+          _logger.warning("Keeping ${asset.id} back, its motion part cannot be read");
+          callbacks.onError?.call(asset.localId!, assetNotFoundOnDevice);
+          return;
+        }
+        await _deleteQuietly(file);
+        file = completeFiles.file;
+        livePhotoFile = completeFiles.motionFile;
       }
 
       final fileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
@@ -426,6 +441,9 @@ class ForegroundUploadService {
 
         if (livePhotoResult.isSuccess && livePhotoResult.remoteAssetId != null) {
           livePhotoVideoId = livePhotoResult.remoteAssetId;
+        } else if (!_refusesFile(livePhotoResult)) {
+          _reportFailedUpload(asset, livePhotoTitle, livePhotoResult, callbacks);
+          return;
         }
       }
 
@@ -464,20 +482,8 @@ class ForegroundUploadService {
 
       if (result.isSuccess && result.remoteAssetId != null) {
         await _handleUploadSuccess(asset, result.remoteAssetId!, callbacks);
-      } else if (result.isCancelled) {
-        shouldAbortUpload = true;
-      } else if (result.errorMessage != null) {
-        _logger.severe(
-          () =>
-              "Error(${result.statusCode}) uploading ${asset.localId} | $originalFileName | Created on ${asset.createdAt}",
-          result.error ?? result.errorMessage,
-        );
-
-        callbacks.onError?.call(asset.localId!, result.errorMessage!);
-
-        if (result.errorMessage == "Quota has been exceeded!") {
-          shouldAbortUpload = true;
-        }
+      } else {
+        _reportFailedUpload(asset, originalFileName, result, callbacks);
       }
     } catch (error, stackTrace) {
       _logger.severe(() => "Error backup asset: $error", stackTrace);
@@ -491,6 +497,43 @@ class ForegroundUploadService {
           _logger.severe(() => "ERROR deleting file: $error", stackTrace);
         }
       }
+    }
+  }
+
+  static const _fileRefusedStatuses = {
+    HttpStatus.badRequest,
+    HttpStatus.requestEntityTooLarge,
+    HttpStatus.unsupportedMediaType,
+    HttpStatus.unprocessableEntity,
+  };
+
+  static bool _refusesFile(UploadResult result) =>
+      _fileRefusedStatuses.contains(result.statusCode) && result.errorMessage != _quotaExceeded;
+
+  void _reportFailedUpload(LocalAsset asset, String fileName, UploadResult result, UploadCallbacks callbacks) {
+    if (result.isCancelled) {
+      shouldAbortUpload = true;
+      return;
+    }
+    final errorMessage = result.errorMessage;
+    if (errorMessage == null) {
+      return;
+    }
+    _logger.severe(
+      () => "Error(${result.statusCode}) uploading ${asset.localId} | $fileName | Created on ${asset.createdAt}",
+      result.error ?? errorMessage,
+    );
+    callbacks.onError?.call(asset.localId!, errorMessage);
+    if (errorMessage == _quotaExceeded) {
+      shouldAbortUpload = true;
+    }
+  }
+
+  Future<void> _deleteQuietly(File file) async {
+    try {
+      await file.delete();
+    } catch (error) {
+      _logger.fine("Could not delete ${file.path}: $error");
     }
   }
 

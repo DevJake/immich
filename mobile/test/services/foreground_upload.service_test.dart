@@ -588,6 +588,94 @@ void main() {
       expect(uploads.last.$2['livePhotoVideoId'], 'remote-1');
     });
 
+    group('a live photo never loses its motion part', () {
+      late List<String> errors;
+
+      setUp(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        errors = [];
+      });
+
+      Future<void> upload({File? motionFile, UploadResult? motionResult}) async {
+        final asset = LocalAssetStub.image1;
+        final entity = MockAssetEntity();
+        when(() => entity.isLivePhoto).thenReturn(true);
+        when(() => mockStorageRepository.getAssetEntityForAsset(asset)).thenAnswer((_) async => entity);
+        when(() => mockStorageRepository.isAssetAvailableLocally(asset.id)).thenAnswer((_) async => true);
+        when(() => mockStorageRepository.getFileForAsset(asset.id)).thenAnswer((_) async => File('/pm/live.heic'));
+        when(() => mockStorageRepository.getMotionFileForAsset(asset)).thenAnswer((_) async => motionFile);
+        if (motionResult != null) {
+          when(
+            () => mockUploadRepository.uploadFile(
+              file: any(named: 'file', that: isA<File>().having((file) => file.path, 'path', endsWith('.mov'))),
+              originalFileName: any(named: 'originalFileName'),
+              fields: any(named: 'fields'),
+              cancelToken: any(named: 'cancelToken'),
+              onProgress: any(named: 'onProgress'),
+              logContext: any(named: 'logContext'),
+            ),
+          ).thenAnswer((_) async => motionResult);
+        }
+
+        await sut.uploadSingleAsset(
+          asset,
+          null,
+          callbacks: UploadCallbacks(onError: (_, message) => errors.add(message)),
+        );
+      }
+
+      test('a dropped connection during the video keeps the still back for the next run', () async {
+        await upload(
+          motionFile: File('/pm/live.mov'),
+          motionResult: UploadResult.error(errorMessage: 'SocketException'),
+        );
+
+        expect(uploads, isEmpty);
+        expect(errors, ['SocketException']);
+      });
+
+      test('a video the server refuses for good does not cost the still', () async {
+        await upload(
+          motionFile: File('/pm/live.mov'),
+          motionResult: UploadResult.error(statusCode: 413, errorMessage: 'too large'),
+        );
+
+        expect(uploads.map((upload) => upload.$1), ['/pm/live.heic']);
+      });
+
+      test('a video that cannot be read from the library keeps the still back', () async {
+        when(() => deviceAssetFiles.getFiles(any())).thenAnswer((_) async => null);
+
+        await upload();
+
+        expect(uploads, isEmpty);
+        expect(errors, hasLength(1));
+      });
+
+      test('a video only the native export can read still goes up first', () async {
+        when(() => deviceAssetFiles.getFiles(any())).thenAnswer(
+          (_) async => DeviceAssetFiles(file: File('/export/live.HEIC'), motionFile: File('/export/live.MOV')),
+        );
+
+        await upload();
+
+        expect(uploads.map((upload) => upload.$1), ['/export/live.MOV', '/export/live.HEIC']);
+        expect(uploads.last.$2['livePhotoVideoId'], 'remote-1');
+        expect(errors, isEmpty);
+      });
+
+      test('a live photo whose video no longer exists on the phone uploads as a still', () async {
+        when(
+          () => deviceAssetFiles.getFiles(any()),
+        ).thenAnswer((_) async => DeviceAssetFiles(file: File('/export/live.HEIC')));
+
+        await upload();
+
+        expect(uploads.map((upload) => upload.$1), ['/export/live.HEIC']);
+        expect(errors, isEmpty);
+      });
+    });
+
     test('upload: on iOS a non-picked burst frame always uploads from the native export', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final asset = LocalAssetStub.image1;
