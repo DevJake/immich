@@ -7,6 +7,7 @@ enum UploadFailureReason {
   quota('quota'),
   tooLarge('too large'),
   noFreeSpace('too large for free space'),
+  motionRefused('live photo video refused'),
   failed('upload failed');
 
   const UploadFailureReason(this.label);

@@ -74,6 +74,7 @@ void main() {
     when(() => mockAssetService.getLocalAsset(any())).thenAnswer((_) async => null);
     when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
+    when(() => mockBackupRepository.getMissingMotionCandidates(any())).thenAnswer((_) async => []);
 
     sut = ForegroundUploadService(
       mockUploadRepository,
@@ -894,6 +895,112 @@ void main() {
       answerUploads((_) async => UploadResult.error(errorMessage: 'ClientException: Connection reset by peer'));
       await sut.uploadCandidates('user', Completer(), useSequentialUpload: true);
       expect(recorded, 1);
+    });
+
+    group('a live photo the server holds without its video', () {
+      late UploadClaims claims;
+      late List<Map<String, String>> sent;
+      late List<String> shown;
+      final live = LocalAssetStub.image1.copyWith(checksum: 'live');
+
+      Future<void> repair({UploadVisibility visibility = UploadVisibility.timeline, UploadResult? video}) async {
+        claims = UploadClaims();
+        sent = [];
+        shown = [];
+        sut = ForegroundUploadService(
+          mockUploadRepository,
+          mockStorageRepository,
+          mockBackupRepository,
+          mockConnectivityApi,
+          mockAssetMediaRepository,
+          mockAssetService,
+          claims: claims,
+          failureReports: UploadFailureReportService(reportApi, appVersion: () async => '4.0.0'),
+        );
+        final entity = MockAssetEntity();
+        when(() => entity.isLivePhoto).thenReturn(true);
+        when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => entity);
+        when(() => mockStorageRepository.getMotionFileForAsset(any())).thenAnswer((_) async => File('/path/IMG_1.MOV'));
+        when(
+          () => mockAssetService.getLocalAsset(live.id),
+        ).thenAnswer((_) async => live.copyWith(remoteId: 'still-on-server'));
+        when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => []);
+        when(
+          () => mockBackupRepository.getMissingMotionCandidates('user'),
+        ).thenAnswer((_) async => [BackupCandidate(asset: live, uploadVisibility: visibility, addsMotion: true)]);
+        when(
+          () => mockUploadRepository.uploadFile(
+            file: any(named: 'file'),
+            originalFileName: any(named: 'originalFileName'),
+            fields: any(named: 'fields'),
+            cancelToken: any(named: 'cancelToken'),
+            onProgress: any(named: 'onProgress'),
+            logContext: any(named: 'logContext'),
+          ),
+        ).thenAnswer((invocation) async {
+          sent.add(Map.of(invocation.namedArguments[#fields] as Map<String, String>));
+          return sent.length == 1 && video != null
+              ? video
+              : UploadResult.success(remoteAssetId: 'remote-${sent.length}');
+        });
+
+        await sut.uploadCandidates(
+          'user',
+          Completer(),
+          callbacks: UploadCallbacks(
+            onSuccess: (id, _) => shown.add(id),
+            onError: (id, _) => shown.add(id),
+            onProgress: (id, _, _, _) => shown.add(id),
+          ),
+        );
+      }
+
+      test('sends the video, then the still that names it, without touching her counts', () async {
+        await repair();
+
+        expect(sent, hasLength(2));
+        expect(sent.last['livePhotoVideoId'], 'remote-1');
+        expect(shown, isEmpty);
+        expect(claims.isAnswered(live.id, live.checksum), isTrue);
+        verifyNever(() => mockAssetService.stackEditedUpload(any(), any(), any()));
+      });
+
+      test('does not send the still again when the video is refused', () async {
+        await repair(video: UploadResult.error(statusCode: 413, errorMessage: 'too large'));
+
+        expect(sent, hasLength(1));
+        expect(shown, isEmpty);
+        expect(claims.isAnswered(live.id, live.checksum), isTrue);
+      });
+
+      test('reports a refused private video to Jake', () async {
+        await repair(
+          visibility: UploadVisibility.locked,
+          video: UploadResult.error(statusCode: 413, errorMessage: 'too large'),
+        );
+
+        final report = sentReports().single;
+        expect(report.locked, 1);
+        expect(report.reasons, {'live photo video refused': 1});
+      });
+    });
+
+    test('private failures: a private live photo stored without its refused video is reported', () async {
+      final entity = MockAssetEntity();
+      when(() => entity.isLivePhoto).thenReturn(true);
+      when(() => mockStorageRepository.getAssetEntityForAsset(any())).thenAnswer((_) async => entity);
+      when(() => mockStorageRepository.getMotionFileForAsset(any())).thenAnswer((_) async => File('/path/IMG_1.MOV'));
+      answerUploads(
+        (logContext) async => logContext.startsWith('livePhotoVideo')
+            ? UploadResult.error(statusCode: 400, errorMessage: 'refused')
+            : UploadResult.success(remoteAssetId: 'remote-$logContext'),
+      );
+
+      await sut.uploadCandidates('user', Completer());
+
+      final report = sentReports().single;
+      expect((report.locked, report.safetyNet), (1, 1));
+      expect(report.reasons, {'live photo video refused': 2});
     });
 
     for (final sequential in [false, true]) {

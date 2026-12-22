@@ -73,6 +73,7 @@ void main() {
     mockAssetService = MockAssetService();
     when(() => mockAssetService.stackEditedUpload(any(), any(), any())).thenAnswer((_) async {});
     when(() => mockBackupRepository.markIfUnsupported(any(), any())).thenAnswer((_) async => false);
+    when(() => mockBackupRepository.getMissingMotionCandidates(any())).thenAnswer((_) async => []);
     when(() => mockUploadRepository.getActiveTasks(any())).thenAnswer((_) async => []);
 
     sut = BackgroundUploadService(
@@ -1523,6 +1524,95 @@ void main() {
       await settle();
 
       expect(claims.claimInProcess('live'), isTrue);
+    });
+
+    group('live photo: one the server holds without its video', () {
+      late List<(int, int)> progress;
+
+      Future<void> repair({bool phoneHasVideo = true}) async {
+        final live = BackupCandidate(asset: photo('live', DateTime(2025)).copyWith(checksum: 'live'), addsMotion: true);
+        progress = [];
+        enqueued = stubUploads(livePhoto: phoneHasVideo);
+        when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+        when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => []);
+        when(() => mockBackupRepository.getMissingMotionCandidates('user')).thenAnswer((_) async => [live]);
+        await runSut.startHandOff('user', onVisibleProgress: (done, total) => progress.add((done, total)));
+      }
+
+      test('sends the video, then the still that names it, without touching her progress', () async {
+        await repair();
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.complete, null, '{"id":"video"}'));
+        await settle();
+        expect(enqueued, hasLength(2));
+        expect(enqueued.last.fields['livePhotoVideoId'], 'video');
+
+        onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete, null, '{"id":"still","status":"duplicate"}'));
+        await settle();
+
+        expect(enqueued, hasLength(2));
+        expect(claims.isAnswered('live', 'live'), isTrue);
+        expect(progress.toSet(), {(0, 0)});
+        verifyNever(() => mockAssetService.stackEditedUpload(any(), any(), any()));
+      });
+
+      test('does not send the still again when the video is refused', () async {
+        await repair();
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.failed, TaskHttpException('Payload too large', 413)));
+        await settle();
+
+        expect(enqueued, hasLength(1));
+        expect(claims.isAnswered('live', 'live'), isTrue);
+      });
+
+      test('sends nothing when the phone has no video either', () async {
+        await repair(phoneHasVideo: false);
+
+        expect(enqueued, isEmpty);
+      });
+    });
+
+    group('live photo: a video the server refuses', () {
+      late BackupCandidate live;
+
+      Future<void> refuse({
+        UploadVisibility visibility = UploadVisibility.timeline,
+        String message = 'Payload too large',
+        int status = 413,
+      }) async {
+        live = candidate('live', visibility: visibility);
+        enqueued = stubUploads(livePhoto: true);
+        when(() => mockLocalAssetRepository.getById('live')).thenAnswer((_) async => live.asset);
+        when(() => mockBackupRepository.getCandidates('user')).thenAnswer((_) async => [live]);
+        await runSut.startHandOff('user');
+        onStatus(TaskStatusUpdate(enqueued.single, TaskStatus.failed, TaskHttpException(message, status)));
+        await settle();
+      }
+
+      test('does not cost the still', () async {
+        await refuse();
+
+        expect(enqueued, hasLength(2));
+        expect(enqueued.last.group, kBackupLivePhotoGroup);
+        expect(enqueued.last.fields.containsKey('livePhotoVideoId'), isFalse);
+      });
+
+      test('is reported for a private photo even though its still went up', () async {
+        await refuse(visibility: UploadVisibility.locked);
+        verifyNever(() => reportApi.report(any(), any()));
+
+        onStatus(TaskStatusUpdate(enqueued.last, TaskStatus.complete, null, '{"id":"still"}'));
+        await settle();
+
+        final report = sentReports().single;
+        expect(report.locked, 1);
+        expect(report.reasons, {'live photo video refused': 1});
+      });
+
+      test('because the account is full keeps the still back', () async {
+        await refuse(message: '{"message":"Quota has been exceeded!"}', status: 400);
+
+        expect(enqueued, hasLength(1));
+      });
     });
 
     test('order: locked uploads that may go now still hold back timeline uploads on mobile data', () async {

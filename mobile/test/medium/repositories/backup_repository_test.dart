@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/data/db/main/table/local/asset.drift.dart';
 import 'package:immich_mobile/domain/models/album/local_album.model.dart';
@@ -28,6 +29,72 @@ void main() {
 
   tearDown(() async {
     await ctx.dispose();
+  });
+
+  group('live photos the server holds without their video', () {
+    late String userId;
+    late String albumId;
+
+    setUp(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      userId = (await ctx.newUser()).id;
+      albumId = (await ctx.newLocalAlbum(backupSelection: BackupSelection.selected)).id;
+    });
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    Future<String> livePhoto({
+      String? serverVideo,
+      DateTime? binnedAt,
+      bool isHidden = false,
+      bool isSafetyNet = false,
+      AssetPlaybackStyle playbackStyle = .livePhoto,
+    }) async {
+      final remote = await ctx.newRemoteAsset(ownerId: userId, livePhotoVideoId: serverVideo, deletedAt: binnedAt);
+      final local = await ctx.newLocalAsset(
+        checksum: remote.checksum,
+        playbackStyle: playbackStyle,
+        isHidden: isHidden,
+        isSafetyNet: isSafetyNet,
+      );
+      if (!isHidden && !isSafetyNet) {
+        await ctx.newLocalAlbumAsset(albumId: albumId, assetId: local.id);
+      }
+      return local.id;
+    }
+
+    test('are sent again, private ones as private uploads', () async {
+      final timeline = await livePhoto();
+      final hidden = await livePhoto(isHidden: true);
+      final burst = await livePhoto(isSafetyNet: true);
+      await livePhoto(serverVideo: 'video');
+      await livePhoto(binnedAt: DateTime(2026));
+      await livePhoto(playbackStyle: .image);
+
+      final candidates = await sut.getMissingMotionCandidates(userId);
+
+      expect(candidates.map((candidate) => (candidate.asset.id, candidate.uploadVisibility, candidate.addsMotion)), [
+        (hidden, UploadVisibility.locked, true),
+        (timeline, UploadVisibility.timeline, true),
+        (burst, UploadVisibility.safetyNet, true),
+      ]);
+    });
+
+    test('never count as waiting on her screens, and private ones are not in the visible total', () async {
+      await livePhoto();
+      await livePhoto(isHidden: true);
+
+      expect(await sut.countVisibleMissingMotion(userId), 1);
+      expect((await sut.getAllCounts(userId)).remainder, 0);
+      expect(await sut.getCandidates(userId, onlyHashed: false), isEmpty);
+    });
+
+    test('are left alone on Android, where the server takes the video out of the photo', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await livePhoto();
+
+      expect(await sut.getMissingMotionCandidates(userId), isEmpty);
+    });
   });
 
   group('getAllCounts', () {

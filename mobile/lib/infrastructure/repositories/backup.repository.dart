@@ -12,6 +12,7 @@ import 'package:immich_mobile/domain/models/album/local_album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/backup/backup_candidate.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
+import 'package:immich_mobile/extensions/platform_extensions.dart';
 import 'package:immich_mobile/infrastructure/repositories/backup.repository.drift.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 
@@ -150,8 +151,35 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     return candidates..sort(BackupCandidate.compareUploadOrder);
   }
 
-  static BackupCandidate _toCandidate(LocalAssetEntityData row) =>
-      BackupCandidate(asset: row.toDto(), uploadVisibility: _uploadVisibilityOf(row));
+  Expression<bool> _lacksMotionOnServer($LocalAssetEntityTable lae, String userId) {
+    final stillAlone = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.id])
+      ..where(
+        _db.remoteAssetEntity.checksum.equalsExp(lae.checksum) &
+            _db.remoteAssetEntity.ownerId.equals(userId) &
+            _db.remoteAssetEntity.livePhotoVideoId.isNull() &
+            _db.remoteAssetEntity.deletedAt.isNull(),
+      );
+    return lae.playbackStyle.equalsValue(AssetPlaybackStyle.livePhoto) & existsQuery(stillAlone);
+  }
+
+  Future<List<BackupCandidate>> getMissingMotionCandidates(String userId) async {
+    if (!CurrentPlatform.isIOS) {
+      return const [];
+    }
+    final query = _db.localAssetEntity.select()
+      ..where((lae) => _lacksMotionOnServer(lae, userId) & (_isPrivate(lae) | _inSelectedAlbum(lae)));
+    final candidates = await query.map((row) => _toCandidate(row, addsMotion: true)).get();
+    return candidates..sort(BackupCandidate.compareUploadOrder);
+  }
+
+  Future<int> countVisibleMissingMotion(String userId) async {
+    final candidates = await getMissingMotionCandidates(userId);
+    return candidates.where((candidate) => candidate.uploadVisibility.isVisible).length;
+  }
+
+  static BackupCandidate _toCandidate(LocalAssetEntityData row, {bool addsMotion = false}) =>
+      BackupCandidate(asset: row.toDto(), uploadVisibility: _uploadVisibilityOf(row), addsMotion: addsMotion);
 
   static UploadVisibility _uploadVisibilityOf(LocalAssetEntityData row) {
     if (row.isHidden) {

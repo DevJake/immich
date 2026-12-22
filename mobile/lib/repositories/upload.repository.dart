@@ -21,6 +21,8 @@ class UploadRepository {
     HttpStatus.unprocessableEntity,
   };
 
+  static const quotaExceeded = 'Quota has been exceeded!';
+
   final Logger logger = Logger('UploadRepository');
   void Function(TaskStatusUpdate)? onUploadStatus;
   void Function(TaskProgressUpdate)? onTaskProgress;

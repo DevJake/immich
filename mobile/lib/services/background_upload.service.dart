@@ -80,6 +80,8 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
     required String livePhotoVideoId,
     String? checksum,
     @Default(UploadVisibility.timeline) UploadVisibility uploadVisibility,
+    @Default(false) bool addsMotion,
+    @Default(false) bool motionRefused,
   }) = _UploadTaskMetadata;
 
   Map<String, dynamic> toMap() {
@@ -89,6 +91,8 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
       'livePhotoVideoId': livePhotoVideoId,
       'checksum': checksum,
       'uploadVisibility': uploadVisibility.name,
+      'addsMotion': addsMotion,
+      'motionRefused': motionRefused,
     };
   }
 
@@ -99,8 +103,12 @@ abstract class UploadTaskMetadata with _$UploadTaskMetadata {
       livePhotoVideoId: map['livePhotoVideoId'] as String,
       checksum: map['checksum'] as String?,
       uploadVisibility: UploadVisibility.values.asNameMap()[map['uploadVisibility']] ?? UploadVisibility.timeline,
+      addsMotion: map['addsMotion'] as bool? ?? false,
+      motionRefused: map['motionRefused'] as bool? ?? false,
     );
   }
+
+  bool get isVisibleUpload => uploadVisibility.isVisible && !addsMotion;
 
   factory UploadTaskMetadata.fromJson(String source) =>
       UploadTaskMetadata.fromMap(json.decode(source) as Map<String, dynamic>);
@@ -339,7 +347,7 @@ class BackgroundUploadService {
     _outstanding.addAll(queued.map(_taskKey));
     _visibleProgress?.expect([
       for (final metadata in queuedMetadata)
-        if (metadata != null && metadata.uploadVisibility.isVisible) metadata.localAssetId,
+        if (metadata != null && metadata.isVisibleUpload) metadata.localAssetId,
     ]);
 
     final onWiFi = await _onWiFi();
@@ -358,14 +366,17 @@ class BackgroundUploadService {
     await _visibilityReconcile?.reconcileSafely(userId);
 
     final candidates = [
-      for (final candidate in await _backupRepository.getCandidates(userId))
+      for (final candidate in [
+        ...await _backupRepository.getCandidates(userId),
+        ...await _backupRepository.getMissingMotionCandidates(userId),
+      ])
         if (!_claims.isHandedOff(candidate.asset.id) &&
             !_claims.isAnswered(candidate.asset.id, candidate.asset.checksum))
           candidate,
-    ];
+    ]..sort(BackupCandidate.compareUploadOrder);
     _visibleProgress?.expect([
       for (final candidate in candidates)
-        if (candidate.uploadVisibility.isVisible) candidate.asset.id,
+        if (candidate.uploadVisibility.isVisible && !candidate.addsMotion) candidate.asset.id,
     ]);
     _visibleProgress?.report();
     if (candidates.isEmpty) {
@@ -384,7 +395,7 @@ class BackgroundUploadService {
     }
     var exportUnknownSizes = true;
     final pending = <UploadTask>[];
-    for (final BackupCandidate(:asset, :uploadVisibility) in candidates) {
+    for (final BackupCandidate(:asset, :uploadVisibility, :addsMotion) in candidates) {
       final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
       if (shouldAbortQueuingTasks || !(keepExporting?.call() ?? true)) {
         break;
@@ -411,7 +422,7 @@ class BackgroundUploadService {
           continue;
         }
       }
-      final task = await _prepareUploadTask(asset, uploadVisibility);
+      final task = await _prepareUploadTask(asset, uploadVisibility, addsMotion: addsMotion);
       if (task == null) {
         _claims.releaseHandOff(asset.id);
         _skippedForRun.add(asset.id);
@@ -440,9 +451,18 @@ class BackgroundUploadService {
     _reportPrivateFailuresWhenDrained();
   }
 
-  Future<UploadTask?> _prepareUploadTask(LocalAsset asset, UploadVisibility uploadVisibility) async {
+  Future<UploadTask?> _prepareUploadTask(
+    LocalAsset asset,
+    UploadVisibility uploadVisibility, {
+    required bool addsMotion,
+  }) async {
     try {
-      return await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
+      return await getUploadTask(
+        asset,
+        priority: uploadVisibility.priority,
+        uploadVisibility: uploadVisibility,
+        addsMotion: addsMotion,
+      );
     } catch (error, stackTrace) {
       _logger.warning("Could not prepare ${asset.id} for the background queue", error, stackTrace);
       return null;
@@ -568,9 +588,14 @@ class BackgroundUploadService {
   };
 
   static bool _isRefused(TaskStatusUpdate update) => switch (update.exception) {
-    TaskHttpException(:final httpResponseCode) => UploadRepository.fileRefusedStatuses.contains(httpResponseCode),
+    TaskHttpException(:final httpResponseCode, :final description) =>
+      UploadRepository.fileRefusedStatuses.contains(httpResponseCode) &&
+          !description.contains(UploadRepository.quotaExceeded),
     _ => false,
   };
+
+  static bool _isRefusedMotion(TaskStatusUpdate update) =>
+      (_metadataOf(update.task)?.isLivePhotos ?? false) && _isRefused(update);
 
   Future<void> _discardExport(Task task) async {
     if (!CurrentPlatform.isIOS) {
@@ -620,6 +645,8 @@ class BackgroundUploadService {
     }
     final taskId = update.task.taskId;
     switch (update.status) {
+      case TaskStatus.complete when _metadataOf(update.task)?.motionRefused ?? false:
+        _privateFailures.add(taskId, visibility, UploadFailureReason.motionRefused);
       case TaskStatus.complete:
         _privateFailures.succeed(taskId);
       case TaskStatus.failed || TaskStatus.notFound:
@@ -632,6 +659,7 @@ class BackgroundUploadService {
   }
 
   UploadFailureReason _taskFailureReason(TaskStatusUpdate update) => switch (update.exception) {
+    _ when _isRefusedMotion(update) => UploadFailureReason.motionRefused,
     TaskConnectionException() => UploadFailureReason.network,
     TaskHttpException(httpResponseCode: 413) => UploadFailureReason.tooLarge,
     TaskHttpException() => UploadFailureReason.server,
@@ -691,17 +719,18 @@ class BackgroundUploadService {
     final metadata = _metadataOf(task);
     final isLivePhotoMotion = metadata?.isLivePhotos ?? false;
     if (isComplete) {
-      if (metadata != null && metadata.uploadVisibility.isVisible && !metadata.isLivePhotos) {
+      if (metadata != null && metadata.isVisibleUpload && !metadata.isLivePhotos) {
         _visibleProgress?.complete(metadata.localAssetId);
         unawaited(_onTimelineUpload?.call());
       }
       unawaited(_stackEditedAsset(update));
     }
     await _discardExport(task);
-    final continues = isComplete && await _continueLivePhoto(update);
+    final givesUpMotion = (metadata?.addsMotion ?? false) && _isRefusedMotion(update);
+    final continues = !givesUpMotion && (isComplete || _isRefusedMotion(update)) && await _continueLivePhoto(update);
     if (!continues) {
       _claims.releaseHandOff(task.taskId);
-      if (!isLivePhotoMotion && (isComplete || _isRefused(update))) {
+      if (givesUpMotion || (!isLivePhotoMotion && (isComplete || _isRefused(update)))) {
         _claims.markAnswered(task.taskId, metadata?.checksum);
       } else {
         _recordFailedAttempt(task.taskId, permanent: _isPermanentFailure(update));
@@ -744,7 +773,9 @@ class BackgroundUploadService {
       return false;
     }
     try {
-      final motionId = (jsonDecode(update.responseBody!) as Map<String, dynamic>)['id'] as String;
+      final motionId = update.status == TaskStatus.complete
+          ? (jsonDecode(update.responseBody!) as Map<String, dynamic>)['id'] as String
+          : null;
       final localAsset = await _localAssetRepository.getById(metadata.localAssetId);
       if (localAsset == null) {
         return false;
@@ -754,6 +785,7 @@ class BackgroundUploadService {
         localAsset,
         motionId,
         uploadVisibility: metadata.uploadVisibility,
+        addsMotion: metadata.addsMotion,
       );
 
       if (uploadTask == null) {
@@ -792,7 +824,7 @@ class BackgroundUploadService {
       }
 
       final metadata = UploadTaskMetadata.fromJson(update.task.metaData);
-      if (metadata.isLivePhotos) {
+      if (metadata.isLivePhotos || metadata.addsMotion) {
         return;
       }
 
@@ -812,6 +844,7 @@ class BackgroundUploadService {
     String group = kBackupGroup,
     int? priority,
     UploadVisibility uploadVisibility = UploadVisibility.timeline,
+    bool addsMotion = false,
   }) async {
     final source = await _resolveSource(asset, uploadVisibility);
     if (source == null) {
@@ -830,6 +863,10 @@ class BackgroundUploadService {
         exportedFiles = await _deviceAssetFiles?.getFiles(asset.id);
         isLivePhoto = exportedFiles?.isLivePhoto ?? isLivePhoto;
       }
+    }
+    if (addsMotion && !isLivePhoto) {
+      _logger.warning("The server has no video for ${asset.id} and neither has the phone");
+      return null;
     }
     file ??= isLivePhoto ? exportedFiles?.motionFile : exportedFiles?.file;
 
@@ -852,6 +889,7 @@ class BackgroundUploadService {
       livePhotoVideoId: '',
       checksum: asset.checksum,
       uploadVisibility: uploadVisibility,
+      addsMotion: addsMotion,
     ).toJson();
 
     final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
@@ -879,8 +917,9 @@ class BackgroundUploadService {
   @visibleForTesting
   Future<UploadTask?> getLivePhotoUploadTask(
     LocalAsset asset,
-    String livePhotoVideoId, {
+    String? livePhotoVideoId, {
     UploadVisibility uploadVisibility = UploadVisibility.timeline,
+    bool addsMotion = false,
   }) async {
     final source = await _resolveSource(asset, uploadVisibility);
     if (source == null) {
@@ -892,7 +931,7 @@ class BackgroundUploadService {
       return null;
     }
 
-    final fields = {'livePhotoVideoId': livePhotoVideoId, ...uploadVisibility.uploadFields};
+    final fields = {'livePhotoVideoId': ?livePhotoVideoId, ...uploadVisibility.uploadFields};
 
     final requiresWiFi = UploadNetworkPolicy.requiresWiFi(asset);
     final originalFileName = await _assetMediaRepository.getOriginalFilename(asset.id) ?? asset.name;
@@ -906,9 +945,11 @@ class BackgroundUploadService {
       metadata: UploadTaskMetadata(
         localAssetId: asset.id,
         isLivePhotos: false,
-        livePhotoVideoId: livePhotoVideoId,
+        livePhotoVideoId: livePhotoVideoId ?? '',
         checksum: asset.checksum,
         uploadVisibility: uploadVisibility,
+        addsMotion: addsMotion,
+        motionRefused: livePhotoVideoId == null,
       ).toJson(),
       fields: fields,
       group: kBackupLivePhotoGroup,
