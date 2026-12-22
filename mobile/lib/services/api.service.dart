@@ -50,7 +50,7 @@ class ApiService {
   final _log = Logger("ApiService");
 
   Future<void> updateHeaders() async {
-    await NetworkRepository.setHeaders(getRequestHeaders(), getServerUrls());
+    await NetworkRepository.setHeaders(getRequestHeaders(), getServerUrls(), token: Store.tryGet(StoreKey.accessToken));
     _apiClient.client = NetworkRepository.client;
   }
 

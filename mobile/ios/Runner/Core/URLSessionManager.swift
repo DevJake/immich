@@ -5,6 +5,11 @@ let CLIENT_CERT_LABEL = "app.alextran.immich.client_identity"
 let HEADERS_KEY = "immich.request_headers"
 let SERVER_URLS_KEY = "immich.server_urls"
 let APP_GROUP = Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as! String
+let USABLE_APP_GROUP = SharedAppGroup.usable(
+  declared: APP_GROUP,
+  resigned: Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? [],
+  hasContainer: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil }
+)
 let COOKIE_EXPIRY_DAYS: TimeInterval = 400
 
 enum AuthCookie: CaseIterable {
@@ -29,7 +34,7 @@ enum AuthCookie: CaseIterable {
 }
 
 extension UserDefaults {
-  static let group = UserDefaults(suiteName: APP_GROUP)!
+  static let group = USABLE_APP_GROUP.flatMap { UserDefaults(suiteName: $0) } ?? .standard
 }
 
 class URLSessionManager: NSObject {
@@ -53,7 +58,9 @@ class URLSessionManager: NSObject {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     return "immich-ios/\(version)"
   }()
-  static let cookieStorage = HTTPCookieStorage.sharedCookieStorage(forGroupContainerIdentifier: APP_GROUP)
+  static let cookieStorage = USABLE_APP_GROUP.map {
+    HTTPCookieStorage.sharedCookieStorage(forGroupContainerIdentifier: $0)
+  } ?? .shared
   private static var serverUrls: [String] = []
   private static var isSyncing = false
   private static let cookieQueue = DispatchQueue(label: "CookieSync")
@@ -84,6 +91,14 @@ class URLSessionManager: NSObject {
     serverUrls = urls
     UserDefaults.group.set(urls, forKey: SERVER_URLS_KEY)
     cookieQueue.sync { syncAuthCookies() }
+  }
+
+  static func hasAccessToken(_ token: String, for domain: String) -> Bool {
+    let now = Date()
+    return (cookieStorage.cookies ?? []).contains {
+      $0.name == AuthCookie.accessToken.name && $0.domain == domain && $0.value == token
+        && ($0.expiresDate.map { $0 > now } ?? true)
+    }
   }
 
   static func clearCookies() {

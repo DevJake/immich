@@ -7,9 +7,10 @@ let package = Package(
   targets: [
     .target(name: "SyncClassification", path: "Sources/SyncClassification"),
     .target(name: "BackgroundUploadPolicy", path: "Sources/BackgroundUploadPolicy"),
+    .target(name: "SharedAppGroup", path: "Sources/SharedAppGroup"),
     .testTarget(
       name: "RunnerTests",
-      dependencies: ["SyncClassification", "BackgroundUploadPolicy"],
+      dependencies: ["SyncClassification", "BackgroundUploadPolicy", "SharedAppGroup"],
       path: "Tests/RunnerTests"
     ),
   ]
