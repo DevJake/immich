@@ -52,6 +52,8 @@ void main() {
     mockNativeSyncApi = MockNativeSyncApi();
 
     when(() => mockNativeSyncApi.shouldFullSync()).thenAnswer((_) async => false);
+    when(() => mockNativeSyncApi.clearSyncCheckpoint()).thenAnswer((_) async {});
+    when(() => mockNativeSyncApi.checkpointSync()).thenAnswer((_) async {});
     when(() => mockNativeSyncApi.getMediaChanges()).thenAnswer(
       (_) async => SyncDelta(hasChanges: false, updates: const [], deletes: const [], assetAlbums: const {}),
     );
