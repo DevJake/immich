@@ -711,6 +711,21 @@ export class AssetRepository {
     return asset?.id;
   }
 
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  linkMissingLivePhotoVideo(
+    stillId: string,
+    livePhotoVideoId: string,
+  ): Promise<{ visibility: AssetVisibility } | undefined> {
+    return this.db
+      .updateTable('asset')
+      .set({ livePhotoVideoId })
+      .where('id', '=', asUuid(stillId))
+      .where('livePhotoVideoId', 'is', null)
+      .where('type', '=', AssetType.Image)
+      .returning('visibility')
+      .executeTakeFirst();
+  }
+
   findLivePhotoMatch(options: LivePhotoSearchOptions) {
     const { ownerId, libraryId, otherAssetId, livePhotoCID, type } = options;
     return this.db
