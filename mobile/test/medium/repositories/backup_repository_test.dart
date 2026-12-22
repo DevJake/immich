@@ -286,9 +286,9 @@ void main() {
       await ctx.newLocalAsset(isHidden: true);
       await ctx.newLocalAsset(isSafetyNet: true);
       final unhashed = await ctx.newLocalAsset(isHidden: true);
-      await (ctx.db.update(ctx.db.localAssetEntity)..where((row) => row.id.equals(unhashed.id))).write(
-        const LocalAssetEntityCompanion(checksum: Value(null)),
-      );
+      await (ctx.db.update(
+        ctx.db.localAssetEntity,
+      )..where((row) => row.id.equals(unhashed.id))).write(const LocalAssetEntityCompanion(checksum: Value(null)));
       final locked = await ctx.newRemoteAsset(ownerId: userId, visibility: AssetVisibility.locked);
       await ctx.newLocalAsset(checksum: locked.checksum, isHidden: true);
 
