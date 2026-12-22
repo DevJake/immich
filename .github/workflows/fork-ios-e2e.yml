@@ -6,9 +6,14 @@ on:
       - 'IMF-007/**'
       - 'release/**'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner label, for when GitHub has no macos-latest machine free'
+        type: string
+        default: macos-latest
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -16,7 +21,7 @@ permissions: {}
 jobs:
   simulator-e2e:
     name: Simulator against a local server of this commit
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
     permissions:
       contents: read
