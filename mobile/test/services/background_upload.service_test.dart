@@ -1411,6 +1411,20 @@ void main() {
       expect(enqueued, isEmpty);
     });
 
+    test('queue: a photo that cannot be prepared does not hold back the ones behind it', () async {
+      when(
+        () => mockBackupRepository.getCandidates('user'),
+      ).thenAnswer((_) async => [candidate('broken'), candidate('fine')]);
+      when(
+        () => mockAssetMediaRepository.getOriginalFilename('broken'),
+      ).thenThrow(PlatformException(code: 'PHPhotosError'));
+
+      await runSut.uploadBackupCandidates('user');
+
+      expect(enqueued.map((task) => task.taskId), ['fine']);
+      expect(claims.claimInProcess('broken'), isTrue);
+    });
+
     test('live photo: a still that cannot be queued is free to be tried again', () async {
       final live = candidate('live');
       enqueued = stubUploads(livePhoto: true);

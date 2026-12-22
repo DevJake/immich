@@ -393,7 +393,7 @@ class BackgroundUploadService {
           continue;
         }
       }
-      final task = await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
+      final task = await _prepareUploadTask(asset, uploadVisibility);
       if (task == null) {
         _claims.releaseHandOff(asset.id);
         _skippedForRun.add(asset.id);
@@ -420,6 +420,15 @@ class BackgroundUploadService {
     }
     await _enqueuePending(pending);
     _reportPrivateFailuresWhenDrained();
+  }
+
+  Future<UploadTask?> _prepareUploadTask(LocalAsset asset, UploadVisibility uploadVisibility) async {
+    try {
+      return await getUploadTask(asset, priority: uploadVisibility.priority, uploadVisibility: uploadVisibility);
+    } catch (error, stackTrace) {
+      _logger.warning("Could not prepare ${asset.id} for the background queue", error, stackTrace);
+      return null;
+    }
   }
 
   void _refuse(
