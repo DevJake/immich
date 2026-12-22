@@ -92,6 +92,23 @@ class AssetApiRepository extends ApiRepository {
     return _api.removeAssetEdits(assetId);
   }
 
+  Future<Set<String>> findMissing(Map<String, String> checksumsById) async {
+    final response = await checkNull(
+      _api.checkBulkUpload(
+        AssetBulkUploadCheckDto(
+          assets: [
+            for (final MapEntry(key: id, value: checksum) in checksumsById.entries)
+              AssetBulkUploadCheckItem(id: id, checksum: checksum),
+          ],
+        ),
+      ),
+    );
+    return {
+      for (final result in response.results)
+        if (result.action == AssetUploadAction.accept) result.id,
+    };
+  }
+
   Future<void> markDeviceImports(List<String> remoteIds) async {
     await _api.updateBulkAssetMetadata(
       AssetMetadataBulkUpsertDto(

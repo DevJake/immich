@@ -163,6 +163,27 @@ class BackupRepository extends DatabaseAccessor<Drift> with $BackupRepositoryMix
     return UploadVisibility.timeline;
   }
 
+  Future<Map<String, String>> getChecksumsBelievedUploaded(String userId) async {
+    final onDevice = _db.localAssetEntity.selectOnly()
+      ..addColumns([_db.localAssetEntity.checksum])
+      ..where(_db.localAssetEntity.checksum.equalsExp(_db.remoteAssetEntity.checksum));
+    final query = _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.id, _db.remoteAssetEntity.checksum])
+      ..where(_db.remoteAssetEntity.ownerId.equals(userId) & existsQuery(onDevice));
+
+    return {
+      for (final row in await query.get())
+        row.read(_db.remoteAssetEntity.id)!: row.read(_db.remoteAssetEntity.checksum)!,
+    };
+  }
+
+  Future<void> forgetRemoteAssets(Set<String> remoteIds) => _db.batch((batch) {
+    for (final id in remoteIds) {
+      batch.deleteWhere(_db.assetFaceEntity, (row) => row.assetId.equals(id));
+      batch.deleteWhere(_db.remoteAssetEntity, (row) => row.id.equals(id));
+    }
+  });
+
   Future<List<String>> getRemoteIdsToLock(String userId) {
     final query = _db.remoteAssetEntity.selectOnly(distinct: true)
       ..addColumns([_db.remoteAssetEntity.id])

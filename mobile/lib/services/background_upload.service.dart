@@ -18,6 +18,7 @@ import 'package:immich_mobile/domain/models/backup/upload_network_policy.model.d
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/models/store.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/server_hold.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/entities/store.entity.dart';
@@ -54,6 +55,7 @@ final backgroundUploadServiceProvider = Provider((ref) {
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
+    serverHold: ref.watch(serverHoldServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
@@ -115,6 +117,7 @@ class BackgroundUploadService {
     this._assetMediaRepository,
     this._assetService, {
     this._visibilityReconcile,
+    this._serverHold,
     this._deviceAssetFiles,
     this._failureReports,
     this._failureReportDelay = const Duration(seconds: 5),
@@ -139,6 +142,7 @@ class BackgroundUploadService {
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
   final VisibilityReconcileService? _visibilityReconcile;
+  final ServerHoldService? _serverHold;
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
   final Duration _failureReportDelay;
@@ -350,6 +354,7 @@ class BackgroundUploadService {
       return;
     }
 
+    await _serverHold?.recheckDaily(userId);
     await _visibilityReconcile?.reconcileSafely(userId);
 
     final candidates = [

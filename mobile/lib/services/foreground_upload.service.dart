@@ -11,6 +11,7 @@ import 'package:immich_mobile/domain/models/backup/upload_claims.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_network_policy.model.dart';
 import 'package:immich_mobile/domain/models/backup/upload_visibility.model.dart';
 import 'package:immich_mobile/domain/services/asset.service.dart';
+import 'package:immich_mobile/domain/services/server_hold.service.dart';
 import 'package:immich_mobile/domain/services/upload_failure_report.service.dart';
 import 'package:immich_mobile/domain/services/visibility_reconcile.service.dart';
 import 'package:immich_mobile/extensions/network_capability_extensions.dart';
@@ -52,6 +53,7 @@ final foregroundUploadServiceProvider = Provider((ref) {
     ref.watch(assetMediaRepositoryProvider),
     ref.watch(assetServiceProvider),
     visibilityReconcile: ref.watch(visibilityReconcileServiceProvider),
+    serverHold: ref.watch(serverHoldServiceProvider),
     deviceAssetFiles: ref.watch(deviceAssetFileRepositoryProvider),
     failureReports: ref.watch(uploadFailureReportServiceProvider),
     claims: ref.watch(uploadClaimsProvider),
@@ -69,6 +71,7 @@ class ForegroundUploadService {
     this._assetMediaRepository,
     this._assetService, {
     this._visibilityReconcile,
+    this._serverHold,
     this._deviceAssetFiles,
     this._failureReports,
     this._claims,
@@ -83,6 +86,7 @@ class ForegroundUploadService {
   final AssetMediaRepository _assetMediaRepository;
   final AssetService _assetService;
   final VisibilityReconcileService? _visibilityReconcile;
+  final ServerHoldService? _serverHold;
   final DeviceAssetFileRepository? _deviceAssetFiles;
   final UploadFailureReportService? _failureReports;
   final UploadClaims? _claims;
@@ -112,6 +116,7 @@ class ForegroundUploadService {
     UploadCallbacks callbacks = const UploadCallbacks(),
     bool useSequentialUpload = false,
   }) async {
+    await _serverHold?.recheckDaily(userId);
     await _visibilityReconcile?.reconcileSafely(userId);
     _claims?.resetInProcess();
 
