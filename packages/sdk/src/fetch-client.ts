@@ -1923,6 +1923,8 @@ export type BackupCheckInResponseDto = {
     lowPowerMode: boolean;
     /** Since when Low Power Mode has been reported on without a break */
     lowPowerModeSince: string | null;
+    /** Timeline Live Photos stored without their video */
+    missingVideoCount?: number;
     photoAccess: BackupPhotoAccess;
     /** Hidden and Safety Net items still waiting to upload */
     privateWaitingCount?: number;
@@ -1944,6 +1946,8 @@ export type BackupCheckInDto = {
     lastUploadAt: string | null;
     /** Whether Low Power Mode is on */
     lowPowerMode: boolean;
+    /** Timeline Live Photos on the phone whose copy on the server has no video */
+    missingVideoCount?: number;
     photoAccess: BackupPhotoAccess;
     /** Hidden and Safety Net items still waiting to upload, shown to admins only */
     privateWaitingCount?: number;

@@ -27,6 +27,12 @@ const BackupCheckInSchema = z
       .max(MAX_WAITING)
       .optional()
       .describe('Timeline items the phone will not upload because the server does not accept their file type'),
+    missingVideoCount: z
+      .int()
+      .min(0)
+      .max(MAX_WAITING)
+      .optional()
+      .describe('Timeline Live Photos on the phone whose copy on the server has no video'),
     backgroundRefreshAvailable: z.boolean().describe('Whether the phone lets the app run in the background'),
     lowPowerMode: z.boolean().describe('Whether Low Power Mode is on'),
     photoAccess: BackupPhotoAccessSchema,
@@ -47,6 +53,7 @@ const BackupCheckInResponseSchema = z
     waitingCount: z.int().describe('Timeline items still waiting to upload'),
     privateWaitingCount: z.int().optional().describe('Hidden and Safety Net items still waiting to upload'),
     refusedCount: z.int().optional().describe('Timeline items whose file type the server does not accept'),
+    missingVideoCount: z.int().optional().describe('Timeline Live Photos stored without their video'),
     backgroundRefreshAvailable: z.boolean().describe('Whether the phone lets the app run in the background'),
     lowPowerMode: z.boolean().describe('Whether Low Power Mode is on'),
     photoAccess: BackupPhotoAccessSchema,

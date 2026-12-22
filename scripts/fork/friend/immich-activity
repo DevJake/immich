@@ -22,6 +22,8 @@ NO_UPLOAD_AFTER = timedelta(hours=48)
 NOT_CAUGHT_UP_AFTER = timedelta(days=7)
 REPEAT_AFTER = timedelta(days=7)
 REFUSED_FILES = "refused-files"
+MISSING_VIDEOS = "missing-videos"
+TOLD_ONCE = (REFUSED_FILES, MISSING_VIDEOS)
 PRIVATE_ITEMS = "private items (Hidden or Safety Net)"
 NAMES_PER_LINE = 5
 MAX_BODY_BYTES = 3800
@@ -147,23 +149,35 @@ def waiting_since(check_in, before):
     return received_at if was_silent(check_in, before) else before.get("waitingSince") or received_at
 
 
-def private_waiting(check_in, before):
+def outstanding(count, earlier, check_in, before):
     received_at = check_in["receivedAt"]
-    count = check_in.get("privateWaitingCount", 0)
     if not count:
         return None
-    earlier = before.get("privateWaiting")
     if not earlier or was_silent(check_in, before):
         return {"count": count, "since": received_at, "progressAt": received_at}
     progress_at = received_at if count < earlier["count"] else earlier["progressAt"]
     return {"count": count, "since": earlier["since"], "progressAt": progress_at}
 
 
+def time_without_progress(check_in, waiting):
+    return parse_time(check_in["receivedAt"]) - parse_time(waiting["progressAt"])
+
+
+def missing_videos_problem(account, check_in, missing):
+    if not missing or time_without_progress(check_in, missing) < NO_UPLOAD_AFTER:
+        return None
+    hours = int(time_without_progress(check_in, missing).total_seconds() // 3600)
+    return f"{MISSING_VIDEOS} {missing['count']}", (
+        f"Immich: {account}'s phone has {plural(missing['count'], 'Live Photo')} whose video is not on the server,"
+        f" with no progress for {hours} hours. The photos themselves are backed up."
+        " The server may be refusing the videos, or the phone may no longer have them.")
+
+
 def private_problem(account, check_in, private):
     if not private:
         return None
     received_at = parse_time(check_in["receivedAt"])
-    without_progress = received_at - parse_time(private["progressAt"])
+    without_progress = time_without_progress(check_in, private)
     if without_progress >= NO_UPLOAD_AFTER:
         hours = int(without_progress.total_seconds() // 3600)
         return "private-not-uploading", (
@@ -262,7 +276,9 @@ def check_in_alerts(previous_state, new, now):
         account = emails.get(owner, "unknown user").split("@")[0]
         before = previous_state.get(owner, {})
         waiting = waiting_since(check_in, before)
-        private = private_waiting(check_in, before)
+        private = outstanding(check_in.get("privateWaitingCount", 0), before.get("privateWaiting"), check_in, before)
+        missing_videos = outstanding(
+            check_in.get("missingVideoCount", 0), before.get("missingVideos"), check_in, before)
         silent_for = now - parse_time(check_in["receivedAt"])
         problems = {}
         if silent_for >= STALL_AFTER:
@@ -273,19 +289,20 @@ def check_in_alerts(previous_state, new, now):
         for condition in check_in_conditions(check_in, waiting, now):
             problems[condition] = (
                 f"Immich backup at risk: {account}", condition_sentence(account, condition, check_in, waiting))
-        stuck_private = private_problem(account, check_in, private)
-        if stuck_private:
-            problems[stuck_private[0]] = (f"Immich backup at risk: {account}", stuck_private[1])
+        for stuck in (private_problem(account, check_in, private),
+                      missing_videos_problem(account, check_in, missing_videos)):
+            if stuck:
+                problems[stuck[0]] = (f"Immich backup at risk: {account}", stuck[1])
         alerted = alerted_before(before, now)
         alerted_at = {}
         for order, (problem, (subject, sentence)) in enumerate(problems.items()):
-            repeats = not problem.startswith(REFUSED_FILES)
+            repeats = not problem.startswith(TOLD_ONCE)
             due = problem not in alerted or (repeats and now - parse_time(alerted[problem]) >= REPEAT_AFTER)
             alerted_at[problem] = now.isoformat() if due else alerted[problem]
             if due:
                 alerts.append((account, order, subject, f"{sentence}\n{check_in_context(check_in)}"))
         state[owner] = {"receivedAt": check_in["receivedAt"], "waitingSince": waiting, "privateWaiting": private,
-                        "alertedAt": alerted_at}
+                        "missingVideos": missing_videos, "alertedAt": alerted_at}
     return [(subject, body) for _, _, subject, body in sorted(alerts)], state
 
 

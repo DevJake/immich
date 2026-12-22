@@ -55,6 +55,7 @@ void main() {
       visibleWaiting: (userId) async => userId == 'user' ? waiting : -1,
       privateWaiting: (userId) async => userId == 'user' ? 5 : -1,
       visibleRefused: (userId) async => userId == 'user' ? 2 : -1,
+      visibleMissingVideo: (userId) async => userId == 'user' ? 3 : -1,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -83,6 +84,7 @@ void main() {
     expect(checkIn.waitingCount, 12);
     expect(checkIn.privateWaitingCount, 5);
     expect(checkIn.refusedCount, 2);
+    expect(checkIn.missingVideoCount, 3);
     expect(checkIn.backgroundRefreshAvailable, isFalse);
     expect(checkIn.lowPowerMode, isTrue);
     expect(checkIn.photoAccess, PhotoAccessLevel.limited);
@@ -131,6 +133,7 @@ void main() {
       visibleWaiting: (_) async => waiting,
       privateWaiting: (_) async => 0,
       visibleRefused: (_) async => 0,
+      visibleMissingVideo: (_) async => 0,
       deviceState: () async => throw Exception('no channel'),
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',
@@ -156,6 +159,7 @@ void main() {
       visibleWaiting: (_) async => waiting,
       privateWaiting: (_) async => 0,
       visibleRefused: (_) async => 0,
+      visibleMissingVideo: (_) async => 0,
       deviceState: () async => device,
       photoPermission: () async => permission,
       appVersion: () async => '4.0.0',

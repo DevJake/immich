@@ -21,6 +21,7 @@ class BackupCheckInApiRepository extends ApiRepository {
         waitingCount: checkIn.waitingCount,
         privateWaitingCount: Optional.present(checkIn.privateWaitingCount),
         refusedCount: Optional.present(checkIn.refusedCount),
+        missingVideoCount: Optional.present(checkIn.missingVideoCount),
         backgroundRefreshAvailable: checkIn.backgroundRefreshAvailable,
         lowPowerMode: checkIn.lowPowerMode,
         photoAccess: switch (checkIn.photoAccess) {

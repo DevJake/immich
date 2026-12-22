@@ -241,6 +241,31 @@ class CheckInAlertTest(unittest.TestCase):
         self.assertEqual([m["title"] for _, m in self.check_in_daily(30, 30, refusedCount=2)],
                          ["Immich backup at risk: loui"])
 
+    def test_live_photos_left_without_their_video_alert_once_after_two_days_without_progress(self):
+        self.check_in_daily(10, 10, waitingCount=0)
+        sent = self.check_in_daily(11, 12, waitingCount=0, missingVideoCount=8)
+        sent += self.check_in_daily(13, 25, waitingCount=0, missingVideoCount=2)
+
+        self.assertEqual([(day, m["priority"], m["title"]) for day, m in sent],
+                         [(15, "high", "Immich backup at risk: loui")])
+        self.assertEqual(
+            sent[0][1]["body"].split("\n")[0],
+            "Immich: loui's phone has 2 Live Photos whose video is not on the server, with no progress for 48 hours."
+            " The photos themselves are backed up. The server may be refusing the videos,"
+            " or the phone may no longer have them.",
+        )
+
+    def test_more_live_photos_without_their_video_alert_again(self):
+        self.check_in_daily(10, 13, waitingCount=0, missingVideoCount=1)
+
+        self.assertEqual([day for day, _ in self.check_in_daily(14, 20, waitingCount=0, missingVideoCount=2)], [14])
+
+    def test_live_photos_that_get_their_video_are_never_mentioned(self):
+        sent = self.check_in_daily(10, 11, waitingCount=0, missingVideoCount=8)
+        sent += self.check_in_daily(12, 20, waitingCount=0, missingVideoCount=0)
+
+        self.assertEqual(sent, [])
+
     def test_private_items_that_never_start_uploading_alert_after_two_days(self):
         sent = self.check_in_daily(20, 24, waitingCount=0, privateWaitingCount=5)
 

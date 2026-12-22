@@ -21,6 +21,7 @@ class BackupCheckIn {
     required this.waitingCount,
     this.privateWaitingCount = 0,
     this.refusedCount = 0,
+    this.missingVideoCount = 0,
     required this.backgroundRefreshAvailable,
     required this.lowPowerMode,
     required this.photoAccess,
@@ -31,6 +32,7 @@ class BackupCheckIn {
   final int waitingCount;
   final int privateWaitingCount;
   final int refusedCount;
+  final int missingVideoCount;
   final bool backgroundRefreshAvailable;
   final bool lowPowerMode;
   final PhotoAccessLevel photoAccess;

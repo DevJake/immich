@@ -12,6 +12,7 @@ class BackupCheckInService {
     required this._visibleWaiting,
     required this._privateWaiting,
     required this._visibleRefused,
+    required this._visibleMissingVideo,
     required this._deviceState,
     required this._photoPermission,
     required this._appVersion,
@@ -25,6 +26,7 @@ class BackupCheckInService {
   final Future<int> Function(String userId) _visibleWaiting;
   final Future<int> Function(String userId) _privateWaiting;
   final Future<int> Function(String userId) _visibleRefused;
+  final Future<int> Function(String userId) _visibleMissingVideo;
   final Future<BackupDeviceState> Function() _deviceState;
   final Future<DevicePermissionStatus> Function() _photoPermission;
   final Future<String> Function() _appVersion;
@@ -61,6 +63,7 @@ class BackupCheckInService {
       waitingCount: await _visibleWaiting(userId),
       privateWaitingCount: await _privateWaiting(userId),
       refusedCount: await _visibleRefused(userId),
+      missingVideoCount: await _visibleMissingVideo(userId),
       backgroundRefreshAvailable: device.backgroundRefreshAvailable,
       lowPowerMode: device.lowPowerMode,
       photoAccess: PhotoAccessLevel.fromPermission(await _photoPermission()),

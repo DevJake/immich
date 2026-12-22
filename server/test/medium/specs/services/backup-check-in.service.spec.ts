@@ -86,6 +86,18 @@ it('backup check-ins medium: files the server refuses are recorded, and an older
   await expect(latestFor(user.id)).resolves.toMatchObject({ refusedCount: 0 });
 });
 
+it('backup check-ins medium: Live Photos without their video are recorded, and an older app that omits them counts none', async () => {
+  const { sut, ctx } = setup();
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user: { id: user.id } });
+
+  await sut.checkIn(auth, checkIn({ missingVideoCount: 8 }));
+  await expect(latestFor(user.id)).resolves.toMatchObject({ missingVideoCount: 8 });
+
+  await sut.checkIn(auth, checkIn());
+  await expect(latestFor(user.id)).resolves.toMatchObject({ missingVideoCount: 0 });
+});
+
 it('backup check-ins medium: private items still waiting are recorded, and an older app that omits them counts none', async () => {
   const { sut, ctx } = setup();
   const { user } = await ctx.newUser();
@@ -126,6 +138,7 @@ it('backup check-ins medium: the latest check-in replaces the last one, only for
     waitingCount: 3,
     privateWaitingCount: 0,
     refusedCount: 0,
+    missingVideoCount: 0,
     backgroundRefreshAvailable: true,
     lowPowerMode: false,
     photoAccess: 'limited',

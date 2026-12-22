@@ -23884,6 +23884,12 @@
             "description": "Whether Low Power Mode is on",
             "type": "boolean"
           },
+          "missingVideoCount": {
+            "description": "Timeline Live Photos on the phone whose copy on the server has no video",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "photoAccess": {
             "$ref": "#/components/schemas/BackupPhotoAccess"
           },
@@ -23947,6 +23953,12 @@
               "string",
               "null"
             ]
+          },
+          "missingVideoCount": {
+            "description": "Timeline Live Photos stored without their video",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           },
           "photoAccess": {
             "$ref": "#/components/schemas/BackupPhotoAccess"
